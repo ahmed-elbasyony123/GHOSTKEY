@@ -269,7 +269,10 @@ internal fun MainApp(
 
     if (state.showPairContactDialog) {
         PairContactDialog(
+            myAlias = state.userAlias,
+            myDropId = state.myPgpKeys?.dropId.orEmpty(),
             myFingerprint = state.myPgpKeys?.fingerprint.orEmpty(),
+            myPublicKeyArmored = state.myPgpKeys?.publicKeyArmored.orEmpty(),
             onDismiss = { viewModel.setShowPairContactDialog(false) },
             onContactVerified = { contact ->
                 viewModel.setShowPairContactDialog(false)

@@ -54,7 +54,7 @@ fun CreateGroupDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Group messages use a random AES-256 session key shared over Tor.",
+                    "Every group message is individually encrypted and signed for each member.",
                     fontSize = 12.sp,
                     color = palette.textSecondary,
                     lineHeight = 16.sp

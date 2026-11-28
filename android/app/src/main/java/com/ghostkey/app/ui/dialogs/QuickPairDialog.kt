@@ -208,7 +208,11 @@ internal fun QuickPairDialog(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
-                                val shareLink = state.generatedWebLink ?: state.generatedAppLink.orEmpty()
+                                // The custom scheme is the primary mobile link. Sharing the web
+                                // URL first makes Android hand it to Chrome instead of GhostKey.
+                                val appUrl = state.generatedAppLink.orEmpty()
+                                val webUrl = state.generatedWebLink.orEmpty()
+                                val shareLink = appUrl.ifBlank { webUrl }
                                 Text(
                                     text = shareLink,
                                     color = palette.textSecondary,
@@ -239,11 +243,12 @@ internal fun QuickPairDialog(
                                 }
                                 Button(
                                     onClick = {
-                                        val appUrl = state.generatedAppLink.orEmpty()
                                         val msg = buildString {
                                             append("GhostKey 5-min Invite:\n")
-                                            if (shareLink.isNotBlank() && shareLink != appUrl) append("$shareLink\n")
-                                            if (appUrl.isNotBlank()) append("App Link: $appUrl\n")
+                                            if (appUrl.isNotBlank()) append("$appUrl\n")
+                                            if (webUrl.isNotBlank() && webUrl != appUrl) {
+                                                append("\nFor GhostKey Web / Tor Browser:\n$webUrl\n")
+                                            }
                                             append("Code: ${state.generatedCode}")
                                         }
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {

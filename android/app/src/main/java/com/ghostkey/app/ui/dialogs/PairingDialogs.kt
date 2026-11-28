@@ -143,7 +143,10 @@ fun MyQrCodeDialog(
 
 @Composable
 fun PairContactDialog(
+    myAlias: String,
+    myDropId: String,
     myFingerprint: String,
+    myPublicKeyArmored: String,
     onDismiss: () -> Unit,
     onContactVerified: (Contact) -> Unit
 ) {
@@ -153,6 +156,17 @@ fun PairContactDialog(
     var parsedCard by remember { mutableStateOf<ContactCard?>(null) }
     var customAlias by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val myContactCardJson = remember(myAlias, myDropId, myFingerprint, myPublicKeyArmored) {
+        InPersonPairing.encodeContactCard(
+            alias = myAlias.ifBlank { "GhostKey User" },
+            dropId = myDropId,
+            fingerprint = myFingerprint,
+            publicKeyArmored = myPublicKeyArmored
+        )
+    }
+    val myQrBitmap = remember(myContactCardJson) {
+        runCatching { InPersonPairing.generateQrBitmap(myContactCardJson, 320).asImageBitmap() }.getOrNull()
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -321,6 +335,31 @@ fun PairContactDialog(
                         Icon(AppIcons.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Scan QR from Image", fontSize = 13.sp)
+                    }
+
+                    // Both people enter this screen. Keep our own code visible below the scanner
+                    // so either device can show its code while the other scans it.
+                    if (myQrBitmap != null) {
+                        HorizontalDivider(color = palette.divider, modifier = Modifier.padding(top = 4.dp))
+                        Text(
+                            text = "Your QR code — let the other person scan this",
+                            color = palette.textSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .background(Color.White, RoundedCornerShape(12.dp))
+                                .padding(8.dp)
+                        ) {
+                            Image(
+                                bitmap = myQrBitmap,
+                                contentDescription = "My contact QR code",
+                                modifier = Modifier.size(180.dp)
+                            )
+                        }
                     }
 
                     if (errorText != null) {

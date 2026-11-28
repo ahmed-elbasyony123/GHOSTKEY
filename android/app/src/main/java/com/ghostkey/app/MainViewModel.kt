@@ -798,7 +798,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         val group = st.groups.find { it.id == groupId } ?: return
         viewModelScope.launch {
-            messagingService.sendGroupControl(group, WireMessage.GROUP_ACTION_LEAVE, st.myPgpKeys?.dropId, userAlias = st.userAlias)
+            messagingService.sendGroupControl(
+                group = group,
+                action = WireMessage.GROUP_ACTION_LEAVE,
+                targetDropId = st.myPgpKeys?.dropId,
+                myKeys = st.myPgpKeys,
+                userAlias = st.userAlias
+            )
         }
         messagingService.clearChatMessages(groupId)
         val clearedActive = st.activeChatGroup?.id == groupId

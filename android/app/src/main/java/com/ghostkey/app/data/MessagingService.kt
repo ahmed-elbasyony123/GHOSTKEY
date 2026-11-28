@@ -185,10 +185,24 @@ internal class MessagingService(
     ): ChatMessage? = withContext(Dispatchers.Default) {
         val env = decryptEnvelope(msg, dropId, myKeys, contacts, groups)
         val wire = WireFormat.parse(env.plainBytes)
+        val matchedContact = env.signerFp?.let { fp -> contacts.find { it.fingerprint == fp } }
+        // New group messages are delivered as individually encrypted, signed PGP envelopes to
+        // each member's own mailbox.  Keep reading the old shared mailbox format for migration,
+        // but never classify an unverified direct message as a group message.
+        val resolvedGroup = env.group ?: wire?.groupId?.let { id ->
+            groups.find { it.id == id }?.takeIf {
+                env.sigStatus == SignatureStatus.VERIFIED && matchedContact != null
+            }
+        }
+        if (env.group == null && wire?.groupId != null && resolvedGroup == null) {
+            _messages.update { list -> list.filterNot { it.id == msg.id } }
+            if (fromRelay) transport.torClient.ack(listOf(msg.id), dropId = dropId)
+            return@withContext null
+        }
         val isNewNonce = addBoundedUnique(seenNonces, MAX_SEEN_IDS, wire?.nonce)
         val isNewMsgId = addBoundedUnique(seenMsgIds, MAX_SEEN_IDS, wire?.msgId)
         if (!isNewNonce || !isNewMsgId) {
-            if (fromRelay) transport.torClient.ack(listOf(msg.id), dropId = env.group?.groupDropId ?: dropId)
+            if (fromRelay) transport.torClient.ack(listOf(msg.id), dropId = dropId)
             _messages.update { list -> list.filterNot { it.id == msg.id } }
             return@withContext null
         }
@@ -233,9 +247,8 @@ internal class MessagingService(
             return@withContext null
         }
 
-        val matchedContact = env.signerFp?.let { fp -> contacts.find { it.fingerprint == fp } }
         val senderDrop = matchedContact?.dropId ?: dropId
-        val targetChatId = env.group?.id ?: senderDrop
+        val targetChatId = resolvedGroup?.id ?: senderDrop
         val content = decodeWireContent(wire, env.plainBytes)
 
         if (content is MessageContent.ClearChat) {
@@ -245,7 +258,7 @@ internal class MessagingService(
             }
             _messages.update { list -> list.filterNot { it.id == msg.id } }
             if (fromRelay) {
-                transport.torClient.ack(listOf(msg.id), dropId = env.group?.groupDropId ?: dropId)
+                transport.torClient.ack(listOf(msg.id), dropId = dropId)
             }
             return@withContext null
         }
@@ -268,8 +281,8 @@ internal class MessagingService(
             signatureStatus = env.sigStatus,
             signerFingerprint = env.signerFp,
             chatId = targetChatId,
-            groupId = env.group?.id,
-            isGroup = env.group != null,
+            groupId = resolvedGroup?.id,
+            isGroup = resolvedGroup != null,
             senderAlias = wire?.senderAlias ?: matchedContact?.alias,
             replyToId = wire?.replyTo,
             expiresAt = expiresAt,
@@ -285,7 +298,7 @@ internal class MessagingService(
             }
         }
         if (updated && fromRelay) {
-            transport.torClient.ack(listOf(msg.id), dropId = env.group?.groupDropId ?: dropId)
+            transport.torClient.ack(listOf(msg.id), dropId = dropId)
         }
         if (updated) decrypted else null
     }
@@ -312,7 +325,7 @@ internal class MessagingService(
                 )
             )
             is MessageContent.ProfileUpdate -> onProfileUpdated(senderDrop, content.alias, wire?.avatarBase64, content.avatarHash)
-            is MessageContent.GroupControl -> onGroupControlReceived(content, verifiedSenderDrop)
+            is MessageContent.GroupControl -> verifiedSenderDrop?.let { onGroupControlReceived(content, it) }
             else -> Unit
         }
     }
@@ -541,16 +554,9 @@ internal class MessagingService(
             newSharedKey = newSharedKey,
             senderAlias = userAlias
         )
-        if (action == WireMessage.GROUP_ACTION_KEY_ROTATE && newSharedKey != null && myKeys != null) {
-            for (member in group.members) {
-                runCatching { encryptAndSendDirect(member.dropId, member.publicKeyArmored, payload, myKeys) }
-            }
-        } else {
-            runCatching {
-                val ct = GroupCrypto.encrypt(payload, group.sharedKeyBase64)
-                rememberSentCiphertext(ct)
-                transport.sendEncryptedGroup(group.groupDropId, ct)
-            }
+        val keys = myKeys ?: return@withContext
+        for (member in group.members) {
+            runCatching { encryptAndSendDirect(member.dropId, member.publicKeyArmored, payload, keys) }
         }
     }
 
@@ -615,7 +621,7 @@ internal class MessagingService(
                 val iterator = outbox.iterator()
                 while (iterator.hasNext()) {
                     val cur = iterator.next()
-                    if (cur.msgId == item.msgId) {
+                    if (cur.msgId == item.msgId && cur.recipientDropId == item.recipientDropId) {
                         outboxTotalBytes = (outboxTotalBytes - cur.ciphertext.length).coerceAtLeast(0L)
                         iterator.remove()
                     }
@@ -662,27 +668,63 @@ internal class MessagingService(
         )
         _messages.update { it + pendingMsg }
 
+        if (target is ChatTarget.Group) {
+            return sendGroupFanout(target.group, payload, myKeys, msgId)
+        }
+
         val ciphertext = try {
-            when (target) {
-                is ChatTarget.Group -> GroupCrypto.encrypt(payload, target.group.sharedKeyBase64)
-                is ChatTarget.Direct -> StandalonePgpEngine.encrypt(payload, target.contact.publicKeyArmored, myKeys.privateKeyArmored)
-            }.also { rememberSentCiphertext(it) }
+            StandalonePgpEngine.encrypt(payload, target.contact.publicKeyArmored, myKeys.privateKeyArmored)
+                .also { rememberSentCiphertext(it) }
         } catch (e: Exception) {
             _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
             return Result.failure(e)
         }
 
-        val deliveryResult = if (isGroup) {
-            transport.sendEncryptedGroup(recipientDrop, ciphertext)
-        } else {
-            transport.sendEncryptedDirect(recipientDrop, ciphertext)
-        }
-
+        val deliveryResult = transport.sendEncryptedDirect(recipientDrop, ciphertext)
         val finalState = deliveryResult.getOrElse {
-            if (enqueueOutbox(OutboxItem(msgId, isGroup, recipientDrop, ciphertext))) DeliveryState.QUEUED else DeliveryState.FAILED
+            if (enqueueOutbox(OutboxItem(msgId, false, recipientDrop, ciphertext))) DeliveryState.QUEUED else DeliveryState.FAILED
         }
         _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = finalState) else it } }
         return if (deliveryResult.isSuccess) Result.success(finalState) else deliveryResult
+    }
+
+    /**
+     * Fan out a separately encrypted and signed copy to every member's private mailbox.
+     * A shared mailbox cannot provide per-member delivery: the first ACK would otherwise remove
+     * the message for everyone else.
+     */
+    private suspend fun sendGroupFanout(
+        group: GroupChat,
+        payload: ByteArray,
+        myKeys: PgpKeyPairArmored,
+        msgId: String
+    ): Result<DeliveryState> {
+        if (group.members.isEmpty()) {
+            val error = IllegalStateException("A group needs at least one member")
+            _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
+            return Result.failure(error)
+        }
+
+        var queued = false
+        var firstFailure: Throwable? = null
+        for (member in group.members) {
+            val ciphertext = try {
+                StandalonePgpEngine.encrypt(payload, member.publicKeyArmored, myKeys.privateKeyArmored)
+                    .also { rememberSentCiphertext(it) }
+            } catch (e: Exception) {
+                firstFailure = firstFailure ?: e
+                continue
+            }
+            val sent = transport.sendEncryptedDirect(member.dropId, ciphertext)
+            if (sent.isFailure) {
+                queued = enqueueOutbox(OutboxItem(msgId, false, member.dropId, ciphertext)) || queued
+                firstFailure = firstFailure ?: sent.exceptionOrNull()
+            }
+        }
+
+        val state = if (queued) DeliveryState.QUEUED else DeliveryState.SENT_RELAY
+        _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = state) else it } }
+        return if (firstFailure == null || queued) Result.success(state) else Result.failure(firstFailure!!)
     }
 
     private fun enqueueOutbox(item: OutboxItem): Boolean {
