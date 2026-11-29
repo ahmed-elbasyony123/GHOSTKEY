@@ -8,16 +8,10 @@ android {
     namespace = "com.ghostkey.app"
     compileSdk = 34
 
-    // === VERSION CONFIG ===
-    // CI (GitHub Actions): versionCode = github.run_number (auto-increments)
-    // F-Droid: builds from git tag, ignores CI, uses the fallback number below.
-    //
-    // ⚠️  GOLDEN RULE for every new release:
-    //   1. Bump versionName (e.g. "3.0.2")
-    //   2. Bump the fallback number below (e.g. 30)
-    //   3. Add fastlane/metadata/android/{en-US,ar}/changelogs/<fallback>.txt
-    //   4. git commit + git push → CI auto-tags + builds + releases
     val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 29
+    val ciVersionName = (project.findProperty("versionName") as? String)
+        ?.takeIf { it.isNotBlank() }
+        ?: "3.0.1"
 
     signingConfigs {
         create("release") {
@@ -36,7 +30,7 @@ android {
         minSdk = 26
         targetSdk = 34
         versionCode = ciVersionCode
-        versionName = "3.0.1"
+        versionName = ciVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -72,13 +74,30 @@ jobs:
           mkdir -p android/keystore
           echo "${{ secrets.RELEASE_KEYSTORE_B64 }}" | base64 --decode > android/keystore/ghostkey-release.jks
 
+      - name: Compute Release Version
+        if: github.ref == 'refs/heads/main'
+        id: release_version
+        run: |
+          git fetch --tags --force
+          BASE_VERSION=$(grep -oP 'versionName\s*=\s*"\K[^" ]+' android/app/build.gradle.kts || echo "3.0.1")
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE_VERSION"
+          LATEST_TAG=$(git tag -l "v${MAJOR}.${MINOR}.*" | grep -E "^v${MAJOR}\\.${MINOR}\\.[0-9]+$" | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_TAG" ]; then
+            NEXT_PATCH=$(( ${LATEST_TAG##*.} + 1 ))
+          else
+            NEXT_PATCH="$PATCH"
+          fi
+          VERSION="${MAJOR}.${MINOR}.${NEXT_PATCH}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Run Unit Tests & Build Shrunk Release APK
         working-directory: ./android
         env:
           RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/android/keystore/ghostkey-release.jks
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }}
+          RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
+        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }} ${RELEASE_VERSION:+-PversionName="$RELEASE_VERSION"}
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v7
@@ -104,37 +123,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Auto-Tag from versionName & Compute Release Metadata
+      - name: Publish Release Tag & Compute Release Metadata
         if: github.ref == 'refs/heads/main'
         id: release_meta
         run: |
-          git fetch --tags --force
-          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts || echo "3.0.1")
-          BASE_TAG="v${VERSION}"
-          TAG="$BASE_TAG"
-
-          # Create annotated git tag if it doesn't exist yet
-          if ! git rev-parse "$BASE_TAG" >/dev/null 2>&1; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" -m "GhostKey ${TAG}"
-            git push origin "$TAG"
-            echo "Created new tag: $TAG"
-          else
-            # Dereference annotated tag to its commit with ^{}
-            EXISTING=$(git rev-parse "$BASE_TAG^{}" 2>/dev/null || git rev-parse "$BASE_TAG")
-            CURRENT=$(git rev-parse HEAD)
-            if [ "$EXISTING" != "$CURRENT" ]; then
-              TAG="${BASE_TAG}-build.${{ github.run_number }}"
-              git config user.name "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
-              git tag -a "$TAG" -m "GhostKey ${TAG}"
-              git push origin "$TAG"
-              echo "Created build tag: $TAG"
-            else
-              echo "Tag $BASE_TAG already points to HEAD, reusing."
-            fi
-          fi
+          TAG="v${{ steps.release_version.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "GhostKey ${TAG}"
+          git push origin "$TAG"
+          echo "Created release tag: $TAG"
 
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           COMMIT_TITLE=$(git log -1 --pretty=%s)
