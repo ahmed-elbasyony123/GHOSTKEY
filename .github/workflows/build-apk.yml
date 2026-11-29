@@ -108,11 +108,13 @@ jobs:
         if: github.ref == 'refs/heads/main'
         id: release_meta
         run: |
+          git fetch --tags --force
           VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts || echo "3.0.1")
-          TAG="v${VERSION}"
+          BASE_TAG="v${VERSION}"
+          TAG="$BASE_TAG"
 
           # Create annotated git tag if it doesn't exist yet
-          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+          if ! git rev-parse "$BASE_TAG" >/dev/null 2>&1; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git tag -a "$TAG" -m "GhostKey ${TAG}"
@@ -120,13 +122,17 @@ jobs:
             echo "Created new tag: $TAG"
           else
             # Dereference annotated tag to its commit with ^{}
-            EXISTING=$(git rev-parse "$TAG^{}" 2>/dev/null || git rev-parse "$TAG")
+            EXISTING=$(git rev-parse "$BASE_TAG^{}" 2>/dev/null || git rev-parse "$BASE_TAG")
             CURRENT=$(git rev-parse HEAD)
             if [ "$EXISTING" != "$CURRENT" ]; then
-              TAG="${TAG}-build.${{ github.run_number }}"
-              echo "Tag exists on different commit, using: $TAG"
+              TAG="${BASE_TAG}-build.${{ github.run_number }}"
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git tag -a "$TAG" -m "GhostKey ${TAG}"
+              git push origin "$TAG"
+              echo "Created build tag: $TAG"
             else
-              echo "Tag $TAG already points to HEAD, reusing."
+              echo "Tag $BASE_TAG already points to HEAD, reusing."
             fi
           fi
 
