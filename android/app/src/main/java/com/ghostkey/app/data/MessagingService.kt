@@ -672,8 +672,9 @@ internal class MessagingService(
             return sendGroupFanout(target.group, payload, myKeys, msgId)
         }
 
+        val directTarget = target as ChatTarget.Direct
         val ciphertext = try {
-            StandalonePgpEngine.encrypt(payload, target.contact.publicKeyArmored, myKeys.privateKeyArmored)
+            StandalonePgpEngine.encrypt(payload, directTarget.contact.publicKeyArmored, myKeys.privateKeyArmored)
                 .also { rememberSentCiphertext(it) }
         } catch (e: Exception) {
             _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
