@@ -1,6 +1,10 @@
 package com.ghostkey.app.ui.components
 
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,6 +21,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +47,8 @@ import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Minimal chat bubble: black/white outgoing, light gray incoming, with embedded reply quote support.
@@ -170,6 +178,7 @@ fun MessageBubble(
                     is MessageContent.FileMedia -> {
                         if (content.mimeType.startsWith("video/", ignoreCase = true)) {
                             VideoAttachmentCard(
+                                bytes = content.dataBytes,
                                 filename = content.filename,
                                 mimeType = content.mimeType,
                                 isOutgoing = isOut,
@@ -511,6 +520,7 @@ private fun PollBubble(
 
 @Composable
 private fun VideoAttachmentCard(
+    bytes: ByteArray?,
     filename: String,
     mimeType: String,
     isOutgoing: Boolean,
@@ -519,34 +529,112 @@ private fun VideoAttachmentCard(
 ) {
     val palette = GhostTheme.colors
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
-    val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
-    Row(
+    var thumbnail by remember(bytes) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(bytes) {
+        thumbnail = bytes?.let { videoBytes ->
+            withContext(Dispatchers.IO) { decodeVideoThumbnail(videoBytes) }
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(190.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(textColor.copy(alpha = 0.08f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .background(Color.Black)
     ) {
-        Icon(
-            imageVector = Icons.Default.PlayArrow,
-            contentDescription = null,
-            tint = textColor,
-            modifier = Modifier.size(28.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        if (thumbnail != null) {
+            Image(
+                bitmap = thumbnail!!.asImageBitmap(),
+                contentDescription = filename,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(textColor.copy(alpha = 0.08f))
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(52.dp)
+                .background(Color.Black.copy(alpha = 0.58f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
             Text(
                 text = filename,
-                color = textColor,
+                color = Color.White,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(text = mimeType, color = subColor, fontSize = 11.sp)
+            Text(text = mimeType, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
         }
+    }
+}
+
+private fun decodeVideoThumbnail(bytes: ByteArray): Bitmap? {
+    val source = object : MediaDataSource() {
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (position < 0 || position >= bytes.size.toLong()) return -1
+            val count = minOf(size, bytes.size - position.toInt())
+            System.arraycopy(bytes, position.toInt(), buffer, offset, count)
+            return count
+        }
+
+        override fun getSize(): Long = bytes.size.toLong()
+
+        override fun close() = Unit
+    }
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(source)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val sourceWidth = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 } ?: 640
+            val sourceHeight = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()
+                ?.takeIf { it > 0 } ?: 360
+            val scale = minOf(1f, 640f / sourceWidth, 360f / sourceHeight)
+            retriever.getScaledFrameAtTime(
+                1_000_000L,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                (sourceWidth * scale).toInt().coerceAtLeast(1),
+                (sourceHeight * scale).toInt().coerceAtLeast(1)
+            )
+        } else {
+            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
+    } catch (_: Exception) {
+        null
+    } finally {
+        retriever.release()
+        source.close()
     }
 }
 
