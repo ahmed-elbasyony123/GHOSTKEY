@@ -1,4 +1,4 @@
-# GHOSTKEY // E2EE Messaging Suite (v3.0.1)
+# GHOSTKEY // E2EE Messaging Suite
 
 > **End-to-End Encrypted • Embedded Tor (Arti Rust Engine) • Ed25519/X25519 • AES-256-GCM Groups • Blind Dead-Drop Relay • Quick Pair Links & QR Pairing • BLE Mesh & Wi-Fi Direct • Opus PTT Voice • Bilingual AR/EN**
 
@@ -9,7 +9,8 @@
 **GhostKey** is an end-to-end encrypted messaging suite designed to resist network eavesdropping, traffic inspection, and hostile relay infrastructure. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an **Embedded Tor Onion Routing Engine (Arti in Rust)** to minimize metadata exposure without requiring any external apps.
 
 > [!NOTE]
-> **What's New in v3.0.1:**
+<<<<<<< HEAD
+> **Pairing and privacy highlights introduced in v3.0.1:**
 > - **Quick Pair via Invite Links:** Share a 5-minute burn-after-reading invite link (`https://www.owly.software/#pair=XXXXX-XXXXX`) or manual code. The relay never sees the code (zero-knowledge via URL fragment). Receiver sees Accept/Decline before adding the contact.
 > - **Signed Contact Requests:** Both sides exchange cryptographically signed `contact_request` messages so each party explicitly approves pairing.
 > - **Message Requests:** Pending contacts stay separate from accepted contacts. Unverified text/media is blocked by default; enabling it exposes a message-request inbox where you can read and reply before accepting.
@@ -18,7 +19,9 @@
 > - **Arabic RTL Auto-Detection:** Chat bubbles and input fields detect text direction automatically (Arabic RTL / English LTR).
 > - **CI/CD Signed Releases:** APKs are signed with a stable release keystore via GitHub Secrets — updates install over previous versions without data loss.
 > - **Auto-Deploy Relay:** Server code auto-deploys to the production Tor onion host on every push to `main`.
-> - **39 Server Tests** covering relay protocol, crypto, web console, and rendezvous pairing end-to-end.
+> - **42 Server Tests** covering relay protocol, crypto, web console, and rendezvous pairing end-to-end.
+>
+> **Recent Android media improvements:** Video messages show previews in chat, the image/video viewer has animated transitions and swipe-to-dismiss, and the attachment picker opens fully expanded.
 
 ---
 
@@ -122,7 +125,7 @@ flowchart TD
 │   │   ├── ghostkey-core.mjs   # Crypto: OpenPGP, Wire v2, rendezvous seal/open
 │   │   ├── ghostkey-ui.mjs     # Rendering: chat bubbles, attachments, signatures
 │   │   └── ghostkey-i18n.mjs   # Bilingual strings (EN + AR)
-│   ├── test/                # 39 automated tests (relay, crypto, UI, e2e)
+│   ├── test/                # 42 automated tests (relay, crypto, UI, e2e)
 │   ├── torrc                # Tor v3 Onion Service config template
 │   └── package.json
 │
@@ -180,7 +183,7 @@ flowchart TD
 ```bash
 cd server
 npm install
-npm test    # Runs 39 automated unit, integration & e2e tests
+npm test    # Runs 42 automated unit, integration & e2e tests
 npm start   # Binds to 127.0.0.1:8765 (serves API + Web Console)
 ```
 
@@ -193,6 +196,8 @@ tor -f torrc
 ### 2. Building the Android Application
 
 **From GitHub (recommended):** Download the latest signed APK from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases). Every release is automatically built, tested, and signed with a stable keystore — updates install over previous versions without data loss.
+
+**F-Droid:** GhostKey is not yet available in the official F-Droid repository. The inclusion metadata and source-build recipe are being prepared; until the review is complete and the app is published, install it from the official GitHub Releases page above.
 
 **From source:**
 ```bash
