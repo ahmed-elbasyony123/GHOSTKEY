@@ -125,7 +125,7 @@ fun AttachmentPickerSheet(
         }
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = {
             selectedUris.forEach(::deleteTemporaryCameraMedia)
