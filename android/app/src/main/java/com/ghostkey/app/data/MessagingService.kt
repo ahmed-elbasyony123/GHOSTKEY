@@ -708,28 +708,28 @@ internal class MessagingService(
             val (_, delivery) = encryptAndSendDirect(peer.dropId, peer.publicKeyArmored, payload, myKeys)
             delivery.getOrThrow()
         }
+    }
 
-        suspend fun sendContactPolicy(
-            recipientDropId: String,
-            recipientPublicKey: String,
-            myKeys: PgpKeyPairArmored,
-            policy: String,
-            userAlias: String
-        ): Result<DeliveryState> = withContext(Dispatchers.Default) {
-            val payload = WireFormat.buildProfileUpdate(
-                contactPolicy = policy,
-                policyForDropId = myKeys.dropId,
-                senderAlias = userAlias.ifBlank { null }
+    suspend fun sendContactPolicy(
+        recipientDropId: String,
+        recipientPublicKey: String,
+        myKeys: PgpKeyPairArmored,
+        policy: String,
+        userAlias: String
+    ): Result<DeliveryState> = withContext(Dispatchers.Default) {
+        val payload = WireFormat.buildProfileUpdate(
+            contactPolicy = policy,
+            policyForDropId = myKeys.dropId,
+            senderAlias = userAlias.ifBlank { null }
+        )
+        runCatching {
+            val (_, delivery) = encryptAndSendDirect(
+                recipientDropId,
+                recipientPublicKey,
+                payload,
+                myKeys
             )
-            runCatching {
-                val (_, delivery) = encryptAndSendDirect(
-                    recipientDropId,
-                    recipientPublicKey,
-                    payload,
-                    myKeys
-                )
-                delivery.getOrThrow()
-            }
+            delivery.getOrThrow()
         }
     }
 

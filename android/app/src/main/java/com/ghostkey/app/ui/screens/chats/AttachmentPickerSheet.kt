@@ -359,6 +359,7 @@ fun AttachmentPickerSheet(
                     onFiles = onOpenFiles,
                     onContacts = onOpenContacts,
                     canShareContacts = canShareContacts,
+                    canCreatePoll = canCreatePoll,
                     onVoice = onOpenVoice,
                     onPoll = onOpenPoll
                 )
@@ -373,6 +374,7 @@ private fun AttachmentActionRow(
     onFiles: () -> Unit,
     onContacts: () -> Unit,
     canShareContacts: Boolean,
+    canCreatePoll: Boolean,
     onVoice: () -> Unit,
     onPoll: () -> Unit
 ) {
