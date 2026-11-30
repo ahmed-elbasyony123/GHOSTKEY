@@ -144,6 +144,7 @@
                 <input type="file" id="media-file-input" class="hidden" accept="image/*,audio/*,video/*,.pdf,.zip,.txt,.doc,.docx">
                 <button id="attach-btn" class="btn ghost small" type="button" title="Attach a file (max 15 MB)">Attach</button>
                 <input type="text" id="message-input" placeholder="Message..." autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off">
+                <button id="poll-btn" class="btn ghost small" type="button">Poll</button>
                 <button id="ptt-btn" class="btn ghost small" type="button" title="Record Voice Note (Opus PTT)">Voice</button>
                 <button id="send-btn" class="btn small" type="submit">Send</button>
             </form>
@@ -159,6 +160,28 @@
         <div id="logs-container"></div>
         <p class="hint small-pad">Messages stay encrypted on the relay until acknowledged. Keys, contacts, groups, and messages exist only in tab RAM.</p>
     </aside>
+</div>
+
+<!-- Create Poll Modal -->
+<div id="poll-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="poll-modal-title">
+    <form id="poll-form" class="modal-card">
+        <div class="modal-head">
+            <span id="poll-modal-title">Create poll</span>
+            <button id="poll-close" class="link-btn" type="button" aria-label="Close">×</button>
+        </div>
+        <label id="poll-question-label" class="label" for="poll-question">Question</label>
+        <input id="poll-question" class="text-input" type="text" maxlength="300" required>
+        <div id="poll-options" class="poll-options"></div>
+        <div class="row">
+            <button id="poll-add-option" class="btn small ghost" type="button">Add option</button>
+        </div>
+        <p id="poll-privacy-note" class="hint">One answer per sender. Only totals are shown; group sender names are not verified.</p>
+        <div id="poll-error" class="error-text hidden"></div>
+        <div class="row end">
+            <button id="poll-cancel" class="btn small ghost" type="button">Cancel</button>
+            <button id="poll-create" class="btn small" type="submit">Create</button>
+        </div>
+    </form>
 </div>
 
 <!-- Safety Code Modal -->

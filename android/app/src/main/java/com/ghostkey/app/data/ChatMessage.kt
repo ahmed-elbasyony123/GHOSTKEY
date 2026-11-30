@@ -30,6 +30,7 @@ data class ChatMessage(
     val isMedia: Boolean get() = content is MessageContent.ImageMedia ||
         content is MessageContent.FileMedia ||
         content is MessageContent.AudioNote
+    val isPollVote: Boolean get() = content is MessageContent.PollVote
 
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
         expiresAt != null && now >= expiresAt
@@ -42,6 +43,8 @@ data class ChatMessage(
         is MessageContent.AudioNote -> "🎙️ Voice note"
         is MessageContent.ImageMedia -> "🖼️ Photo"
         is MessageContent.FileMedia -> "📎 ${content.filename.ifBlank { "Attachment" }}"
+        is MessageContent.Poll -> "📊 Poll: ${content.question}"
+        is MessageContent.PollVote -> "Poll vote"
         is MessageContent.ContactIntro -> "🤝 Introduced contact: ${content.alias}"
         is MessageContent.GroupInvite -> "👥 Group invitation: ${content.groupName}"
         is MessageContent.GroupControl -> "👥 Group update (${content.action})"

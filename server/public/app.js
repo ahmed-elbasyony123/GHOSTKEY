@@ -4,7 +4,7 @@
 // bilingual EN/AR (RTL/LTR), and Light/Dark themes.
 
 import { createCore } from './ghostkey-core.mjs';
-import { renderBubble, isInlineImageType, isValidBase64 } from './ghostkey-ui.mjs';
+import { getPollResults, renderBubble, isInlineImageType, isValidBase64 } from './ghostkey-ui.mjs';
 import { getStrings } from './ghostkey-i18n.mjs';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -39,6 +39,7 @@ export function startApp(env) {
         unreadByChat: new Map(),    // chatId -> number
         seen: new Map(),            // relay record id -> 'pending' | 'done' | 'failed'
         seenNonces: new Set(),
+        pendingPollVotes: new Set(),
         attachment: null,
         replyToMsg: null,
         pendingPairInvite: null,
@@ -118,6 +119,22 @@ export function startApp(env) {
         if ($('message-input')) $('message-input').placeholder = s.msgPlaceholder;
         if ($('send-btn')) $('send-btn').textContent = s.sendBtn;
         if ($('ptt-btn')) $('ptt-btn').textContent = s.recBtn;
+        if ($('poll-btn')) $('poll-btn').textContent = s.pollBtn;
+        if ($('poll-modal-title')) $('poll-modal-title').textContent = s.pollModalTitle;
+        if ($('poll-question-label')) $('poll-question-label').textContent = s.pollQuestion;
+        if ($('poll-question')) $('poll-question').placeholder = s.pollQuestion;
+        if ($('poll-add-option')) $('poll-add-option').textContent = s.pollAddOption;
+        if ($('poll-create')) $('poll-create').textContent = s.pollCreate;
+        if ($('poll-close')) $('poll-close').setAttribute('aria-label', s.pollClose);
+        if ($('poll-cancel')) $('poll-cancel').textContent = s.cancel;
+        if ($('poll-privacy-note')) $('poll-privacy-note').textContent = s.pollPrivacyNote;
+        doc.querySelectorAll('.poll-option-input').forEach((input, index) => {
+            input.placeholder = `${s.pollOptionPlaceholder} ${index + 1}`;
+        });
+        doc.querySelectorAll('.poll-option-remove').forEach((button) => {
+            button.setAttribute('aria-label', s.pollOptionRemove);
+            button.title = s.pollOptionRemove;
+        });
         if ($('safety-btn')) $('safety-btn').textContent = s.safetyCodeBtn;
         if ($('introduce-btn')) $('introduce-btn').textContent = s.introduceBtn;
         if ($('group-manage-btn')) $('group-manage-btn').textContent = s.groupInfoBtn;
@@ -249,7 +266,11 @@ export function startApp(env) {
         findMessageByWireId,
         hasGroup: (groupDropId) => state.groups.some((g) => g.groupDropId === groupDropId),
         onJoinGroupInvite: (payload) => joinGroupFromInvite(payload),
-        onAcceptIntroduction: (payload) => acceptContactIntroduction(payload)
+        onAcceptIntroduction: (payload) => acceptContactIntroduction(payload),
+        getPollResults: (pollId) => getPollResults(activeMessagesList(), pollId),
+        hasPendingPollVote: (pollId) => state.pendingPollVotes.has(`${activeChatId()}:${pollId}`),
+        onPollVote: (pollId, optionId) => sendPollVote(pollId, optionId),
+        strings: getStrings(state.lang)
     };
 
     function renderReplyBar() {
@@ -275,14 +296,16 @@ export function startApp(env) {
         container.textContent = '';
 
         const list = activeMessagesList();
-        if (list.length === 0) {
+        const visibleMessages = list.filter((msg) => msg.payload?.type !== 'poll_vote');
+        if (visibleMessages.length === 0) {
             const empty = doc.createElement('div');
             empty.className = 'empty';
             empty.textContent = getStrings(state.lang).emptyStream;
             container.appendChild(empty);
             return;
         }
-        for (const msg of list) container.appendChild(renderBubble(doc, msg, renderCtx));
+        renderCtx.strings = getStrings(state.lang);
+        for (const msg of visibleMessages) container.appendChild(renderBubble(doc, msg, renderCtx));
         if (forceScroll || atBottom) container.scrollTop = container.scrollHeight;
     }
 
@@ -379,6 +402,14 @@ export function startApp(env) {
         }
     }
 
+    function chatPreview(messages, fallback) {
+        const last = [...messages].reverse().find((message) => message.payload?.type !== 'poll_vote');
+        if (!last) return fallback;
+        const payload = last.payload;
+        if (payload?.type === 'poll') return `${getStrings(state.lang).pollBtn}: ${payload.question}`;
+        return payload?.text || payload?.filename || fallback;
+    }
+
     function renderChatList() {
         const listEl = $('chat-list');
         if (!listEl) return;
@@ -402,8 +433,7 @@ export function startApp(env) {
             const sub = doc.createElement('div');
             sub.className = 'chat-item-sub';
             const msgs = activeMessagesList(c.dropId);
-            const last = msgs[msgs.length - 1];
-            sub.textContent = last ? (last.payload?.text || last.payload?.filename || 'Encrypted message') : `${c.fingerprint.slice(0, 8)}...`;
+            sub.textContent = chatPreview(msgs, `${c.fingerprint.slice(0, 8)}...`);
             body.appendChild(title);
             body.appendChild(sub);
             item.appendChild(body);
@@ -436,8 +466,7 @@ export function startApp(env) {
             const sub = doc.createElement('div');
             sub.className = 'chat-item-sub';
             const msgs = activeMessagesList(g.id);
-            const last = msgs[msgs.length - 1];
-            sub.textContent = last ? (last.payload?.text || last.payload?.filename || 'Group message') : `${g.members.length} members · AES-GCM`;
+            sub.textContent = chatPreview(msgs, `${g.members.length} members · AES-GCM`);
             body.appendChild(title);
             body.appendChild(sub);
             item.appendChild(body);
@@ -750,7 +779,7 @@ export function startApp(env) {
                 failed: false
             });
 
-            if (targetChatId !== activeChatId()) {
+            if (targetChatId !== activeChatId() && payload?.type !== 'poll_vote') {
                 state.unreadByChat.set(targetChatId, (state.unreadByChat.get(targetChatId) || 0) + 1);
             }
             state.seen.set(record.id, 'done');
@@ -910,15 +939,15 @@ export function startApp(env) {
         return { ciphertext, messageId: r.json?.messageId };
     }
 
-    async function sendToActiveChat(payloadBytes) {
-        const activeGroup = getActiveGroup();
-        const activeContact = getActiveContact();
+    async function sendToActiveChat(payloadBytes, destination = null) {
+        const activeGroup = destination ? destination.group : getActiveGroup();
+        const activeContact = destination ? destination.contact : getActiveContact();
         const ttl = state.ttlSeconds > 0 ? state.ttlSeconds : DEFAULT_TTL_SECONDS;
         const sent = activeGroup
             ? await encryptAndPostGroup(activeGroup, payloadBytes, ttl)
             : await encryptAndPostDirect(activeContact, payloadBytes, ttl);
 
-        const chatId = activeGroup ? activeGroup.id : activeContact.dropId;
+        const chatId = destination?.chatId || (activeGroup ? activeGroup.id : activeContact.dropId);
         upsertMessage(chatId, {
             id: sent.messageId || `local-${Date.now()}-${Math.random()}`,
             isOutgoing: true,
@@ -929,7 +958,7 @@ export function startApp(env) {
             showArmor: false
         });
         renderChatList();
-        renderMessages(true);
+        if (chatId === activeChatId()) renderMessages(true);
     }
 
     function queueSend(task) {
@@ -976,6 +1005,138 @@ export function startApp(env) {
         if (text) {
             await queueSend(() => sendToActiveChat(core.buildText(text, commonOpts)));
         }
+    }
+
+    function renderPollOptions(values, focusIndex = -1) {
+        const container = $('poll-options');
+        if (!container) return;
+        const s = getStrings(state.lang);
+        container.textContent = '';
+        values.forEach((value, index) => {
+            const row = doc.createElement('div');
+            row.className = 'poll-option-row';
+            const input = doc.createElement('input');
+            input.type = 'text';
+            input.className = 'text-input poll-option-input';
+            input.maxLength = 100;
+            input.required = true;
+            input.autocomplete = 'off';
+            input.value = value;
+            input.placeholder = `${s.pollOptionPlaceholder} ${index + 1}`;
+            row.appendChild(input);
+
+            const remove = doc.createElement('button');
+            remove.type = 'button';
+            remove.className = 'link-btn poll-option-remove';
+            remove.textContent = '×';
+            remove.disabled = values.length <= 2;
+            remove.setAttribute('aria-label', s.pollOptionRemove);
+            remove.title = s.pollOptionRemove;
+            remove.addEventListener('click', () => {
+                renderPollOptions(values.filter((_, optionIndex) => optionIndex !== index));
+            });
+            row.appendChild(remove);
+            container.appendChild(row);
+            if (index === focusIndex) input.focus();
+        });
+        if ($('poll-add-option')) $('poll-add-option').disabled = values.length >= 10;
+    }
+
+    function openPollModal() {
+        const modal = $('poll-modal');
+        if (!modal) return;
+        $('poll-question').value = '';
+        $('poll-error').textContent = '';
+        $('poll-error').classList.add('hidden');
+        renderPollOptions(['', '']);
+        modal.classList.remove('hidden');
+        $('poll-question').focus();
+    }
+
+    function closePollModal() {
+        $('poll-modal')?.classList.add('hidden');
+    }
+
+    function handlePollSubmit(event) {
+        event.preventDefault();
+        const s = getStrings(state.lang);
+        const question = $('poll-question').value.trim();
+        const options = Array.from(doc.querySelectorAll('.poll-option-input'))
+            .map((input) => input.value.trim());
+        const normalizedOptions = options.map((option) => option.toLowerCase());
+        const error = $('poll-error');
+        const activeGroup = getActiveGroup();
+        const activeContact = getActiveContact();
+
+        const showError = (message) => {
+            error.textContent = message;
+            error.classList.remove('hidden');
+        };
+        if (!state.identity) return showError(s.pollNeedIdentity);
+        if (!activeGroup && (!activeContact || !activeContact.dropId)) return showError(s.pollNeedChat);
+        if (!question || question.length > 300 || options.length < 2 || options.length > 10 ||
+            options.some((option) => !option || option.length > 100) ||
+            new Set(normalizedOptions).size !== normalizedOptions.length) {
+            return showError(s.pollInvalid);
+        }
+
+        const destination = {
+            group: activeGroup,
+            contact: activeContact,
+            chatId: activeGroup ? activeGroup.id : activeContact.dropId
+        };
+        const payloadBytes = core.buildPoll(
+            question,
+            options.map((text) => ({ id: core.randomHex16(), text })),
+            {
+                senderAlias: state.userAlias || undefined,
+                groupId: activeGroup ? activeGroup.id : undefined,
+                ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+            }
+        );
+        closePollModal();
+        void queueSend(async () => {
+            log('[SEND] Creating poll...', 'info');
+            await sendToActiveChat(payloadBytes, destination);
+        });
+    }
+
+    function sendPollVote(pollId, optionId) {
+        const chatId = activeChatId();
+        const messages = activeMessagesList(chatId);
+        const poll = messages.find((message) =>
+            message.payload?.type === 'poll' && message.payload.msgId === pollId
+        );
+        const pendingKey = `${chatId}:${pollId}`;
+        if (!poll || !poll.payload.options.some((option) => option.id === optionId) ||
+            getPollResults(messages, pollId).hasVoted || state.pendingPollVotes.has(pendingKey)) return;
+
+        if (!state.identity) {
+            showPeerError(getStrings(state.lang).pollNeedIdentity);
+            return;
+        }
+        const activeGroup = getActiveGroup();
+        const activeContact = getActiveContact();
+        if (!activeGroup && (!activeContact || !activeContact.dropId)) {
+            showPeerError(getStrings(state.lang).pollNeedChat);
+            return;
+        }
+        const destination = {
+            group: activeGroup,
+            contact: activeContact,
+            chatId
+        };
+        const payloadBytes = core.buildPollVote(pollId, optionId, {
+            senderAlias: state.userAlias || undefined,
+            groupId: activeGroup ? activeGroup.id : undefined,
+            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+        });
+        state.pendingPollVotes.add(pendingKey);
+        renderMessages(false);
+        void queueSend(() => sendToActiveChat(payloadBytes, destination)).finally(() => {
+            state.pendingPollVotes.delete(pendingKey);
+            if (chatId === activeChatId()) renderMessages(false);
+        });
     }
 
     // ------------------------------------------------------------------ groups & introductions
@@ -1260,6 +1421,7 @@ export function startApp(env) {
                 state.groups = restored.groups || [];
                 state.seen.clear();
                 state.seenNonces.clear();
+                state.pendingPollVotes.clear();
                 state.messagesByChat.clear();
                 state.unreadByChat.clear();
                 state.authFailed = false;
@@ -1646,6 +1808,7 @@ export function startApp(env) {
         if (state.identity && !confirmFn('Create a new identity? Your peers will need your new public key.')) return;
         state.messagesByChat.clear();
         state.unreadByChat.clear();
+        state.pendingPollVotes.clear();
         renderMessages(true);
         newIdentity();
     }
@@ -1677,7 +1840,8 @@ export function startApp(env) {
         } catch (_) {}
     }
 
-    function notifyIncoming() {
+    function notifyIncoming(payload) {
+        if (payload?.type === 'poll_vote') return;
         if (doc.visibilityState !== 'visible') {
             playIncomingChime();
             unreadTitleCount++;
@@ -1722,6 +1886,14 @@ export function startApp(env) {
     on('chat-form', 'submit', handleSend);
     on('attach-btn', 'click', () => $('media-file-input')?.click());
     on('media-file-input', 'change', handleFileSelected);
+    on('poll-btn', 'click', openPollModal);
+    on('poll-form', 'submit', handlePollSubmit);
+    on('poll-close', 'click', closePollModal);
+    on('poll-cancel', 'click', closePollModal);
+    on('poll-add-option', 'click', () => {
+        const values = Array.from(doc.querySelectorAll('.poll-option-input')).map((input) => input.value);
+        if (values.length < 10) renderPollOptions([...values, ''], values.length);
+    });
     on('attachment-clear', 'click', clearAttachment);
     on('reply-clear', 'click', () => { state.replyToMsg = null; renderReplyBar(); });
     on('ptt-btn', 'click', startRecording);

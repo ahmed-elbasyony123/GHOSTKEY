@@ -110,6 +110,63 @@ class WireFormatTest {
     }
 
     @Test
+    fun pollEnvelope_roundTripsQuestionAndOptions() {
+        val pollId = "0123456789abcdef0123456789abcdef"
+        val optionA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val optionB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val raw = WireFormat.buildPoll(
+            question = "Which color?",
+            options = listOf(optionA to "Blue", optionB to "Green"),
+            senderAlias = "Alice",
+            groupId = "group-1",
+            pollId = pollId
+        )
+
+        val parsed = WireFormat.parse(raw)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isPoll)
+        assertEquals(pollId, parsed.pollId)
+        assertEquals("Which color?", parsed.pollQuestion)
+        assertEquals(listOf(optionA to "Blue", optionB to "Green"), parsed.pollOptions)
+        assertEquals("group-1", parsed.groupId)
+    }
+
+    @Test
+    fun pollVoteEnvelope_roundTripsPollAndOptionIds() {
+        val pollId = "0123456789abcdef0123456789abcdef"
+        val optionId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val raw = WireFormat.buildPollVote(
+            pollId = pollId,
+            optionId = optionId,
+            senderAlias = "Alice"
+        )
+
+        val parsed = WireFormat.parse(raw)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isPollVote)
+        assertEquals(pollId, parsed.pollId)
+        assertEquals(optionId, parsed.pollOptionId)
+        assertEquals("Alice", parsed.senderAlias)
+    }
+
+    @Test
+    fun pollBuilder_rejectsDuplicateOptionsAndInvalidIds() {
+        val duplicateId = "0123456789abcdef0123456789abcdef"
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildPoll(
+                question = "Question",
+                options = listOf(duplicateId to "One", duplicateId to "Two")
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildPoll(
+                question = "Question",
+                options = listOf("bad" to "One", duplicateId to "Two")
+            )
+        }
+    }
+
+    @Test
     fun isStructuredEnvelope_detectsUnsupportedVersionsAndLeavesPlainText() {
         assertTrue(WireFormat.isStructuredEnvelope("""{"v":99,"type":"ephemeral_v2","text":"secret"}""".toByteArray()))
         assertTrue(WireFormat.isStructuredEnvelope("""{"type":"future_feature"}""".toByteArray()))

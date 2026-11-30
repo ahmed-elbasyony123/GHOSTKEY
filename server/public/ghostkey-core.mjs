@@ -58,6 +58,10 @@ export function createCore(openpgp, options = {}) {
         return typeof value === 'string' && HEX64.test(value);
     }
 
+    function isMessageId(value) {
+        return typeof value === 'string' && /^[0-9a-f]{32}$/i.test(value);
+    }
+
     function sanitizeAlias(raw) {
         return String(raw || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
     }
@@ -729,6 +733,36 @@ export function createCore(openpgp, options = {}) {
         return buildEnvelope('clear_chat', { senderAlias, msgId }, {});
     }
 
+    function buildPoll(question, options, opts = {}) {
+        const cleanQuestion = String(question || '').trim();
+        if (!cleanQuestion || cleanQuestion.length > 300 || !Array.isArray(options) || options.length < 2 || options.length > 10) {
+            throw new Error('Polls need a question and 2–10 options');
+        }
+        const cleanOptions = options.map((option) => ({
+            id: String(option?.id || '').trim(),
+            text: String(option?.text || '').trim()
+        }));
+        const optionIds = cleanOptions.map((option) => option.id);
+        if (cleanOptions.some((option) =>
+            !isMessageId(option.id) || !option.text || option.text.length > 100) ||
+            new Set(optionIds).size !== optionIds.length) {
+            throw new Error('Poll options must have unique IDs and non-empty text up to 100 characters');
+        }
+        const msgId = String(opts.msgId || randomHex16()).trim();
+        if (!isMessageId(msgId)) throw new Error('Invalid poll ID');
+        return buildEnvelope('poll', { ...opts, msgId }, {
+            question: cleanQuestion,
+            options: cleanOptions
+        });
+    }
+
+    function buildPollVote(pollId, optionId, opts = {}) {
+        if (!isMessageId(pollId) || !isMessageId(optionId)) {
+            throw new Error('Invalid poll or option ID');
+        }
+        return buildEnvelope('poll_vote', opts, { pollId, optionId });
+    }
+
     function buildContactRequest({ alias, dropId, fingerprint, publicKeyArmored, avatarBase64, avatarHash, senderAlias, msgId }) {
         const cleanAlias = sanitizeAlias(alias || senderAlias) || `Peer ${String(fingerprint || '').slice(0, 6)}`;
         const extra = {
@@ -787,6 +821,28 @@ export function createCore(openpgp, options = {}) {
                     data: obj.data,
                     ...common
                 };
+            }
+            if (obj.type === 'poll') {
+                const question = optSafeString(obj, 'question');
+                if (!question || question.length > 300 || !isMessageId(msgId || '')) return null;
+                if (!Array.isArray(obj.options) || obj.options.length < 2 || obj.options.length > 10) return null;
+                const seenIds = new Set();
+                const options = [];
+                for (const option of obj.options) {
+                    if (!option || typeof option !== 'object') return null;
+                    const id = optSafeString(option, 'id');
+                    const optionText = optSafeString(option, 'text');
+                    if (!isMessageId(id || '') || !optionText || optionText.length > 100 || seenIds.has(id)) return null;
+                    seenIds.add(id);
+                    options.push({ id, text: optionText });
+                }
+                return { type: 'poll', question, options, ...common };
+            }
+            if (obj.type === 'poll_vote') {
+                const pollId = optSafeString(obj, 'pollId');
+                const optionId = optSafeString(obj, 'optionId');
+                if (!isMessageId(pollId || '') || !isMessageId(optionId || '')) return null;
+                return { type: 'poll_vote', pollId, optionId, ...common };
             }
             if (obj.type === 'group_invite') {
                 const groupDropId = optSafeString(obj, 'groupDropId')?.toLowerCase();
@@ -1126,6 +1182,8 @@ export function createCore(openpgp, options = {}) {
         openRendezvousCard,
         buildText,
         buildMedia,
+        buildPoll,
+        buildPollVote,
         buildGroupInvite,
         buildIntroduction,
         buildProfileUpdate,

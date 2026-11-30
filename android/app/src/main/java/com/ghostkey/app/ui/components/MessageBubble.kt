@@ -4,12 +4,16 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -31,6 +35,7 @@ import com.ghostkey.app.crypto.SignatureStatus
 import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.DeliveryState
 import com.ghostkey.app.data.MessageContent
+import com.ghostkey.app.data.PollResult
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.theme.GhostTheme
@@ -50,7 +55,12 @@ fun MessageBubble(
     onAudioPlayPause: (ChatMessage) -> Unit = {},
     onAudioSeek: (ChatMessage, Float) -> Unit = { _, _ -> },
     onReplyToMessage: (ChatMessage) -> Unit = {},
-    onAcceptIntroduction: (alias: String, dropId: String, armoredKey: String, safetyCode: String?) -> Unit = { _, _, _, _ -> }
+    onAcceptIntroduction: (alias: String, dropId: String, armoredKey: String, safetyCode: String?) -> Unit = { _, _, _, _ -> },
+    pollResult: PollResult = PollResult(emptyMap(), 0),
+    hasVoted: Boolean = false,
+    onPollVote: (pollId: String, optionId: String) -> Unit = { _, _ -> },
+    onOpenImage: (bytes: ByteArray, title: String) -> Unit = { _, _ -> },
+    onOpenVideo: (bytes: ByteArray, title: String) -> Unit = { _, _ -> }
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -150,14 +160,38 @@ fun MessageBubble(
                                     .fillMaxWidth()
                                     .heightIn(max = 240.dp)
                                     .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onOpenImage(content.imageBytes, content.filename) }
                             )
                         } else {
                             FileAttachmentChip(content.filename, content.mimeType, isOut)
                         }
                     }
                     is MessageContent.FileMedia -> {
-                        FileAttachmentChip(content.filename, content.mimeType, isOut)
+                        if (content.mimeType.startsWith("video/", ignoreCase = true)) {
+                            VideoAttachmentCard(
+                                filename = content.filename,
+                                mimeType = content.mimeType,
+                                isOutgoing = isOut,
+                                enabled = content.dataBytes != null,
+                                onClick = {
+                                    content.dataBytes?.let { onOpenVideo(it, content.filename) }
+                                }
+                            )
+                        } else {
+                            FileAttachmentChip(content.filename, content.mimeType, isOut)
+                        }
                     }
+                    is MessageContent.Poll -> {
+                        PollBubble(
+                            question = content.question,
+                            options = content.options,
+                            result = pollResult,
+                            hasVoted = hasVoted,
+                            isOutgoing = isOut,
+                            onVote = { optionId -> onPollVote(message.id, optionId) }
+                        )
+                    }
+                    is MessageContent.PollVote -> Unit
                     is MessageContent.ContactIntro -> {
                         Column(
                             modifier = Modifier
@@ -363,6 +397,155 @@ private fun DeliveryStateIcon(state: DeliveryState, tint: androidx.compose.ui.gr
         DeliveryState.RELAYED_BLE_MESH -> Icon(ExtraIcons.DoneAll, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
         DeliveryState.SENT_RELAY,
         DeliveryState.NONE -> Icon(Icons.Default.Done, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+    }
+}
+
+@Composable
+private fun PollBubble(
+    question: String,
+    options: List<MessageContent.PollOption>,
+    result: PollResult,
+    hasVoted: Boolean,
+    isOutgoing: Boolean,
+    onVote: (String) -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val showResults = hasVoted || result.totalVotes > 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(AppIcons.PollChart, contentDescription = null, tint = palette.accent, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(
+                question,
+                color = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        options.forEach { option ->
+            val count = result.countsByOption[option.id] ?: 0
+            val fraction = if (result.totalVotes == 0) 0f else count.toFloat() / result.totalVotes
+            val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(textColor.copy(alpha = 0.06f))
+                    .clickable(enabled = !hasVoted) { onVote(option.id) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(if (count > 0 && showResults) palette.accent else Color.Transparent)
+                            .border(
+                                width = 1.dp,
+                                color = if (count > 0 && showResults) palette.accent else palette.textTertiary,
+                                shape = CircleShape
+                            )
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        option.text,
+                        color = textColor,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showResults) {
+                        Text("$count", color = palette.textSecondary, fontSize = 12.sp)
+                    }
+                }
+                if (showResults) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(textColor.copy(alpha = 0.12f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                .fillMaxHeight()
+                                .background(palette.accent)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+        }
+        Text(
+            text = if (hasVoted) {
+                "${strings.pollVoted} · ${result.totalVotes} ${strings.pollVoteCount}"
+            } else if (showResults) {
+                "${result.totalVotes} ${strings.pollVoteCount}"
+            } else {
+                strings.pollSelectPrompt
+            },
+            color = palette.textSecondary,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        Text(
+            strings.pollPrivacyNote,
+            color = palette.textSecondary,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun VideoAttachmentCard(
+    filename: String,
+    mimeType: String,
+    isOutgoing: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
+    val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(textColor.copy(alpha = 0.08f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.PlayArrow,
+            contentDescription = null,
+            tint = textColor,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = filename,
+                color = textColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(text = mimeType, color = subColor, fontSize = 11.sp)
+        }
     }
 }
 

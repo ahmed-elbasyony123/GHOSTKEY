@@ -1,0 +1,712 @@
+package com.ghostkey.app.ui.screens.chats
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Size
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.item
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.util.deleteTemporaryCameraMedia
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private const val MAX_MEDIA_SELECTION = 10
+
+private data class GalleryAsset(
+    val uri: Uri,
+    val mimeType: String,
+    val displayName: String,
+    val album: String,
+    val dateAdded: Long
+) {
+    val isVideo: Boolean get() = mimeType.startsWith("video/")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AttachmentPickerSheet(
+    onDismiss: () -> Unit,
+    onSendMedia: (List<Uri>) -> Unit,
+    canShareContacts: Boolean,
+    onOpenFiles: () -> Unit,
+    onOpenContacts: () -> Unit,
+    onOpenVoice: () -> Unit,
+    onOpenPoll: () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    var hasMediaAccess by remember { mutableStateOf(hasMediaAccess(context)) }
+    var assets by remember { mutableStateOf<List<GalleryAsset>>(emptyList()) }
+    var selectedUris by remember { mutableStateOf(emptyList<Uri>()) }
+    var selectedAlbum by remember { mutableStateOf(strings.attachmentAllMedia) }
+    var albumMenuExpanded by remember { mutableStateOf(false) }
+    var showCamera by remember { mutableStateOf(false) }
+    var showSelectionLimit by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MAX_MEDIA_SELECTION)
+    ) { picked ->
+        if (picked.isNotEmpty()) selectedUris = picked.take(MAX_MEDIA_SELECTION)
+    }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        hasMediaAccess = result.values.any { it }
+        if (!hasMediaAccess) {
+            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        showCamera = granted
+        cameraError = !granted
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasMediaAccess) {
+            mediaPermissionLauncher.launch(mediaPermissions())
+        }
+    }
+
+    LaunchedEffect(hasMediaAccess) {
+        assets = if (hasMediaAccess) withContext(Dispatchers.IO) {
+            loadGalleryAssets(context)
+        } else {
+            emptyList()
+        }
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    ModalBottomSheet(
+        onDismissRequest = {
+            selectedUris.forEach(::deleteTemporaryCameraMedia)
+            onDismiss()
+        },
+        sheetState = sheetState,
+        containerColor = palette.surface,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = palette.textTertiary.copy(alpha = 0.6f)
+            )
+        }
+    ) {
+        if (showCamera) {
+            InAppCameraPanel(
+                onBack = { showCamera = false },
+                onCaptured = { uri ->
+                    if (selectedUris.size < MAX_MEDIA_SELECTION) {
+                        selectedUris = selectedUris + uri
+                        showSelectionLimit = false
+                    } else {
+                        deleteTemporaryCameraMedia(uri)
+                        showSelectionLimit = true
+                    }
+                    showCamera = false
+                }
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.82f)
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        TextButton(onClick = { albumMenuExpanded = true }) {
+                            Text(
+                                selectedAlbum,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = palette.textSecondary
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = albumMenuExpanded,
+                            onDismissRequest = { albumMenuExpanded = false },
+                            modifier = Modifier.background(palette.surface)
+                        ) {
+                            val albumOptions = remember(assets, strings.attachmentAllMedia) {
+                                listOf(strings.attachmentAllMedia, strings.attachmentPhotos, strings.attachmentVideos) +
+                                    assets.map { it.album }.filter(String::isNotBlank).distinct().sorted()
+                            }
+                            albumOptions.distinct().forEach { album ->
+                                DropdownMenuItem(
+                                    text = { Text(album, color = palette.textPrimary) },
+                                    onClick = {
+                                        selectedAlbum = album
+                                        albumMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (selectedUris.isNotEmpty()) {
+                        Text(
+                            "${selectedUris.size} ${strings.attachmentSelectedSuffix}",
+                            color = palette.textSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                if (cameraError) {
+                    Text(
+                        strings.attachmentCameraPermission,
+                        color = palette.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (selectedUris.isNotEmpty()) {
+                    SelectedMediaStrip(
+                        uris = selectedUris,
+                        onMove = { from, to ->
+                            if (to in selectedUris.indices) {
+                                selectedUris = selectedUris.toMutableList().apply {
+                                    add(to, removeAt(from))
+                                }
+                            }
+                        },
+                        onRemove = { uri ->
+                            deleteTemporaryCameraMedia(uri)
+                            selectedUris = selectedUris - uri
+                        }
+                    )
+                }
+
+                val visibleAssets = remember(assets, selectedAlbum, strings) {
+                    when (selectedAlbum) {
+                        strings.attachmentPhotos -> assets.filterNot(GalleryAsset::isVideo)
+                        strings.attachmentVideos -> assets.filter(GalleryAsset::isVideo)
+                        strings.attachmentAllMedia -> assets
+                        else -> assets.filter { it.album == selectedAlbum }
+                    }
+                }
+
+                if (visibleAssets.isEmpty() && !hasMediaAccess) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            strings.attachmentPermissionRationale,
+                            color = palette.textSecondary,
+                            fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(
+                            onClick = {
+                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            }
+                        ) {
+                            Text(strings.attachmentUsePhotoPicker, color = palette.accent)
+                        }
+                    }
+                } else if (visibleAssets.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(strings.attachmentNoMedia, color = palette.textSecondary, fontSize = 14.sp)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        item(key = "camera-tile") {
+                            CameraTile(
+                                onClick = {
+                                    cameraError = false
+                                    if (ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.CAMERA
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                    ) {
+                                        showCamera = true
+                                    } else {
+                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                    }
+                                }
+                            )
+                        }
+                        items(visibleAssets, key = { it.uri.toString() }) { asset ->
+                            val selectedIndex = selectedUris.indexOf(asset.uri)
+                            MediaGridTile(
+                                asset = asset,
+                                selectedIndex = selectedIndex,
+                                onClick = {
+                                    if (selectedIndex >= 0) {
+                                        selectedUris = selectedUris - asset.uri
+                                    } else if (selectedUris.size < MAX_MEDIA_SELECTION) {
+                                        selectedUris = selectedUris + asset.uri
+                                        showSelectionLimit = false
+                                    } else {
+                                        showSelectionLimit = true
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (showSelectionLimit) {
+                    Text(
+                        strings.attachmentSelectionLimit,
+                        color = palette.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (selectedUris.isNotEmpty()) {
+                    Button(
+                        onClick = {
+                            val uris = selectedUris
+                            selectedUris = emptyList()
+                            onSendMedia(uris)
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = palette.accentText
+                        )
+                    ) {
+                        Text("${strings.attachmentSend} (${selectedUris.size})", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                AttachmentActionRow(
+                    onGallery = { selectedAlbum = strings.attachmentAllMedia },
+                    onFiles = onOpenFiles,
+                    onContacts = onOpenContacts,
+                    canShareContacts = canShareContacts,
+                    onVoice = onOpenVoice,
+                    onPoll = onOpenPoll
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentActionRow(
+    onGallery: () -> Unit,
+    onFiles: () -> Unit,
+    onContacts: () -> Unit,
+    canShareContacts: Boolean,
+    onVoice: () -> Unit,
+    onPoll: () -> Unit
+) {
+    val strings = GhostTheme.strings
+    val palette = GhostTheme.colors
+    Surface(color = palette.surfaceVariant.copy(alpha = 0.65f)) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 5.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            item {
+                AttachmentAction(strings.attachmentGallery, AppIcons.Image, onGallery)
+            }
+            item {
+                AttachmentAction(strings.attachmentFiles, AppIcons.AttachFile, onFiles)
+            }
+            item {
+                AttachmentAction(strings.attachmentContacts, AppIcons.PersonAdd, onContacts, canShareContacts)
+            }
+            item {
+                AttachmentAction(strings.attachmentVoice, AppIcons.Mic, onVoice)
+            }
+            item {
+                AttachmentAction(strings.attachmentPolls, AppIcons.PollChart, onPoll)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean = true
+) {
+    val palette = GhostTheme.colors
+    Column(
+        modifier = Modifier
+            .widthIn(min = 64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (enabled) palette.textPrimary else palette.textTertiary,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(label, color = if (enabled) palette.textPrimary else palette.textTertiary, fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun CameraTile(onClick: () -> Unit) {
+    val palette = GhostTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(5.dp))
+            .background(palette.surfaceVariant)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(AppIcons.CameraAlt, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(30.dp))
+            Text(GhostTheme.strings.attachmentPhotoMode, color = palette.textPrimary, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun MediaGridTile(
+    asset: GalleryAsset,
+    selectedIndex: Int,
+    onClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(5.dp))
+            .clickable(onClick = onClick)
+    ) {
+        MediaThumbnail(asset.uri, asset.isVideo, Modifier.fillMaxSize())
+        if (asset.isVideo) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(5.dp),
+                color = Color.Black.copy(alpha = 0.58f),
+                shape = RoundedCornerShape(5.dp)
+            ) {
+                Text("▶", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (selectedIndex >= 0) palette.accent else Color.Black.copy(alpha = 0.24f))
+                .then(
+                    if (selectedIndex < 0) Modifier.background(Color.Transparent, CircleShape)
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selectedIndex >= 0) {
+                Text("${selectedIndex + 1}", color = palette.accentText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.25f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedMediaStrip(
+    uris: List<Uri>,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Uri) -> Unit
+) {
+    val palette = GhostTheme.colors
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(84.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        itemsIndexed(uris, key = { _, uri -> uri.toString() }) { index, uri ->
+            Box(
+                modifier = Modifier
+                    .width(72.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(8.dp))
+            ) {
+                MediaThumbnail(uri, isVideoUri(uri), Modifier.fillMaxSize())
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "‹",
+                        color = Color.White,
+                        modifier = Modifier
+                            .clickable(enabled = index > 0) { onMove(index, index - 1) }
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        "›",
+                        color = Color.White,
+                        modifier = Modifier
+                            .clickable(enabled = index < uris.lastIndex) { onMove(index, index + 1) }
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        fontSize = 16.sp
+                    )
+                }
+                IconButton(
+                    onClick = { onRemove(uri) },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(24.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = GhostTheme.strings.attachmentRemove, tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val palette = GhostTheme.colors
+    val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
+        value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, isVideo) }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Box(modifier.background(palette.surfaceVariant), contentAlignment = Alignment.Center) {
+            if (isVideo) Text("▶", color = palette.textSecondary)
+        }
+    }
+}
+
+private fun mediaPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO
+    )
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+private fun hasMediaAccess(context: Context): Boolean {
+    val required = mediaPermissions()
+    return required.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+}
+
+private fun loadGalleryAssets(context: Context): List<GalleryAsset> {
+    val resolver = context.contentResolver
+    val result = mutableListOf<GalleryAsset>()
+    val collections = buildList {
+        if (canReadMediaType(context, Manifest.permission.READ_MEDIA_IMAGES)) {
+            add(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        }
+        if (canReadMediaType(context, Manifest.permission.READ_MEDIA_VIDEO)) {
+            add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+        }
+    }
+    val projection = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.MIME_TYPE,
+        MediaStore.MediaColumns.DATE_ADDED,
+        MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
+    )
+    for (collection in collections) {
+        try {
+            resolver.query(collection, projection, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+                val albumColumn = cursor.getColumnIndex(MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
+                while (cursor.moveToNext() && result.size < 300) {
+                    val id = cursor.getLong(idColumn)
+                    val mime = cursor.getString(mimeColumn) ?: continue
+                    val contentUri = ContentUris.withAppendedId(collection, id)
+                    result += GalleryAsset(
+                        uri = contentUri,
+                        mimeType = mime,
+                        displayName = cursor.getString(nameColumn).orEmpty(),
+                        album = albumColumn.takeIf { it >= 0 }?.let(cursor::getString).orEmpty(),
+                        dateAdded = cursor.getLong(dateColumn)
+                    )
+                }
+            }
+        } catch (_: SecurityException) {
+            continue
+        }
+    }
+    return result.sortedByDescending(GalleryAsset::dateAdded).take(300)
+}
+
+private fun canReadMediaType(context: Context, mediaPermission: String): Boolean {
+    val hasSpecificPermission =
+        ContextCompat.checkSelfPermission(context, mediaPermission) == PackageManager.PERMISSION_GRANTED
+    val hasSelectedMediaPermission = Build.VERSION.SDK_INT >= 34 &&
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        ) == PackageManager.PERMISSION_GRANTED
+    return if (Build.VERSION.SDK_INT >= 33) {
+        hasSpecificPermission || hasSelectedMediaPermission
+    } else {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+}
+
+private fun loadThumbnail(context: Context, uri: Uri, isVideo: Boolean): Bitmap? {
+    return try {
+        if (uri.scheme == "file") {
+            val path = uri.path ?: return null
+            if (isVideo) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ThumbnailUtils.createVideoThumbnail(File(path), Size(180, 180), null)
+                } else {
+                    @Suppress("DEPRECATION")
+                    ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
+                }
+            } else {
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.contentResolver.loadThumbnail(uri, Size(180, 180), null)
+        } else {
+            @Suppress("DEPRECATION")
+            if (isVideo) {
+                MediaStore.Video.Thumbnails.getThumbnail(
+                    context.contentResolver,
+                    ContentUris.parseId(uri),
+                    MediaStore.Video.Thumbnails.MINI_KIND,
+                    null
+                )
+            } else {
+                MediaStore.Images.Thumbnails.getThumbnail(
+                    context.contentResolver,
+                    ContentUris.parseId(uri),
+                    MediaStore.Images.Thumbnails.MINI_KIND,
+                    null
+                )
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun isVideoUri(uri: Uri): Boolean =
+    uri.toString().substringBefore('?').endsWith(".mp4", ignoreCase = true) ||
+        uri.toString().substringBefore('?').endsWith(".webm", ignoreCase = true)

@@ -98,6 +98,8 @@ internal fun MainApp(
                     onBack = { viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
                     onSendMessage = viewModel::sendMessageToActiveChat,
                     onSendMedia = viewModel::sendMediaToActiveChat,
+                    onSendPoll = viewModel::sendPollToActiveChat,
+                    onPollVote = viewModel::voteInActivePoll,
                     onMicClick = onMicClick,
                     onStopRecording = viewModel::onStopAudioRecording,
                     onCancelRecording = viewModel::onCancelAudioRecording,

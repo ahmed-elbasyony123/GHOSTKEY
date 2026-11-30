@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { renderBubble, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
+import { getPollResults, renderBubble, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const doc = dom.window.document;
@@ -104,6 +104,29 @@ test('armor view is plain text', () => {
     const n = render({ type: 'text', text: 'x' }, { showArmor: true, ciphertext: '<script>alert(1)</script>' });
     assert.equal(n.querySelector('script'), null);
     assert.equal(n.querySelector('pre.armor').textContent, '<script>alert(1)</script>');
+});
+
+test('poll results count the latest valid vote per verified direct sender or group alias', () => {
+    const pollId = 'a'.repeat(32);
+    const firstOption = 'b'.repeat(32);
+    const secondOption = 'c'.repeat(32);
+    const messages = [
+        { payload: { type: 'poll', msgId: pollId, options: [{ id: firstOption }, { id: secondOption }] } },
+        { isOutgoing: true, timestamp: 1, payload: { type: 'poll_vote', pollId, optionId: firstOption } },
+        { isOutgoing: true, timestamp: 2, payload: { type: 'poll_vote', pollId, optionId: secondOption } },
+        { signatureStatus: 'VERIFIED', signerFingerprint: 'abc123', timestamp: 3, payload: { type: 'poll_vote', pollId, optionId: firstOption } },
+        { signatureStatus: 'VERIFIED', signerFingerprint: 'ABC123', timestamp: 4, payload: { type: 'poll_vote', pollId, optionId: secondOption } },
+        { isGroup: true, timestamp: 5, payload: { type: 'poll_vote', pollId, optionId: firstOption, senderAlias: ' Group User ' } },
+        { isGroup: true, timestamp: 6, payload: { type: 'poll_vote', pollId, optionId: secondOption, senderAlias: 'group user' } },
+        { signatureStatus: 'UNSIGNED', timestamp: 7, payload: { type: 'poll_vote', pollId, optionId: firstOption } },
+        { signatureStatus: 'VERIFIED', signerFingerprint: 'BAD123', timestamp: 8, payload: { type: 'poll_vote', pollId, optionId: 'd'.repeat(32) } }
+    ];
+
+    assert.deepEqual(getPollResults(messages, pollId), {
+        countsByOption: { [secondOption]: 3 },
+        totalVotes: 3,
+        hasVoted: true
+    });
 });
 
 test('reply quotes, group invites, and introductions render without active markup', () => {

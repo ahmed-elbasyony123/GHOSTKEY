@@ -102,6 +102,24 @@ sealed interface MessageContent {
         }
     }
 
+    @Immutable
+    data class Poll(
+        val question: String,
+        val options: List<PollOption>
+    ) : MessageContent
+
+    @Immutable
+    data class PollOption(
+        val id: String,
+        val text: String
+    )
+
+    @Immutable
+    data class PollVote(
+        val pollId: String,
+        val optionId: String
+    ) : MessageContent
+
     data class ContactIntro(
         val alias: String,
         val dropId: String,

@@ -88,7 +88,7 @@ function renderMedia(doc, payload, ctx) {
 
 function renderSignature(doc, msg) {
     if (msg.isOutgoing) return null;
-    if (msg.isGroup) return el(doc, 'div', 'sig-ok', 'GROUP AES-256-GCM');
+    if (msg.isGroup && msg.signatureStatus !== 'VERIFIED') return el(doc, 'div', 'sig-ok', 'GROUP AES-256-GCM');
     if (msg.signatureStatus === 'VERIFIED') {
         const fp = msg.signerFingerprint ? ` \u00b7 ${msg.signerFingerprint.slice(0, 8)}` : '';
         return el(doc, 'div', 'sig-ok', `VERIFIED SIGNATURE${fp}`);
@@ -106,9 +106,103 @@ function summarizePayload(payload) {
     if (!payload) return 'Message';
     if (payload.type === 'text') return payload.text.slice(0, 80);
     if (payload.type === 'media') return `[File: ${payload.filename || 'attachment'}]`;
+    if (payload.type === 'poll') return `[Poll: ${payload.question || 'Poll'}]`;
+    if (payload.type === 'poll_vote') return 'Voted in a poll';
     if (payload.type === 'group_invite') return `[Group Invite: ${payload.groupName || 'Group'}]`;
     if (payload.type === 'introduction') return `[Introduction: ${payload.introAlias || 'Peer'}]`;
     return `[${payload.type || 'message'}]`;
+}
+
+export function getPollResults(messages, pollId) {
+    const pollMessage = messages.find((message) =>
+        message.payload?.type === 'poll' && message.payload.msgId === pollId
+    );
+    if (!pollMessage) return { countsByOption: {}, totalVotes: 0, hasVoted: false };
+
+    const optionIds = new Set(pollMessage.payload.options.map((option) => option.id));
+    const latestVotes = new Map();
+    for (const [index, message] of messages.entries()) {
+        const vote = message.payload;
+        if (message.failed || vote?.type !== 'poll_vote' || vote.pollId !== pollId || !optionIds.has(vote.optionId)) continue;
+
+        let voterId = null;
+        if (message.isOutgoing) {
+            voterId = 'self';
+        } else if (message.signatureStatus === 'VERIFIED' && message.signerFingerprint) {
+            voterId = `fingerprint:${message.signerFingerprint.toUpperCase()}`;
+        } else if (message.isGroup && vote.senderAlias) {
+            voterId = `group:${String(vote.senderAlias).trim().toLowerCase()}`;
+        }
+        if (!voterId) continue;
+
+        const timestamp = Number(message.timestamp || vote.ts || 0);
+        const previous = latestVotes.get(voterId);
+        if (!previous || timestamp > previous.timestamp || (timestamp === previous.timestamp && index > previous.index)) {
+            latestVotes.set(voterId, { optionId: vote.optionId, timestamp, index });
+        }
+    }
+
+    const countsByOption = {};
+    for (const vote of latestVotes.values()) {
+        countsByOption[vote.optionId] = (countsByOption[vote.optionId] || 0) + 1;
+    }
+    return {
+        countsByOption,
+        totalVotes: latestVotes.size,
+        hasVoted: latestVotes.has('self')
+    };
+}
+
+function renderPollCard(doc, msg, payload, ctx) {
+    const strings = ctx.strings || {};
+    const result = typeof ctx.getPollResults === 'function'
+        ? ctx.getPollResults(payload.msgId)
+        : { countsByOption: {}, totalVotes: 0, hasVoted: false };
+    const pendingVote = typeof ctx.hasPendingPollVote === 'function' &&
+        ctx.hasPendingPollVote(payload.msgId);
+    const hasVoted = result.hasVoted || pendingVote;
+    const showResults = hasVoted || result.totalVotes > 0;
+    const card = el(doc, 'div', 'poll-card');
+    card.appendChild(el(doc, 'div', 'poll-question', payload.question));
+
+    for (const option of payload.options) {
+        const count = result.countsByOption[option.id] || 0;
+        const fraction = result.totalVotes ? Math.min(1, count / result.totalVotes) : 0;
+        const button = el(doc, 'button', 'poll-option');
+        button.type = 'button';
+        button.disabled = hasVoted;
+        button.appendChild(el(doc, 'span', 'poll-option-label', option.text));
+        if (showResults) button.appendChild(el(doc, 'span', 'poll-option-count', String(count)));
+        if (showResults) {
+            const track = el(doc, 'span', 'poll-progress');
+            const fill = el(doc, 'span', 'poll-progress-fill');
+            fill.style.width = `${fraction * 100}%`;
+            track.appendChild(fill);
+            button.appendChild(track);
+        }
+        button.addEventListener('click', () => {
+            if (!hasVoted && typeof ctx.onPollVote === 'function') {
+                ctx.onPollVote(payload.msgId, option.id, msg);
+            }
+        });
+        card.appendChild(button);
+    }
+
+    const footer = pendingVote
+        ? strings.pollVotePending || 'Sending vote...'
+        : result.hasVoted
+            ? `${strings.pollVoted || 'You voted'} · ${result.totalVotes} ${strings.pollVotes || 'votes'}`
+            : showResults
+                ? `${result.totalVotes} ${strings.pollVotes || 'votes'}`
+                : strings.pollChooseOne || 'Choose one answer';
+    card.appendChild(el(doc, 'div', 'poll-footer', footer));
+    card.appendChild(el(
+        doc,
+        'div',
+        'poll-privacy',
+        strings.pollPrivacyNote || 'Only totals are shown; sender data may still identify voters.'
+    ));
+    return card;
 }
 
 function renderSpecialCard(doc, msg, payload, ctx) {
@@ -159,7 +253,7 @@ function renderSpecialCard(doc, msg, payload, ctx) {
 /**
  * Build the DOM node for one message.
  * msg: { id, isOutgoing, isGroup, timestamp, payload, failed, signatureStatus, signerFingerprint, ciphertext, showArmor }
- * ctx: { decodeBase64, createObjectUrl, onToggleArmor, onReply?, findMessageByWireId?, onJoinGroupInvite?, hasGroup?, onAcceptIntroduction? }
+ * ctx: { decodeBase64, createObjectUrl, onToggleArmor, onReply?, findMessageByWireId?, onJoinGroupInvite?, hasGroup?, onAcceptIntroduction?, getPollResults?, onPollVote? }
  */
 export function renderBubble(doc, msg, ctx) {
     const wrapper = el(doc, 'div', 'bubble-row ' + (msg.isOutgoing ? 'out' : 'in'));
@@ -199,6 +293,10 @@ export function renderBubble(doc, msg, ctx) {
         bubble.appendChild(el(doc, 'p', 'text warn', 'This message is not supported on this version of GhostKey.'));
     } else if (msg.payload && msg.payload.type === 'media') {
         bubble.appendChild(renderMedia(doc, msg.payload, ctx));
+    } else if (msg.payload && msg.payload.type === 'poll') {
+        bubble.appendChild(renderPollCard(doc, msg, msg.payload, ctx));
+    } else if (msg.payload && msg.payload.type === 'poll_vote') {
+        bubble.appendChild(el(doc, 'p', 'text', ''));
     } else if (msg.payload && (msg.payload.type === 'group_invite' || msg.payload.type === 'introduction' || msg.payload.type === 'group_control' || msg.payload.type === 'profile_update')) {
         const card = renderSpecialCard(doc, msg, msg.payload, ctx);
         if (card) bubble.appendChild(card);

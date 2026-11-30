@@ -3,6 +3,7 @@ package com.ghostkey.app.data
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import com.ghostkey.app.audio.AudioRecordResult
 import com.ghostkey.app.crypto.GroupCrypto
 import com.ghostkey.app.crypto.PgpKeyPairArmored
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.Base64
 import java.util.Collections
+import java.io.File
 import java.util.UUID
 
 internal sealed class ChatTarget {
@@ -371,6 +373,16 @@ internal class MessagingService(
                 avatarHash = wire.avatarHash,
                 avatarBase64 = wire.avatarBase64
             )
+            wire.isPoll -> MessageContent.Poll(
+                question = wire.pollQuestion ?: "",
+                options = wire.pollOptions.orEmpty().map { (id, text) ->
+                    MessageContent.PollOption(id, text)
+                }
+            )
+            wire.isPollVote -> MessageContent.PollVote(
+                pollId = wire.pollId ?: "",
+                optionId = wire.pollOptionId ?: ""
+            )
             wire.isMedia -> {
                 val mimeType = wire.mimeType ?: "application/octet-stream"
                 val filename = wire.filename ?: "attachment"
@@ -402,6 +414,58 @@ internal class MessagingService(
         sendBuiltPayload(target, payload, MessageContent.Text(text), myKeys, userAlias, msgId, replyToId, ttl)
     }
 
+    suspend fun sendPoll(
+        target: ChatTarget,
+        question: String,
+        optionTexts: List<String>,
+        myKeys: PgpKeyPairArmored,
+        userAlias: String
+    ): Result<DeliveryState> = withContext(Dispatchers.Default) {
+        val ttl = (target as? ChatTarget.Direct)?.contact?.disappearingTtlSeconds
+        val groupId = (target as? ChatTarget.Group)?.group?.id
+        val pollId = WireFormat.randomHex16()
+        val options = optionTexts.map { MessageContent.PollOption(WireFormat.randomHex16(), it.trim()) }
+        val payload = WireFormat.buildPoll(
+            question,
+            options.map { it.id to it.text },
+            userAlias,
+            groupId,
+            ttl,
+            pollId
+        )
+        sendBuiltPayload(
+            target = target,
+            payload = payload,
+            content = MessageContent.Poll(question.trim(), options),
+            myKeys = myKeys,
+            userAlias = userAlias,
+            msgId = pollId,
+            ttlSeconds = ttl
+        )
+    }
+
+    suspend fun sendPollVote(
+        target: ChatTarget,
+        pollId: String,
+        optionId: String,
+        myKeys: PgpKeyPairArmored,
+        userAlias: String
+    ): Result<DeliveryState> = withContext(Dispatchers.Default) {
+        val ttl = (target as? ChatTarget.Direct)?.contact?.disappearingTtlSeconds
+        val groupId = (target as? ChatTarget.Group)?.group?.id
+        val msgId = WireFormat.randomHex16()
+        val payload = WireFormat.buildPollVote(pollId, optionId, userAlias, groupId, ttl, msgId)
+        sendBuiltPayload(
+            target = target,
+            payload = payload,
+            content = MessageContent.PollVote(pollId, optionId),
+            myKeys = myKeys,
+            userAlias = userAlias,
+            msgId = msgId,
+            ttlSeconds = ttl
+        )
+    }
+
     private data class PreparedMedia(
         val mimeType: String,
         val filename: String,
@@ -415,15 +479,27 @@ internal class MessagingService(
         myKeys: PgpKeyPairArmored,
         userAlias: String
     ): Result<DeliveryState> {
+        val temporaryFile = uri.takeIf { it.scheme == "file" }?.path?.let(::File)
         val loaded = withContext(Dispatchers.IO) {
-            val bytes = contentResolver.openInputStream(uri)?.use {
-                GhostKeyUtils.readStreamLimited(it, MAX_ATTACHMENT_BYTES)
-            } ?: return@withContext Result.failure<Triple<String, String, ByteArray>>(
-                IllegalArgumentException("File exceeds 15 MB limit")
-            )
-            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-            val name = queryFilename(uri) ?: "attachment"
-            Result.success(Triple(mime, name, bytes))
+            try {
+                val input = contentResolver.openInputStream(uri)
+                    ?: return@withContext Result.failure<Triple<String, String, ByteArray>>(
+                        IllegalArgumentException("Unable to open attachment")
+                    )
+                val bytes = input.use {
+                    GhostKeyUtils.readStreamLimited(it, MAX_ATTACHMENT_BYTES)
+                } ?: return@withContext Result.failure<Triple<String, String, ByteArray>>(
+                    IllegalArgumentException("File exceeds 15 MB limit")
+                )
+                val name = queryFilename(uri) ?: temporaryFile?.name ?: "attachment"
+                val extension = name.substringAfterLast('.', "").lowercase()
+                val mime = contentResolver.getType(uri)
+                    ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+                    ?: "application/octet-stream"
+                Result.success(Triple(mime, name, bytes))
+            } finally {
+                temporaryFile?.delete()
+            }
         }
         val (origMime, origName, origBytes) = loaded.getOrElse { return Result.failure(it) }
 
@@ -662,6 +738,8 @@ internal class MessagingService(
             groupId = groupId,
             isGroup = isGroup,
             senderAlias = userAlias,
+            signatureStatus = SignatureStatus.VERIFIED,
+            signerFingerprint = myKeys.fingerprint,
             replyToId = replyToId,
             expiresAt = expires,
             ttlSeconds = ttlSeconds

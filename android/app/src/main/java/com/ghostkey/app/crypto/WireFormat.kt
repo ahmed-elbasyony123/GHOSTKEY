@@ -1,6 +1,7 @@
 package com.ghostkey.app.crypto
 
 import com.ghostkey.app.util.GhostKeyUtils
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.Base64
@@ -36,7 +37,11 @@ class WireMessage(
     val requestAlias: String? = null,
     val requestDropId: String? = null,
     val requestFingerprint: String? = null,
-    val requestPublicKeyArmored: String? = null
+    val requestPublicKeyArmored: String? = null,
+    val pollQuestion: String? = null,
+    val pollOptions: List<Pair<String, String>>? = null,
+    val pollId: String? = null,
+    val pollOptionId: String? = null
 ) {
     val isMedia: Boolean get() = type == TYPE_MEDIA
     val isGroupInvite: Boolean get() = type == TYPE_GROUP_INVITE
@@ -45,6 +50,8 @@ class WireMessage(
     val isGroupControl: Boolean get() = type == TYPE_GROUP_CONTROL
     val isClearChat: Boolean get() = type == TYPE_CLEAR_CHAT
     val isContactRequest: Boolean get() = type == TYPE_CONTACT_REQUEST
+    val isPoll: Boolean get() = type == TYPE_POLL
+    val isPollVote: Boolean get() = type == TYPE_POLL_VOTE
 
     companion object {
         const val TYPE_TEXT = "text"
@@ -55,6 +62,8 @@ class WireMessage(
         const val TYPE_GROUP_CONTROL = "group_control"
         const val TYPE_CLEAR_CHAT = "clear_chat"
         const val TYPE_CONTACT_REQUEST = "contact_request"
+        const val TYPE_POLL = "poll"
+        const val TYPE_POLL_VOTE = "poll_vote"
 
         const val GROUP_ACTION_LEAVE = "leave"
         const val GROUP_ACTION_KEY_ROTATE = "key_rotate"
@@ -128,6 +137,48 @@ object WireFormat {
         put("mimeType", mimeType)
         put("filename", filename)
         put("data", Base64.getEncoder().encodeToString(bytes))
+    }
+
+    fun buildPoll(
+        question: String,
+        options: List<Pair<String, String>>,
+        senderAlias: String? = null,
+        groupId: String? = null,
+        ttlSeconds: Long? = null,
+        pollId: String = randomHex16()
+    ): ByteArray {
+        val cleanQuestion = question.trim()
+        val cleanOptions = options.map { (id, text) -> id.trim() to text.trim() }
+        require(cleanQuestion.isNotEmpty() && cleanQuestion.length <= 300)
+        require(cleanOptions.size in 2..10)
+        require(cleanOptions.all { isMessageId(it.first) && it.second.isNotEmpty() && it.second.length <= 100 })
+        require(cleanOptions.map { it.first }.distinct().size == cleanOptions.size)
+        require(isMessageId(pollId))
+
+        return buildEnvelope(TYPE_POLL, senderAlias, groupId, ttlSeconds, msgId = pollId) {
+            put("question", cleanQuestion)
+            put("options", JSONArray().apply {
+                cleanOptions.forEach { (id, text) ->
+                    put(JSONObject().put("id", id).put("text", text))
+                }
+            })
+        }
+    }
+
+    fun buildPollVote(
+        pollId: String,
+        optionId: String,
+        senderAlias: String? = null,
+        groupId: String? = null,
+        ttlSeconds: Long? = null,
+        msgId: String? = null
+    ): ByteArray {
+        require(isMessageId(pollId))
+        require(isMessageId(optionId))
+        return buildEnvelope(TYPE_POLL_VOTE, senderAlias, groupId, ttlSeconds, msgId = msgId) {
+            put("pollId", pollId)
+            put("optionId", optionId)
+        }
     }
 
     fun buildGroupInvite(
@@ -236,6 +287,9 @@ object WireFormat {
         val s = obj.optString(key, "").trim()
         return if (s.isEmpty() || s.equals("null", ignoreCase = true)) null else s
     }
+
+    private fun isMessageId(value: String): Boolean =
+        value.length == 32 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 
     private fun isValidAes256Key(key: String?): Boolean {
         if (key.isNullOrBlank()) return false
@@ -414,6 +468,49 @@ object WireFormat {
                         requestDropId = reqDropId,
                         requestFingerprint = fp,
                         requestPublicKeyArmored = key
+                    )
+                }
+                WireMessage.TYPE_POLL -> {
+                    val question = optSafeString(obj, "question") ?: return null
+                    if (question.isBlank() || question.length > 300 || !isMessageId(msgId ?: "")) return null
+                    val encodedOptions = obj.optJSONArray("options") ?: return null
+                    if (encodedOptions.length() !in 2..10) return null
+                    val options = ArrayList<Pair<String, String>>(encodedOptions.length())
+                    val seenIds = HashSet<String>()
+                    for (index in 0 until encodedOptions.length()) {
+                        val option = encodedOptions.optJSONObject(index) ?: return null
+                        val id = optSafeString(option, "id") ?: return null
+                        val text = optSafeString(option, "text") ?: return null
+                        if (!isMessageId(id) || text.isBlank() || text.length > 100 || !seenIds.add(id)) return null
+                        options += id to text
+                    }
+                    WireMessage(
+                        type = type,
+                        timestamp = ts,
+                        nonce = nonce,
+                        msgId = msgId,
+                        senderAlias = senderAlias,
+                        groupId = groupId,
+                        ttlSeconds = ttlSeconds,
+                        pollQuestion = question,
+                        pollOptions = options,
+                        pollId = msgId
+                    )
+                }
+                WireMessage.TYPE_POLL_VOTE -> {
+                    val pollId = optSafeString(obj, "pollId") ?: return null
+                    val optionId = optSafeString(obj, "optionId") ?: return null
+                    if (!isMessageId(pollId) || !isMessageId(optionId)) return null
+                    WireMessage(
+                        type = type,
+                        timestamp = ts,
+                        nonce = nonce,
+                        msgId = msgId,
+                        senderAlias = senderAlias,
+                        groupId = groupId,
+                        ttlSeconds = ttlSeconds,
+                        pollId = pollId,
+                        pollOptionId = optionId
                     )
                 }
                 else -> null

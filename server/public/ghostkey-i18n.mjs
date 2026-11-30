@@ -38,6 +38,7 @@ export const STRINGS = {
         replyingTo: 'Replying to',
         attachTitle: 'Attach file (max 15 MB)',
         recBtn: 'Voice',
+        pollBtn: 'Poll',
         sendBtn: 'Send',
         msgPlaceholder: 'Message...',
         cancel: 'Cancel',
@@ -86,7 +87,22 @@ export const STRINGS = {
         pairInputPlaceholder: 'XXXXX-XXXXX',
         requestsHeader: 'Contact Requests',
         acceptBtn: 'Accept',
-        declineBtn: 'Decline'
+        declineBtn: 'Decline',
+        pollModalTitle: 'Create poll',
+        pollClose: 'Close',
+        pollQuestion: 'Question',
+        pollOptionPlaceholder: 'Option',
+        pollAddOption: 'Add option',
+        pollOptionRemove: 'Remove option',
+        pollCreate: 'Create',
+        pollInvalid: 'Use a question and 2–10 distinct options.',
+        pollNeedIdentity: 'Create or unlock an identity first.',
+        pollNeedChat: 'Select a contact or group before creating a poll.',
+        pollVotes: 'votes',
+        pollVoted: 'You voted',
+        pollChooseOne: 'Choose one answer',
+        pollVotePending: 'Sending vote...',
+        pollPrivacyNote: 'One answer per sender. Only totals are shown; group sender names are not verified.'
     },
     ar: {
         dir: 'rtl',
@@ -125,6 +141,7 @@ export const STRINGS = {
         replyingTo: 'رد على',
         attachTitle: 'إرفاق ملف (بحد أقصى 15 ميجابايت)',
         recBtn: 'صوت',
+        pollBtn: 'استطلاع',
         sendBtn: 'إرسال',
         msgPlaceholder: 'اكتب رسالة...',
         cancel: 'إلغاء',
@@ -173,7 +190,22 @@ export const STRINGS = {
         pairInputPlaceholder: 'XXXXX-XXXXX أو رابط الدعوة...',
         requestsHeader: 'طلبات إضافة جديدة',
         acceptBtn: 'قبول',
-        declineBtn: 'رفض'
+        declineBtn: 'رفض',
+        pollModalTitle: 'إنشاء استطلاع',
+        pollClose: 'إغلاق',
+        pollQuestion: 'السؤال',
+        pollOptionPlaceholder: 'الخيار',
+        pollAddOption: 'إضافة خيار',
+        pollOptionRemove: 'حذف الخيار',
+        pollCreate: 'إنشاء',
+        pollInvalid: 'أدخل سؤالاً وخيارين إلى 10 خيارات مختلفة.',
+        pollNeedIdentity: 'أنشئ هوية أو افتحها أولاً.',
+        pollNeedChat: 'اختر جهة اتصال أو مجموعة قبل إنشاء الاستطلاع.',
+        pollVotes: 'أصوات',
+        pollVoted: 'لقد صوّتّ',
+        pollChooseOne: 'اختر إجابة واحدة',
+        pollVotePending: 'جارٍ إرسال التصويت...',
+        pollPrivacyNote: 'إجابة واحدة لكل مرسل. تظهر الأعداد فقط؛ ولا يتم التحقق من أسماء المرسلين في المجموعات.'
     }
 };
 

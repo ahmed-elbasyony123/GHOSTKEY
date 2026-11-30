@@ -134,6 +134,28 @@ test('wire format v2: padding buckets, media round trip, strict parsing', async 
     assert.equal(pu.profileAlias, 'Alice');
 });
 
+test('polls and votes round-trip through the shared wire format', () => {
+    const optionIds = [core.randomHex16(), core.randomHex16()];
+    const poll = core.parseWire(core.buildPoll('Lunch?', [
+        { id: optionIds[0], text: 'Pizza' },
+        { id: optionIds[1], text: 'Salad' }
+    ], { senderAlias: 'Alice' }));
+    assert.equal(poll.type, 'poll');
+    assert.match(poll.msgId, /^[0-9a-f]{32}$/);
+    assert.deepEqual(poll.options.map((option) => option.id), optionIds);
+
+    const vote = core.parseWire(core.buildPollVote(poll.msgId, optionIds[1]));
+    assert.equal(vote.type, 'poll_vote');
+    assert.equal(vote.pollId, poll.msgId);
+    assert.equal(vote.optionId, optionIds[1]);
+    assert.throws(() => core.buildPoll('Lunch?', [{ id: optionIds[0], text: 'Pizza' }]));
+    assert.throws(() => core.buildPoll('Lunch?', [
+        { id: optionIds[0], text: 'Pizza' },
+        { id: optionIds[0], text: 'Salad' }
+    ]));
+    assert.throws(() => core.buildPollVote('invalid', optionIds[0]));
+});
+
 test('AES-256-GCM fallback matches Node crypto ciphertexts across edge lengths', () => {
     for (const len of [0, 1, 15, 16, 17, 63, 64, 250]) {
         const key = new Uint8Array(randomBytes(32));

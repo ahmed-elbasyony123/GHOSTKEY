@@ -38,6 +38,9 @@ import com.ghostkey.app.MainActivity
 import com.ghostkey.app.audio.PlaybackState
 import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.Contact
+import com.ghostkey.app.data.PollResult
+import com.ghostkey.app.data.calculatePollResults
+import com.ghostkey.app.data.hasLocalPollVote
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.MessageBubble
@@ -45,6 +48,7 @@ import com.ghostkey.app.ui.dialogs.IntroduceContactDialog
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.delay
+import java.util.Base64
 
 /**
  * Minimal, quiet 1-to-1 / Group Chat view:
@@ -69,7 +73,9 @@ fun ChatViewScreen(
     availableContacts: List<Contact> = emptyList(),
     onBack: () -> Unit,
     onSendMessage: (text: String, replyToId: String?) -> Unit,
-    onSendMedia: (Uri) -> Unit,
+    onSendMedia: (List<Uri>) -> Unit,
+    onSendPoll: (question: String, options: List<String>) -> Unit,
+    onPollVote: (pollId: String, optionId: String) -> Unit,
     onMicClick: () -> Unit,
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit,
@@ -93,10 +99,15 @@ fun ChatViewScreen(
     var showOverflow by remember { mutableStateOf(false) }
     var showTtlSheet by remember { mutableStateOf(false) }
     var showIntroduceDialog by remember { mutableStateOf(false) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showPollDialog by remember { mutableStateOf(false) }
     var showClearBothConfirm by remember { mutableStateOf(false) }
+    var mediaViewer by remember { mutableStateOf<MediaViewerContent?>(null) }
     val listState = rememberLazyListState()
 
     val messagesById = remember(messages) { messages.associateBy { it.id } }
+    val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isPollVote) }
+    val pollResults = remember(messages) { calculatePollResults(messages) }
 
     val hasExpiring = remember(messages) { messages.any { it.expiresAt != null } }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -109,19 +120,21 @@ fun ChatViewScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(visibleMessages.size) {
+        if (visibleMessages.isNotEmpty()) {
+            listState.animateScrollToItem(visibleMessages.size - 1)
         }
     }
 
     val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) onSendMedia(uri)
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) onSendMedia(uris)
     }
 
-    BackHandler { onBack() }
+    BackHandler(
+        enabled = mediaViewer == null && !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet
+    ) { onBack() }
 
     Scaffold(
         containerColor = palette.background,
@@ -139,7 +152,14 @@ fun ChatViewScreen(
                             seed = chatId,
                             avatarBase64 = avatarBase64,
                             isGroup = isGroup,
-                            size = 38.dp
+                            size = 38.dp,
+                            modifier = Modifier.clickable(enabled = !avatarBase64.isNullOrBlank()) {
+                                avatarBase64?.let { encoded ->
+                                    runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()?.let { bytes ->
+                                        mediaViewer = MediaViewerContent.Image(bytes, chatTitle)
+                                    }
+                                }
+                            }
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
@@ -254,7 +274,7 @@ fun ChatViewScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                if (messages.isEmpty()) {
+                if (visibleMessages.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -290,7 +310,7 @@ fun ChatViewScreen(
                         contentPadding = PaddingValues(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(messages, key = { it.id }) { msg ->
+                        items(visibleMessages, key = { it.id }) { msg ->
                             MessageBubble(
                                 message = msg,
                                 replyTargetMessage = msg.replyToId?.let { messagesById[it] },
@@ -300,7 +320,16 @@ fun ChatViewScreen(
                                 onAudioPlayPause = onAudioPlayPause,
                                 onAudioSeek = onAudioSeek,
                                 onReplyToMessage = { replyingTo = it },
-                                onAcceptIntroduction = onAcceptIntroduction
+                                onAcceptIntroduction = onAcceptIntroduction,
+                                pollResult = pollResults[msg.id] ?: PollResult(emptyMap(), 0),
+                                hasVoted = hasLocalPollVote(messages, msg.id),
+                                onPollVote = onPollVote,
+                                onOpenImage = { bytes, title ->
+                                    mediaViewer = MediaViewerContent.Image(bytes, title)
+                                },
+                                onOpenVideo = { bytes, title ->
+                                    mediaViewer = MediaViewerContent.Video(bytes, title)
+                                }
                             )
                         }
                     }
@@ -351,8 +380,7 @@ fun ChatViewScreen(
                 isRecordingAudio = isRecordingAudio,
                 recordElapsedMs = recordElapsedMs,
                 onAttachClick = {
-                    MainActivity.isExternalPickerActive = true
-                    filePicker.launch("*/*")
+                    showAttachmentSheet = true
                 },
                 onMicClick = onMicClick,
                 onSendClick = {
@@ -366,6 +394,48 @@ fun ChatViewScreen(
                 onCancelRecording = onCancelRecording
             )
         }
+    }
+
+    mediaViewer?.let { content ->
+        MediaViewerDialog(
+            content = content,
+            onDismiss = { mediaViewer = null }
+        )
+    }
+
+    if (showAttachmentSheet) {
+        AttachmentPickerSheet(
+            onDismiss = { showAttachmentSheet = false },
+            onSendMedia = onSendMedia,
+            canShareContacts = !isGroup,
+            onOpenFiles = {
+                showAttachmentSheet = false
+                MainActivity.isExternalPickerActive = true
+                filePicker.launch("*/*")
+            },
+            onOpenContacts = {
+                showAttachmentSheet = false
+                if (!isGroup) showIntroduceDialog = true
+            },
+            onOpenVoice = {
+                showAttachmentSheet = false
+                onMicClick()
+            },
+            onOpenPoll = {
+                showAttachmentSheet = false
+                showPollDialog = true
+            }
+        )
+    }
+
+    if (showPollDialog) {
+        PollCreateDialog(
+            onDismiss = { showPollDialog = false },
+            onCreate = { question, options ->
+                showPollDialog = false
+                onSendPoll(question, options)
+            }
+        )
     }
 
     if (showTtlSheet) {
