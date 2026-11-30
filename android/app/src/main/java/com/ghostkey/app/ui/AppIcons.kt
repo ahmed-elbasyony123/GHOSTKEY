@@ -746,6 +746,38 @@ internal object AppIcons {
         }
     }
 
+    val PollChart: ImageVector by lazy {
+        materialIcon(name = "PollChart") {
+            materialPath {
+                moveTo(4.0f, 4.0f)
+                horizontalLineTo(6.0f)
+                verticalLineTo(20.0f)
+                horizontalLineTo(4.0f)
+                close()
+                moveTo(9.0f, 10.0f)
+                horizontalLineTo(11.0f)
+                verticalLineTo(20.0f)
+                horizontalLineTo(9.0f)
+                close()
+                moveTo(14.0f, 6.0f)
+                horizontalLineTo(16.0f)
+                verticalLineTo(20.0f)
+                horizontalLineTo(14.0f)
+                close()
+                moveTo(19.0f, 2.0f)
+                horizontalLineTo(21.0f)
+                verticalLineTo(20.0f)
+                horizontalLineTo(19.0f)
+                close()
+                moveTo(2.0f, 21.0f)
+                horizontalLineTo(23.0f)
+                verticalLineTo(23.0f)
+                horizontalLineTo(2.0f)
+                close()
+            }
+        }
+    }
+
     val QrCode: ImageVector by lazy {
         materialIcon(name = "QrCode") {
             materialPath {

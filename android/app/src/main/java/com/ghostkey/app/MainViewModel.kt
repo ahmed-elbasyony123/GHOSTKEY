@@ -20,6 +20,7 @@ import com.ghostkey.app.notify.PushNotificationManager
 import com.ghostkey.app.security.SecurityLockManager
 import com.ghostkey.app.service.TorForegroundService
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -587,9 +588,18 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private fun launchSendToActiveChat(action: suspend (ChatTarget, PgpKeyPairArmored, String) -> Result<DeliveryState>) {
-        val target = activeTarget() ?: return toast("Please select a contact or group first!", Toast.LENGTH_LONG)
-        val keys = _uiState.value.myPgpKeys ?: return toast("No active PGP key in RAM. Please generate keys first.", Toast.LENGTH_SHORT)
+    private fun launchSendToActiveChat(
+        onUnavailable: () -> Unit = {},
+        action: suspend (ChatTarget, PgpKeyPairArmored, String) -> Result<DeliveryState>
+    ) {
+        val target = activeTarget() ?: run {
+            onUnavailable()
+            return toast("Please select a contact or group first!", Toast.LENGTH_LONG)
+        }
+        val keys = _uiState.value.myPgpKeys ?: run {
+            onUnavailable()
+            return toast("No active PGP key in RAM. Please generate keys first.", Toast.LENGTH_SHORT)
+        }
         val alias = _uiState.value.userAlias
         viewModelScope.launch {
             action(target, keys, alias).onFailure { toast(messagingService.formatFriendlySendError(it), Toast.LENGTH_LONG) }
@@ -598,7 +608,39 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun sendMessageToActiveChat(text: String, replyToId: String? = null) =
         launchSendToActiveChat { t, k, a -> messagingService.sendText(t, text, k, a, replyToId) }
-    fun sendMediaToActiveChat(uri: Uri) = launchSendToActiveChat { t, k, a -> messagingService.sendMediaUri(t, uri, k, a) }
+    fun sendMediaToActiveChat(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        launchSendToActiveChat(
+            onUnavailable = { uris.forEach(::deleteTemporaryCameraMedia) }
+        ) { target, keys, alias ->
+            var lastState = DeliveryState.NONE
+            var firstFailure: Throwable? = null
+            var nextUriIndex = 0
+            try {
+                while (nextUriIndex < uris.size) {
+                    val result = messagingService.sendMediaUri(target, uris[nextUriIndex], keys, alias)
+                    nextUriIndex++
+                    result.fold(
+                        onSuccess = { lastState = it },
+                        onFailure = { if (firstFailure == null) firstFailure = it }
+                    )
+                }
+            } finally {
+                uris.drop(nextUriIndex).forEach(::deleteTemporaryCameraMedia)
+            }
+            firstFailure?.let { Result.failure<DeliveryState>(it) } ?: Result.success(lastState)
+        }
+    }
+
+    fun sendPollToActiveChat(question: String, options: List<String>) =
+        launchSendToActiveChat { target, keys, alias ->
+            messagingService.sendPoll(target, question, options, keys, alias)
+        }
+
+    fun voteInActivePoll(pollId: String, optionId: String) =
+        launchSendToActiveChat { target, keys, alias ->
+            messagingService.sendPollVote(target, pollId, optionId, keys, alias)
+        }
 
     fun startRecordingAudio() {
         if (activeTarget() == null) return toast("Please select a contact or group first!", Toast.LENGTH_SHORT)
