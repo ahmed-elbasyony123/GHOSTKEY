@@ -21,6 +21,7 @@ data class ChatMessage(
     val chatId: String = "",
     val groupId: String? = null,
     val isGroup: Boolean = false,
+    val isUnverifiedRequest: Boolean = false,
     val replyToId: String? = null,
     val expiresAt: Long? = null,
     val ttlSeconds: Long? = null

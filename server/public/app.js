@@ -4,7 +4,7 @@
 // bilingual EN/AR (RTL/LTR), and Light/Dark themes.
 
 import { createCore } from './ghostkey-core.mjs';
-import { getPollResults, renderBubble, isInlineImageType, isValidBase64 } from './ghostkey-ui.mjs';
+import { getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload } from './ghostkey-ui.mjs';
 import { getStrings } from './ghostkey-i18n.mjs';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -33,12 +33,14 @@ export function startApp(env) {
         peer: null,                 // backward-compat pointer to active direct contact (or first contact)
         contacts: [],               // [{ dropId, alias, publicKeyArmored, fingerprint, addedAt, keyChangedWarning, avatarBase64, avatarHash }]
         contactRequests: [],        // [{ dropId, alias, fingerprint, publicKeyArmored, avatarBase64, avatarHash, receivedAt }]
+        allowUnverifiedMessages: false,
         groups: [],                 // [{ id, name, groupDropId, groupReadToken, sharedKeyBase64, members, createdAt, isAdmin }]
         activeChat: null,           // { type: 'direct' | 'group', id: string } | null
         messagesByChat: new Map(),  // chatId -> msg[]
         unreadByChat: new Map(),    // chatId -> number
         seen: new Map(),            // relay record id -> 'pending' | 'done' | 'failed'
         seenNonces: new Set(),
+        incomingChain: Promise.resolve(),
         pendingPollVotes: new Set(),
         attachment: null,
         replyToMsg: null,
@@ -97,6 +99,15 @@ export function startApp(env) {
         if ($('panic-btn')) $('panic-btn').textContent = s.wipe;
         if ($('chats-section-title')) $('chats-section-title').textContent = s.chatsTitle;
         if ($('new-group-btn')) $('new-group-btn').textContent = s.newGroupBtn;
+        if ($('self-chat-btn')) $('self-chat-btn').textContent = s.savedMessages;
+        if ($('settings-title')) $('settings-title').textContent = s.settingsTitle;
+        if ($('allow-unverified-title')) $('allow-unverified-title').textContent = s.allowUnverifiedTitle;
+        if ($('allow-unverified-description')) $('allow-unverified-description').textContent = s.allowUnverifiedDescription;
+        if ($('message-requests-title')) $('message-requests-title').textContent = s.messageRequestsTitle;
+        if ($('allow-unverified-messages')) $('allow-unverified-messages').checked = state.allowUnverifiedMessages;
+        if ($('message-request-notice')) $('message-request-notice').textContent = s.unverifiedRequestNotice;
+        if ($('message-request-accept')) $('message-request-accept').textContent = s.acceptBtn;
+        if ($('message-request-decline')) $('message-request-decline').textContent = s.declineBtn;
         if ($('save-peer-btn')) $('save-peer-btn').textContent = s.savePeerBtn;
         if ($('quick-pair-btn')) $('quick-pair-btn').textContent = s.quickPairBtn;
         if ($('peer-key-input')) $('peer-key-input').placeholder = s.addPeerPlaceholder;
@@ -109,6 +120,7 @@ export function startApp(env) {
         if ($('rv-redeem-btn')) $('rv-redeem-btn').textContent = s.pairRedeemBtn;
         if ($('rv-input')) $('rv-input').placeholder = s.pairInputPlaceholder;
         renderContactRequests();
+        renderMessageRequestInbox();
         if ($('identity-section-title')) $('identity-section-title').textContent = s.myIdentity;
         if ($('my-alias-input')) $('my-alias-input').placeholder = s.aliasPlaceholder;
         if ($('copy-key-btn')) $('copy-key-btn').textContent = s.copyKey;
@@ -209,6 +221,19 @@ export function startApp(env) {
     function getActiveContact() {
         if (state.activeChat?.type === 'direct') {
             return state.contacts.find((c) => c.dropId === state.activeChat.id) || null;
+        }
+        if (state.activeChat?.type === 'request') {
+            const request = state.contactRequests.find((r) => r.dropId === state.activeChat.id);
+            return request ? { ...request, isMessageRequest: true } : null;
+        }
+        if (state.activeChat?.type === 'self' && state.identity) {
+            return {
+                dropId: state.identity.dropId,
+                alias: getStrings(state.lang).savedMessages,
+                fingerprint: state.identity.fingerprint,
+                publicKeyArmored: state.identity.publicKeyArmored,
+                isSelfChat: true
+            };
         }
         return state.peer;
     }
@@ -322,6 +347,7 @@ export function startApp(env) {
         const idx = state.contactRequests.findIndex((r) => r.dropId === dropId);
         if (idx < 0) return;
         const [req] = state.contactRequests.splice(idx, 1);
+        void sendContactPolicy(req, 'accepted');
         const keyChanged = registerContact({
             dropId: req.dropId,
             alias: req.alias,
@@ -329,11 +355,16 @@ export function startApp(env) {
             fingerprint: req.fingerprint
         });
         const saved = state.contacts.find((c) => c.dropId === req.dropId);
+        if (saved) {
+            saved.outgoingRequestPending = false;
+            saved.remoteAllowsUnverifiedMessages = false;
+        }
         if (saved && req.avatarBase64 && isValidBase64(req.avatarBase64)) {
             saved.avatarBase64 = req.avatarBase64;
             saved.avatarHash = req.avatarHash || null;
         }
         renderContactRequests();
+        renderMessageRequestInbox();
         selectChat('direct', req.dropId);
         if (state.identity && (state.userAlias || state.myAvatarBase64)) {
             const profileBytes = core.buildProfileUpdate({
@@ -351,7 +382,17 @@ export function startApp(env) {
         const idx = state.contactRequests.findIndex((r) => r.dropId === dropId);
         if (idx < 0) return;
         const [removed] = state.contactRequests.splice(idx, 1);
+        void sendContactPolicy(removed, 'deny');
+        state.messagesByChat.delete(dropId);
+        state.unreadByChat.delete(dropId);
+        if (state.activeChat?.type === 'request' && state.activeChat.id === dropId) {
+            state.activeChat = null;
+            state.peer = state.contacts[0] || null;
+        }
         renderContactRequests();
+        renderMessageRequestInbox();
+        renderPeerAndHeader();
+        renderMessages(true);
         log(`[PAIR] Declined contact request from ${removed.alias}.`, 'warn');
     }
 
@@ -361,6 +402,7 @@ export function startApp(env) {
         box.textContent = '';
         if (!state.contactRequests || state.contactRequests.length === 0) {
             box.classList.add('hidden');
+            renderMessageRequestInbox();
             return;
         }
         const s = getStrings(state.lang);
@@ -382,6 +424,12 @@ export function startApp(env) {
 
             const row = doc.createElement('div');
             row.className = 'row compact';
+            const openBtn = doc.createElement('button');
+            openBtn.type = 'button';
+            openBtn.className = 'btn small ghost flex1';
+            openBtn.textContent = s.openRequest;
+            openBtn.addEventListener('click', () => selectChat('request', req.dropId));
+
             const acceptBtn = doc.createElement('button');
             acceptBtn.type = 'button';
             acceptBtn.className = 'btn small flex1 req-accept-btn';
@@ -394,10 +442,65 @@ export function startApp(env) {
             declineBtn.textContent = s.declineBtn;
             declineBtn.addEventListener('click', () => declineContactRequest(req.dropId));
 
+            row.appendChild(openBtn);
             row.appendChild(acceptBtn);
             row.appendChild(declineBtn);
             card.appendChild(meta);
             card.appendChild(row);
+            box.appendChild(card);
+        }
+        renderMessageRequestInbox();
+    }
+
+    function renderMessageRequestInbox() {
+        const box = $('message-requests-list');
+        if (!box) return;
+        box.textContent = '';
+        const strings = getStrings(state.lang);
+        if ($('message-requests-title')) {
+            $('message-requests-title').textContent = `${strings.messageRequestsTitle} (${state.contactRequests.length})`;
+        }
+        if (state.contactRequests.length === 0) {
+            const empty = doc.createElement('div');
+            empty.className = 'hint';
+            empty.textContent = strings.noMessageRequests;
+            box.appendChild(empty);
+            return;
+        }
+        for (const request of state.contactRequests) {
+            const card = doc.createElement('div');
+            card.className = 'request-card';
+            const meta = doc.createElement('div');
+            meta.className = 'request-meta';
+            const name = doc.createElement('span');
+            name.className = 'request-name';
+            name.textContent = request.alias;
+            const messages = state.messagesByChat.get(request.dropId) || [];
+            const latest = [...messages].reverse().find((message) => !message.isOutgoing);
+            const preview = doc.createElement('span');
+            preview.className = 'request-fp';
+            preview.textContent = latest ? summarizePayload(latest.payload) : groupFingerprint(request.fingerprint.slice(0, 12));
+            meta.appendChild(name);
+            meta.appendChild(preview);
+            const row = doc.createElement('div');
+            row.className = 'row compact';
+            const open = doc.createElement('button');
+            open.type = 'button';
+            open.className = 'btn small ghost flex1';
+            open.textContent = strings.openRequest;
+            open.addEventListener('click', () => selectChat('request', request.dropId));
+            const accept = doc.createElement('button');
+            accept.type = 'button';
+            accept.className = 'btn small flex1';
+            accept.textContent = strings.acceptBtn;
+            accept.addEventListener('click', () => acceptContactRequest(request.dropId));
+            const decline = doc.createElement('button');
+            decline.type = 'button';
+            decline.className = 'btn small ghost flex1';
+            decline.textContent = strings.declineBtn;
+            decline.addEventListener('click', () => declineContactRequest(request.dropId));
+            row.append(open, accept, decline);
+            card.append(meta, row);
             box.appendChild(card);
         }
     }
@@ -429,7 +532,15 @@ export function startApp(env) {
             body.className = 'chat-item-body';
             const title = doc.createElement('div');
             title.className = 'chat-item-title';
-            title.textContent = c.keyChangedWarning ? `! ${c.alias}` : c.alias;
+            const name = doc.createElement('span');
+            name.textContent = c.keyChangedWarning ? `! ${c.alias}` : c.alias;
+            title.appendChild(name);
+            if (c.outgoingRequestPending) {
+                const pending = doc.createElement('span');
+                pending.className = 'unverified-request-badge';
+                pending.textContent = getStrings(state.lang).unverifiedRequestBadge;
+                title.appendChild(pending);
+            }
             const sub = doc.createElement('div');
             sub.className = 'chat-item-sub';
             const msgs = activeMessagesList(c.dropId);
@@ -488,8 +599,21 @@ export function startApp(env) {
         const box = $('peer-summary');
         const activeContact = getActiveContact();
         const activeGroup = getActiveGroup();
+        const isSelfChat = state.activeChat?.type === 'self';
+        const isRequest = state.activeChat?.type === 'request' &&
+            state.contactRequests.some((request) => request.dropId === state.activeChat.id);
+        const isOutgoingRequest = !isRequest && Boolean(activeContact?.outgoingRequestPending);
 
         state.peer = activeContact || state.contacts[0] || null;
+        $('message-request-actions')?.classList.toggle('hidden', !isRequest);
+        if ($('message-request-notice')) $('message-request-notice').textContent = s.unverifiedRequestNotice;
+        const composerDisabled = (isRequest && !state.allowUnverifiedMessages) ||
+            (isOutgoingRequest && !activeContact?.remoteAllowsUnverifiedMessages);
+        for (const id of ['message-input', 'send-btn', 'attach-btn', 'media-file-input', 'ptt-btn']) {
+            const control = $(id);
+            if (control) control.disabled = composerDisabled;
+        }
+        if ($('poll-btn')) $('poll-btn').disabled = composerDisabled || isRequest || isOutgoingRequest;
 
         if (!state.peer && !activeGroup) {
             if (box) {
@@ -524,14 +648,18 @@ export function startApp(env) {
                     ? `${activeContact.alias} (${groupFingerprint(activeContact.fingerprint).slice(0, 19)}...) · Drop-ID ${activeContact.dropId.slice(0, 8)}...`
                     : 'This key has no Drop-ID, so you cannot send to it.';
             }
-            $('chat-title').textContent = activeContact.alias || `Chat ${activeContact.fingerprint.slice(0, 8)}`;
-            if ($('chat-subtitle')) $('chat-subtitle').textContent = s.chatSubtitleDirect;
+            $('chat-title').textContent = isSelfChat ? s.savedMessages : (activeContact.alias || `Chat ${activeContact.fingerprint.slice(0, 8)}`);
+            if ($('chat-subtitle')) {
+                $('chat-subtitle').textContent = isSelfChat ? s.savedMessagesSubtitle :
+                    isRequest ? s.unverifiedRequestNotice :
+                    isOutgoingRequest ? s.waitingForContactAcceptance : s.chatSubtitleDirect;
+            }
             renderAvatarNode($('chat-avatar'), activeContact.alias, activeContact.avatarBase64);
-            $('key-warning-banner')?.classList.toggle('hidden', !activeContact.keyChangedWarning);
-            $('introduce-btn')?.classList.toggle('hidden', state.contacts.length < 2);
+            $('key-warning-banner')?.classList.toggle('hidden', isRequest || isSelfChat || !activeContact.keyChangedWarning);
+            $('introduce-btn')?.classList.toggle('hidden', isRequest || isOutgoingRequest || isSelfChat || state.contacts.length < 2);
             $('group-manage-btn')?.classList.add('hidden');
-            $('clear-both-btn')?.classList.remove('hidden');
-            $('safety-btn')?.classList.remove('hidden');
+            $('clear-both-btn')?.classList.toggle('hidden', isRequest || isSelfChat);
+            $('safety-btn')?.classList.toggle('hidden', isSelfChat);
         }
         renderChatList();
     }
@@ -543,6 +671,14 @@ export function startApp(env) {
         renderReplyBar();
         renderPeerAndHeader();
         renderMessages(true);
+    }
+
+    function openSelfChat() {
+        if (!state.identity) {
+            log('Generate an identity before opening Saved Messages.', 'error');
+            return;
+        }
+        selectChat('self', state.identity.dropId);
     }
 
     // ------------------------------------------------------------------ relay API
@@ -594,7 +730,9 @@ export function startApp(env) {
                 alias: extra.keepOldAlias ? old.alias : (parsed.alias || old.alias),
                 publicKeyArmored: parsed.publicKeyArmored,
                 fingerprint: parsed.fingerprint,
-                keyChangedWarning: old.keyChangedWarning || keyChanged
+                keyChangedWarning: old.keyChangedWarning || keyChanged,
+                outgoingRequestPending: keyChanged ? false : Boolean(old.outgoingRequestPending),
+                remoteAllowsUnverifiedMessages: keyChanged ? false : Boolean(old.remoteAllowsUnverifiedMessages)
             };
         } else {
             state.contacts.push({
@@ -604,6 +742,8 @@ export function startApp(env) {
                 fingerprint: parsed.fingerprint,
                 addedAt: Date.now(),
                 keyChangedWarning: false,
+                outgoingRequestPending: false,
+                remoteAllowsUnverifiedMessages: false,
                 avatarBase64: null,
                 avatarHash: null
             });
@@ -611,10 +751,28 @@ export function startApp(env) {
         return keyChanged;
     }
 
+    function enqueueIncoming(record, sourceDropId) {
+        const identity = state.identity;
+        const next = state.incomingChain.then(() => {
+            if (state.identity === identity) return handleIncoming(record, sourceDropId);
+        });
+        state.incomingChain = next.catch((error) => {
+            log(`[RECV] Incoming queue failed: ${error.message}`, 'error');
+        });
+        return state.incomingChain;
+    }
+
     async function handleIncoming(record, sourceDropId) {
         const identity = state.identity;
         if (!identity || !record || typeof record.id !== 'string' || typeof record.ciphertext !== 'string') return;
         const mailboxDropId = sourceDropId || identity.dropId;
+        if (mailboxDropId === identity.dropId && [...state.messagesByChat.values()].some((messages) =>
+            messages.some((message) => message.isOutgoing && message.ciphertext === record.ciphertext)
+        )) {
+            state.seen.set(record.id, 'done');
+            ackMessages([record.id], mailboxDropId);
+            return;
+        }
 
         const prior = state.seen.get(record.id);
         if (prior === 'done') { ackMessages([record.id], mailboxDropId); return; }
@@ -634,7 +792,10 @@ export function startApp(env) {
             if (group) {
                 plainBytes = await core.decryptGroup(record.ciphertext, group.sharedKeyBase64);
             } else {
-                const candidateKeys = state.contacts.map((c) => c.publicKeyArmored).filter(Boolean);
+                const requestKeys = state.allowUnverifiedMessages
+                    ? state.contactRequests.map((request) => request.publicKeyArmored)
+                    : [];
+                const candidateKeys = [...state.contacts.map((c) => c.publicKeyArmored), ...requestKeys].filter(Boolean);
                 const result = await core.decryptVerified(record.ciphertext, identity.privateKeyArmored, candidateKeys);
                 if (state.identity !== identity) return;
                 plainBytes = result.bytes;
@@ -677,6 +838,7 @@ export function startApp(env) {
                     if (existing.fingerprint !== verifiedPeer.fingerprint) {
                         log(`[SECURITY] Rejected contact request for ${existing.alias}: fingerprint mismatch!`, 'warn');
                     } else {
+                        void sendContactPolicy(existing, 'accepted');
                         log(`[PAIR] ${existing.alias} is already in your contacts.`, 'info');
                     }
                     ackMessages([record.id], mailboxDropId);
@@ -694,6 +856,7 @@ export function startApp(env) {
                 const prevReqIdx = state.contactRequests.findIndex((r) => r.dropId === reqEntry.dropId);
                 if (prevReqIdx >= 0) state.contactRequests[prevReqIdx] = reqEntry;
                 else state.contactRequests.push(reqEntry);
+                void sendContactPolicy(reqEntry, state.allowUnverifiedMessages ? 'allow' : 'deny');
                 renderContactRequests();
                 notifyIncoming(payload);
                 log(`[PAIR] New verified contact request from ${reqEntry.alias} (${reqEntry.fingerprint.slice(0, 8)}...).`, 'success');
@@ -716,10 +879,41 @@ export function startApp(env) {
                 }
             }
 
-            const matchedContact = signerFingerprint
+            const matchedContact = signatureStatus === 'VERIFIED' && signerFingerprint
                 ? state.contacts.find((c) => c.fingerprint === signerFingerprint)
                 : null;
-            const targetChatId = group ? group.id : (matchedContact?.dropId || activeChatId());
+            const matchedRequest = signatureStatus === 'VERIFIED' && signerFingerprint
+                ? state.contactRequests.find((request) => request.fingerprint === signerFingerprint)
+                : null;
+            const isRequestMessage = payload?.type === 'text' || payload?.type === 'media';
+            const isUnverifiedRequest = !group && !matchedContact && matchedRequest != null;
+            if (!group && !matchedContact &&
+                (!state.allowUnverifiedMessages || !isUnverifiedRequest || !isRequestMessage)
+            ) {
+                state.seen.set(record.id, 'done');
+                ackMessages([record.id], mailboxDropId);
+                log('[SECURITY] Ignored message without an accepted contact or pending request.', 'warn');
+                return;
+            }
+            if (!group && matchedContact && payload?.type === 'profile_update' && payload.contactPolicy) {
+                if (payload.policyForDropId === identity.dropId && matchedContact.outgoingRequestPending) {
+                    if (payload.contactPolicy === 'accepted') {
+                        matchedContact.outgoingRequestPending = false;
+                        matchedContact.remoteAllowsUnverifiedMessages = false;
+                    } else if (payload.contactPolicy === 'allow') {
+                        matchedContact.remoteAllowsUnverifiedMessages = true;
+                    } else if (payload.contactPolicy === 'deny') {
+                        matchedContact.remoteAllowsUnverifiedMessages = false;
+                    }
+                    renderPeerAndHeader();
+                }
+                if (!payload.profileAlias && !payload.avatarBase64 && !payload.avatarHash) {
+                    state.seen.set(record.id, 'done');
+                    ackMessages([record.id], mailboxDropId);
+                    return;
+                }
+            }
+            const targetChatId = group ? group.id : (matchedContact?.dropId || matchedRequest?.dropId);
 
             if (payload && signatureStatus === 'VERIFIED' && matchedContact) {
                 if (payload.type === 'clear_chat' && !group) {
@@ -774,6 +968,7 @@ export function startApp(env) {
                 unsupportedWire,
                 signatureStatus,
                 signerFingerprint,
+                isUnverifiedRequest,
                 ciphertext: record.ciphertext,
                 showArmor: false,
                 failed: false
@@ -786,6 +981,7 @@ export function startApp(env) {
             log(`[RECV] ${group ? 'Group message decrypted (AES-256-GCM)' : `Message decrypted (${signatureStatus})`}.`,
                 group || signatureStatus === 'VERIFIED' ? 'success' : 'warn');
             renderChatList();
+            renderMessageRequestInbox();
             if (targetChatId === activeChatId()) renderMessages(false);
             notifyIncoming(payload);
             ackMessages([record.id], mailboxDropId);
@@ -842,7 +1038,7 @@ export function startApp(env) {
             if (state.identity !== capturedIdentity) return;
             if (r.status === 401 && dropId === capturedIdentity?.dropId) { handleAuthFailed(); return; }
             if (r.ok && r.json && Array.isArray(r.json.messages)) {
-                for (const m of r.json.messages) await handleIncoming(m, dropId);
+                for (const m of r.json.messages) await enqueueIncoming(m, dropId);
             }
         } catch (e) {
             if (gen === state.gen) log(`[RELAY] Inbox check failed: ${e.message}`, 'warn');
@@ -897,7 +1093,7 @@ export function startApp(env) {
             } else if (data.type === 'AUTH_FAILED') {
                 if (!data.dropId || data.dropId === id.dropId) handleAuthFailed();
             } else if (data.type === 'MESSAGE' && data.message) {
-                handleIncoming(data.message, data.dropId || id.dropId);
+                enqueueIncoming(data.message, data.dropId || id.dropId);
             }
         };
 
@@ -942,6 +1138,20 @@ export function startApp(env) {
     async function sendToActiveChat(payloadBytes, destination = null) {
         const activeGroup = destination ? destination.group : getActiveGroup();
         const activeContact = destination ? destination.contact : getActiveContact();
+        const isPendingRequest = state.activeChat?.type === 'request' &&
+            state.contactRequests.some((request) => request.dropId === state.activeChat.id);
+        if (isPendingRequest && !state.allowUnverifiedMessages) {
+            throw new Error(getStrings(state.lang).requestReplyDisabled);
+        }
+        if (activeContact?.outgoingRequestPending) {
+            const payload = core.parseWire(payloadBytes);
+            if (!activeContact.remoteAllowsUnverifiedMessages) {
+                throw new Error(getStrings(state.lang).requestReplyDisabled);
+            }
+            if (!['text', 'media'].includes(payload?.type)) {
+                throw new Error(getStrings(state.lang).requestContentRestricted);
+            }
+        }
         const ttl = state.ttlSeconds > 0 ? state.ttlSeconds : DEFAULT_TTL_SECONDS;
         const sent = activeGroup
             ? await encryptAndPostGroup(activeGroup, payloadBytes, ttl)
@@ -976,8 +1186,16 @@ export function startApp(env) {
         if (!text && !attachment) return;
 
         if (!state.identity) { log('No keys in this tab. Click New Identity first.', 'error'); return; }
-        const activeGroup = getActiveGroup();
+        if (state.activeChat?.type === 'request' && !state.allowUnverifiedMessages) {
+            log(getStrings(state.lang).requestReplyDisabled, 'warn');
+            return;
+        }
         const activeContact = getActiveContact();
+        if (activeContact?.outgoingRequestPending && !activeContact.remoteAllowsUnverifiedMessages) {
+            log(getStrings(state.lang).requestReplyDisabled, 'warn');
+            return;
+        }
+        const activeGroup = getActiveGroup();
         if (!activeGroup && (!activeContact || !activeContact.dropId)) {
             showPeerError('Save your peer\'s public key first. It must include a Drop-ID.');
             return;
@@ -1043,6 +1261,10 @@ export function startApp(env) {
     }
 
     function openPollModal() {
+        if (state.activeChat?.type === 'request') {
+            log(getStrings(state.lang).requestContentRestricted, 'warn');
+            return;
+        }
         const modal = $('poll-modal');
         if (!modal) return;
         $('poll-question').value = '';
@@ -1072,6 +1294,7 @@ export function startApp(env) {
             error.textContent = message;
             error.classList.remove('hidden');
         };
+        if (state.activeChat?.type === 'request') return showError(s.requestContentRestricted);
         if (!state.identity) return showError(s.pollNeedIdentity);
         if (!activeGroup && (!activeContact || !activeContact.dropId)) return showError(s.pollNeedChat);
         if (!question || question.length > 300 || options.length < 2 || options.length > 10 ||
@@ -1102,6 +1325,10 @@ export function startApp(env) {
     }
 
     function sendPollVote(pollId, optionId) {
+        if (state.activeChat?.type === 'request') {
+            log(getStrings(state.lang).requestContentRestricted, 'warn');
+            return;
+        }
         const chatId = activeChatId();
         const messages = activeMessagesList(chatId);
         const poll = messages.find((message) =>
@@ -1493,6 +1720,15 @@ export function startApp(env) {
     }
 
     async function startRecording() {
+        if (state.activeChat?.type === 'request' && !state.allowUnverifiedMessages) {
+            log(getStrings(state.lang).requestReplyDisabled, 'warn');
+            return;
+        }
+        const activeContact = getActiveContact();
+        if (activeContact?.outgoingRequestPending && !activeContact.remoteAllowsUnverifiedMessages) {
+            log(getStrings(state.lang).requestReplyDisabled, 'warn');
+            return;
+        }
         if (!getActiveGroup() && (!getActiveContact() || !getActiveContact().dropId)) {
             showPeerError('Save your peer\'s public key first. It must include a Drop-ID.');
             return;
@@ -1577,6 +1813,11 @@ export function startApp(env) {
         showPeerError('');
         try {
             const info = await core.parsePeerInput($('peer-key-input').value);
+            if (state.identity && info.dropId === state.identity.dropId) {
+                $('peer-key-input').value = '';
+                openSelfChat();
+                return;
+            }
             if (!info.dropId) {
                 state.peer = info;
                 showPeerError('This key has no Drop-ID, so you cannot send to it.');
@@ -1640,6 +1881,11 @@ export function startApp(env) {
 
     async function sendSignedContactRequest(contact) {
         if (!state.identity || !contact) return;
+        const saved = state.contacts.find((candidate) => candidate.dropId === contact.dropId);
+        if (saved) {
+            saved.outgoingRequestPending = true;
+            saved.remoteAllowsUnverifiedMessages = false;
+        }
         const bytes = core.buildContactRequest({
             alias: state.userAlias || `Peer ${state.identity.fingerprint.slice(0, 6)}`,
             dropId: state.identity.dropId,
@@ -1649,7 +1895,21 @@ export function startApp(env) {
             avatarHash: state.myAvatarHash || undefined,
             senderAlias: state.userAlias || undefined
         });
+        renderPeerAndHeader();
         await queueSend(() => encryptAndPostDirect(contact, bytes));
+    }
+
+    async function sendContactPolicy(contact, policy) {
+        if (!state.identity || !contact?.dropId) return;
+        try {
+            const bytes = core.buildProfileUpdate({
+                contactPolicy: policy,
+                policyForDropId: contact.dropId
+            });
+            await queueSend(() => encryptAndPostDirect(contact, bytes));
+        } catch (error) {
+            log(`[PAIR] Could not send contact policy: ${error.message}`, 'error');
+        }
     }
 
     async function generateRendezvousInvite() {
@@ -1669,7 +1929,7 @@ export function startApp(env) {
             });
             if (!r.ok) throw new Error(r.json?.error || `HTTP ${r.status}`);
 
-            const link = `${origin}/#pair=${code}`;
+            const link = `https://www.owly.software/#pair=${encodeURIComponent(code)}`;
             if ($('rv-code-display')) $('rv-code-display').textContent = code;
             if ($('rv-link-display')) $('rv-link-display').value = link;
             $('rv-result-box')?.classList.remove('hidden');
@@ -1776,6 +2036,7 @@ export function startApp(env) {
         state.peer = null;
         state.contacts = [];
         state.contactRequests = [];
+        state.allowUnverifiedMessages = false;
         state.groups = [];
         state.activeChat = null;
         state.messagesByChat.clear();
@@ -1796,6 +2057,7 @@ export function startApp(env) {
         renderReplyBar();
         renderContactRequests();
         showPeerError('');
+        applyThemeAndLang();
         renderIdentity();
         renderPeerAndHeader();
         renderMessages(true);
@@ -1900,6 +2162,21 @@ export function startApp(env) {
     on('cancel-rec-btn', 'click', cancelRecording);
     on('stop-send-rec-btn', 'click', stopAndSendRecording);
     on('save-peer-btn', 'click', savePeerKey);
+    on('self-chat-btn', 'click', openSelfChat);
+    on('allow-unverified-messages', 'change', (event) => {
+        state.allowUnverifiedMessages = Boolean(event.target.checked);
+        for (const request of state.contactRequests) {
+            void sendContactPolicy(request, state.allowUnverifiedMessages ? 'allow' : 'deny');
+        }
+        renderPeerAndHeader();
+        renderMessageRequestInbox();
+    });
+    on('message-request-accept', 'click', () => {
+        if (state.activeChat?.type === 'request') acceptContactRequest(state.activeChat.id);
+    });
+    on('message-request-decline', 'click', () => {
+        if (state.activeChat?.type === 'request') declineContactRequest(state.activeChat.id);
+    });
     on('quick-pair-btn', 'click', () => openPairModal('create'));
     on('pair-close', 'click', () => { state.pendingPairInvite = null; $('pair-modal')?.classList.add('hidden'); });
     on('pair-tab-create', 'click', () => switchPairMode('create'));

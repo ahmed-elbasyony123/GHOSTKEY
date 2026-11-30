@@ -33,6 +33,8 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.data.ChatMessage
+import com.ghostkey.app.data.ContactRequest
 import com.ghostkey.app.net.ArtiTorManager
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.net.mesh.MeshPermissions
@@ -57,6 +59,9 @@ fun SettingsScreen(
     offlineBleMeshEnabled: Boolean,
     offlineWifiDirectEnabled: Boolean,
     allowContactRequests: Boolean = true,
+    allowUnverifiedMessages: Boolean = false,
+    contactRequests: List<ContactRequest> = emptyList(),
+    requestMessages: List<ChatMessage> = emptyList(),
     language: AppLanguage,
     themeMode: AppThemeMode,
     relayStatus: RelayStatus,
@@ -64,6 +69,8 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
+    onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
+    onOpenContactRequest: (String) -> Unit = {},
     onSaveSettings: (
         relayUrl: String,
         useTorSocks: Boolean,
@@ -301,6 +308,15 @@ fun SettingsScreen(
             )
             SettingsDivider()
             SettingsToggleRow(
+                icon = Icons.Default.Warning,
+                title = strings.allowUnverifiedMessagesTitle,
+                subtitle = strings.allowUnverifiedMessagesSubtitle,
+                checked = allowUnverifiedMessages,
+                onCheckedChange = onToggleAllowUnverifiedMessages,
+                iconTint = palette.error
+            )
+            SettingsDivider()
+            SettingsToggleRow(
                 icon = AppIcons.Memory,
                 title = strings.ephemeralToggleTitle,
                 subtitle = strings.ephemeralToggleSubtitle,
@@ -326,6 +342,29 @@ fun SettingsScreen(
                 onClick = { showDuressPinDialog = true },
                 iconTint = palette.error
             )
+        }
+
+        SettingsSectionCard(title = "${strings.messageRequestsTitle} (${contactRequests.size})") {
+            if (contactRequests.isEmpty()) {
+                Text(
+                    text = strings.noMessageRequests,
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            } else {
+                contactRequests.forEachIndexed { index, request ->
+                    val latest = requestMessages.lastOrNull { it.chatId == request.dropId }
+                    SettingsActionRow(
+                        icon = AppIcons.Handshake,
+                        title = request.alias,
+                        subtitle = latest?.previewText() ?: request.fingerprint.take(12),
+                        onClick = { onOpenContactRequest(request.dropId) },
+                        iconTint = palette.accent
+                    )
+                    if (index != contactRequests.lastIndex) SettingsDivider()
+                }
+            }
         }
 
         // Cryptography & Backup

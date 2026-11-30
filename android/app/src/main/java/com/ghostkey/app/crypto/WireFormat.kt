@@ -31,6 +31,8 @@ class WireMessage(
     val profileAlias: String? = null,
     val avatarHash: String? = null,
     val avatarBase64: String? = null,
+    val contactPolicy: String? = null,
+    val policyForDropId: String? = null,
     val groupControlAction: String? = null,
     val groupControlTargetDropId: String? = null,
     val groupControlNewKey: String? = null,
@@ -216,12 +218,22 @@ object WireFormat {
         profileAlias: String? = null,
         avatarBase64: String? = null,
         avatarHash: String? = null,
+        contactPolicy: String? = null,
+        policyForDropId: String? = null,
         senderAlias: String? = null,
         msgId: String? = null
     ): ByteArray = buildEnvelope(WireMessage.TYPE_PROFILE_UPDATE, senderAlias, msgId = msgId) {
         if (!profileAlias.isNullOrBlank()) put("profileAlias", profileAlias.trim())
         if (!avatarHash.isNullOrBlank()) put("avatarHash", avatarHash.trim())
         if (!avatarBase64.isNullOrBlank()) put("avatarData", avatarBase64.trim())
+        if (!contactPolicy.isNullOrBlank()) {
+            require(contactPolicy in setOf("allow", "deny", "accepted"))
+            require(!policyForDropId.isNullOrBlank() && StandalonePgpEngine.isValidHex32(policyForDropId))
+            put("contactPolicy", contactPolicy)
+            put("policyForDropId", policyForDropId.trim().lowercase())
+        } else {
+            require(policyForDropId.isNullOrBlank())
+        }
     }
 
     fun buildGroupControl(
@@ -398,6 +410,14 @@ object WireFormat {
                     val cleanAlias = rawAlias?.let { GhostKeyUtils.sanitizeAlias(it) }
                     val avatarHash = optSafeString(obj, "avatarHash")?.lowercase()
                     val avatarData = optSafeString(obj, "avatarData")
+                    val contactPolicy = optSafeString(obj, "contactPolicy")
+                    val policyForDropId = optSafeString(obj, "policyForDropId")?.lowercase()
+                    if ((contactPolicy != null && contactPolicy !in setOf("allow", "deny", "accepted")) ||
+                        (contactPolicy != null && (policyForDropId == null || !StandalonePgpEngine.isValidHex32(policyForDropId))) ||
+                        (contactPolicy == null && policyForDropId != null)
+                    ) {
+                        return null
+                    }
                     if (avatarData != null) {
                         val decoded = runCatching { Base64.getDecoder().decode(avatarData) }.getOrNull() ?: return null
                         if (decoded.size > MAX_AVATAR_DECODED_BYTES) return null
@@ -410,7 +430,9 @@ object WireFormat {
                         senderAlias = senderAlias,
                         profileAlias = cleanAlias,
                         avatarHash = avatarHash,
-                        avatarBase64 = avatarData
+                        avatarBase64 = avatarData,
+                        contactPolicy = contactPolicy,
+                        policyForDropId = policyForDropId
                     )
                 }
                 WireMessage.TYPE_GROUP_CONTROL -> {

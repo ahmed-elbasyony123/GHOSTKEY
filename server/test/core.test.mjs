@@ -132,6 +132,13 @@ test('wire format v2: padding buckets, media round trip, strict parsing', async 
     const pu = core.parseWire(core.buildProfileUpdate({ profileAlias: 'Alice', senderAlias: 'Alice' }));
     assert.equal(pu.type, 'profile_update');
     assert.equal(pu.profileAlias, 'Alice');
+    const policy = core.parseWire(core.buildProfileUpdate({
+        contactPolicy: 'allow',
+        policyForDropId: 'a'.repeat(64)
+    }));
+    assert.equal(policy.contactPolicy, 'allow');
+    assert.equal(policy.policyForDropId, 'a'.repeat(64));
+    assert.throws(() => core.buildProfileUpdate({ contactPolicy: 'allow', policyForDropId: 'bad' }));
 });
 
 test('polls and votes round-trip through the shared wire format', () => {
@@ -196,7 +203,14 @@ test('PBKDF2 fallback matches Node crypto and .gkbackup round-trips', async () =
         identity: id,
         userAlias: 'Alice',
         relayUrl: 'http://test.onion',
-        contacts: [{ dropId: peer.dropId, alias: 'Bob', publicKeyArmored: peer.publicKeyArmored, fingerprint: peer.fingerprint }],
+        contacts: [{
+            dropId: peer.dropId,
+            alias: 'Bob',
+            publicKeyArmored: peer.publicKeyArmored,
+            fingerprint: peer.fingerprint,
+            outgoingRequestPending: true,
+            remoteAllowsUnverifiedMessages: true
+        }],
         groups: [{ id: 'g1', name: 'Ops', groupDropId: gDrop, groupReadToken: gToken, sharedKeyBase64: grpKey, members: [] }]
     }, 'strong-pass-123');
 
@@ -204,6 +218,8 @@ test('PBKDF2 fallback matches Node crypto and .gkbackup round-trips', async () =
     assert.equal(restored.identity.dropId, id.dropId);
     assert.equal(restored.identity.readToken, id.readToken);
     assert.equal(restored.contacts.length, 1);
+    assert.equal(restored.contacts[0].outgoingRequestPending, true);
+    assert.equal(restored.contacts[0].remoteAllowsUnverifiedMessages, true);
     assert.equal(restored.groups[0].sharedKeyBase64, grpKey);
     await assert.rejects(core.importEncryptedBackup(backupStr, 'wrong-pass-123'));
 });

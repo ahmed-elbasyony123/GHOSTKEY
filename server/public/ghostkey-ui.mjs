@@ -88,6 +88,7 @@ function renderMedia(doc, payload, ctx) {
 
 function renderSignature(doc, msg) {
     if (msg.isOutgoing) return null;
+    if (msg.isUnverifiedRequest) return el(doc, 'div', 'sig-warn', 'UNVERIFIED CONTACT REQUEST');
     if (msg.isGroup && msg.signatureStatus !== 'VERIFIED') return el(doc, 'div', 'sig-ok', 'GROUP AES-256-GCM');
     if (msg.signatureStatus === 'VERIFIED') {
         const fp = msg.signerFingerprint ? ` \u00b7 ${msg.signerFingerprint.slice(0, 8)}` : '';
@@ -102,7 +103,7 @@ function renderSignature(doc, msg) {
     return null;
 }
 
-function summarizePayload(payload) {
+export function summarizePayload(payload) {
     if (!payload) return 'Message';
     if (payload.type === 'text') return payload.text.slice(0, 80);
     if (payload.type === 'media') return `[File: ${payload.filename || 'attachment'}]`;

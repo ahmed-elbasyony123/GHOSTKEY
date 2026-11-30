@@ -111,7 +111,15 @@ fun MessageBubble(
                             fontSize = 12.sp,
                             color = palette.accent
                         )
-                        if (message.signatureStatus == SignatureStatus.VERIFIED) {
+                        if (message.isUnverifiedRequest) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = GhostTheme.strings.unverifiedRequestBadge,
+                                fontSize = 9.sp,
+                                color = palette.error,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else if (message.signatureStatus == SignatureStatus.VERIFIED) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 AppIcons.VerifiedUser,

@@ -19,11 +19,15 @@ import com.ghostkey.app.net.share.OfflineShareState
 import com.ghostkey.app.notify.PushNotificationManager
 import com.ghostkey.app.security.SecurityLockManager
 import com.ghostkey.app.service.TorForegroundService
+import com.ghostkey.app.ui.strings.ArStrings
+import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class AppNavScreen { CHATS_LIST, CHAT_VIEW, SETTINGS, PROFILE }
 
@@ -79,6 +83,8 @@ internal data class MainUiState(
     val contacts: List<Contact> = emptyList(),
     val contactRequests: List<ContactRequest> = emptyList(),
     val allowContactRequests: Boolean = true,
+    val allowUnverifiedMessages: Boolean = false,
+    val activeChatIsRequest: Boolean = false,
     val quickPairState: QuickPairUiState = QuickPairUiState(),
     val groups: List<GroupChat> = emptyList(),
     val userAlias: String = "",
@@ -139,6 +145,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val lastReadByChat = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val incomingMessageMutex = Mutex()
 
     val messages: StateFlow<List<ChatMessage>> = messagingService.messages
     val playbackState: StateFlow<PlaybackState> = audioCoordinator.playbackState
@@ -173,6 +180,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             offlineBleMeshEnabled = prefs.offlineBleMeshEnabled,
             offlineWifiDirectEnabled = prefs.offlineWifiDirectEnabled,
             allowContactRequests = prefs.allowContactRequests,
+            allowUnverifiedMessages = prefs.allowUnverifiedMessages,
             language = AppLanguage.fromCode(prefs.languageCode),
             themeMode = AppThemeMode.fromCode(prefs.themeMode)
         )
@@ -425,13 +433,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
         lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
 
+        val contactsWithSelfChat = withSelfChatContact(stored.mine, loadedContacts)
         _uiState.value = _uiState.value.copy(
             myPgpKeys = stored.mine,
             userAlias = resolvedAlias,
             relayServerUrl = resolvedRelay,
             myAvatarBase64 = stored.myAvatarBase64,
             myAvatarHash = stored.myAvatarHash,
-            contacts = loadedContacts,
+            contacts = contactsWithSelfChat,
             groups = stored.groups,
             appPinConfigured = lockManager.hasAppPin,
             duressPinConfigured = lockManager.hasDuressPin
@@ -441,6 +450,18 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         torCoordinator.connectOrAwaitTor(stored.mine, stored.groups, st.offlineBleMeshEnabled, st.offlineWifiDirectEnabled)
         processPendingPairUriIfReady()
+    }
+
+    private fun withSelfChatContact(keys: PgpKeyPairArmored, contacts: List<Contact>): List<Contact> {
+        val self = Contact(
+            id = keys.dropId,
+            alias = "Saved Messages",
+            dropId = keys.dropId,
+            publicKeyArmored = keys.publicKeyArmored,
+            fingerprint = keys.fingerprint,
+            isSelfChat = true
+        )
+        return contacts.filterNot { it.isSelfChat || it.dropId == keys.dropId } + self
     }
 
     private fun buildIdentitySnapshot(): StoredIdentity? {
@@ -478,10 +499,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 StandalonePgpEngine.clearCache()
                 _uiState.value = _uiState.value.copy(
                     myPgpKeys = pair,
+                    contacts = withSelfChatContact(pair, _uiState.value.contacts),
                     isGeneratingKey = false,
                     isOnboarding = if (exitOnboardingWhenDone) false else _uiState.value.isOnboarding,
                     activeChatContact = null,
-                    activeChatGroup = null
+                    activeChatGroup = null,
+                    activeChatIsRequest = false
                 )
                 if (!_uiState.value.ephemeralMode) {
                     buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
@@ -516,47 +539,52 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun decryptMessage(msg: ChatMessage, dropId: String, fromRelay: Boolean = true) {
         val keys = _uiState.value.myPgpKeys ?: return
         viewModelScope.launch {
-            try {
-                val st = _uiState.value
-                val decrypted = messagingService.decryptAndProcess(
-                    msg = msg,
-                    dropId = dropId,
-                    myKeys = keys,
-                    contacts = st.contacts,
-                    groups = st.groups,
-                    fromRelay = fromRelay,
-                    onGroupInviteReceived = { newGroup ->
-                        val cur = _uiState.value.groups
-                        if (cur.none { it.id == newGroup.id || it.groupDropId == newGroup.groupDropId }) {
-                            _uiState.value = _uiState.value.copy(groups = cur + newGroup)
-                            torCoordinator.addSubscription(newGroup.groupDropId, newGroup.groupReadToken)
-                            persistCurrentStateSync()
-                            toast("Invited to group: ${newGroup.name} 👥", Toast.LENGTH_LONG)
+            incomingMessageMutex.withLock {
+                try {
+                    val st = _uiState.value
+                    val decrypted = messagingService.decryptAndProcess(
+                        msg = msg,
+                        dropId = dropId,
+                        myKeys = keys,
+                        contacts = st.contacts,
+                        contactRequests = st.contactRequests,
+                        groups = st.groups,
+                        allowUnverifiedMessages = st.allowUnverifiedMessages,
+                        fromRelay = fromRelay,
+                        onGroupInviteReceived = { newGroup ->
+                            val cur = _uiState.value.groups
+                            if (cur.none { it.id == newGroup.id || it.groupDropId == newGroup.groupDropId }) {
+                                _uiState.value = _uiState.value.copy(groups = cur + newGroup)
+                                torCoordinator.addSubscription(newGroup.groupDropId, newGroup.groupReadToken)
+                                persistCurrentStateSync()
+                                toast("Invited to group: ${newGroup.name} 👥", Toast.LENGTH_LONG)
+                            }
+                        },
+                        onProfileUpdated = { senderDrop, alias, avatarB64, avatarHash ->
+                            val updatedContacts = vault.updateContactProfile(_uiState.value.contacts, senderDrop, alias, avatarB64, avatarHash)
+                            if (updatedContacts !== _uiState.value.contacts) {
+                                _uiState.value = _uiState.value.copy(contacts = updatedContacts)
+                                persistIdentityAsync()
+                            }
+                        },
+                        onGroupControlReceived = { ctrl, senderDrop -> handleIncomingGroupControl(ctrl, senderDrop) },
+                        onChatClearedByPeer = { _, peerAlias ->
+                            toast("$peerAlias cleared this chat for both sides", Toast.LENGTH_LONG)
+                        },
+                        onContactRequestReceived = ::handleIncomingContactRequest,
+                        onContactPolicyReceived = ::handleIncomingContactPolicy
+                    )
+                    if (decrypted != null) {
+                        val activeId = _uiState.value.activeChatGroup?.id ?: _uiState.value.activeChatContact?.dropId
+                        if (isForeground && _uiState.value.navScreen == AppNavScreen.CHAT_VIEW && activeId == decrypted.chatId) {
+                            markChatRead(decrypted.chatId)
+                        } else if (!isForeground) {
+                            PushNotificationManager.postMessageNotification(appContext, decrypted.isAudio, decrypted.isMedia)
                         }
-                    },
-                    onProfileUpdated = { senderDrop, alias, avatarB64, avatarHash ->
-                        val updatedContacts = vault.updateContactProfile(_uiState.value.contacts, senderDrop, alias, avatarB64, avatarHash)
-                        if (updatedContacts !== _uiState.value.contacts) {
-                            _uiState.value = _uiState.value.copy(contacts = updatedContacts)
-                            persistIdentityAsync()
-                        }
-                    },
-                    onGroupControlReceived = { ctrl, senderDrop -> handleIncomingGroupControl(ctrl, senderDrop) },
-                    onChatClearedByPeer = { _, peerAlias ->
-                        toast("$peerAlias cleared this chat for both sides", Toast.LENGTH_LONG)
-                    },
-                    onContactRequestReceived = ::handleIncomingContactRequest
-                )
-                if (decrypted != null) {
-                    val activeId = _uiState.value.activeChatGroup?.id ?: _uiState.value.activeChatContact?.dropId
-                    if (isForeground && _uiState.value.navScreen == AppNavScreen.CHAT_VIEW && activeId == decrypted.chatId) {
-                        markChatRead(decrypted.chatId)
-                    } else if (!isForeground) {
-                        PushNotificationManager.postMessageNotification(appContext, decrypted.isAudio, decrypted.isMedia)
                     }
+                } catch (_: Exception) {
+                    if (!isForeground) PushNotificationManager.postMessageNotification(appContext, false, false)
                 }
-            } catch (_: Exception) {
-                if (!isForeground) PushNotificationManager.postMessageNotification(appContext, false, false)
             }
         }
     }
@@ -588,20 +616,93 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    private fun requestPolicyMessage(specialContent: Boolean = false): String {
+        val strings = if (_uiState.value.language == AppLanguage.AR) ArStrings else EnStrings
+        return if (specialContent) strings.requestContentRestricted else strings.requestReplyDisabled
+    }
+
+    private fun hasPendingRequestForContact(dropId: String): Boolean {
+        val st = _uiState.value
+        return st.contactRequests.any { it.dropId == dropId } ||
+            st.contacts.any { it.dropId == dropId && it.outgoingRequestPending }
+    }
+
+    private fun hasPendingRequestForActiveChat(): Boolean {
+        val st = _uiState.value
+        val dropId = st.activeChatContact?.dropId ?: return false
+        return hasPendingRequestForContact(dropId)
+    }
+
+    private fun sendContactPolicy(request: ContactRequest, policy: String) {
+        val st = _uiState.value
+        val keys = st.myPgpKeys ?: return
+        viewModelScope.launch {
+            messagingService.sendContactPolicy(
+                recipientDropId = request.dropId,
+                recipientPublicKey = request.publicKeyArmored,
+                myKeys = keys,
+                policy = policy,
+                userAlias = st.userAlias
+            ).onFailure {
+                toast("Could not update contact request permission: ${it.message}", Toast.LENGTH_LONG)
+            }
+        }
+    }
+
+    private fun handleIncomingContactPolicy(sender: Contact, policy: String) {
+        val st = _uiState.value
+        val current = st.contacts.find { it.dropId == sender.dropId } ?: return
+        if (!current.outgoingRequestPending || current.fingerprint != sender.fingerprint) return
+        val updated = when (policy) {
+            "allow" -> current.copy(remoteAllowsUnverifiedMessages = true)
+            "deny" -> current.copy(remoteAllowsUnverifiedMessages = false)
+            "accepted" -> current.copy(
+                outgoingRequestPending = false,
+                remoteAllowsUnverifiedMessages = false
+            )
+            else -> return
+        }
+        _uiState.value = st.copy(
+            contacts = st.contacts.map { if (it.dropId == sender.dropId) updated else it },
+            activeChatContact = st.activeChatContact?.takeIf { it.dropId == sender.dropId }?.let { updated }
+                ?: st.activeChatContact
+        )
+        persistIdentityAsync()
+    }
+
     private fun launchSendToActiveChat(
         onUnavailable: () -> Unit = {},
         action: suspend (ChatTarget, PgpKeyPairArmored, String) -> Result<DeliveryState>
     ) {
+        val st = _uiState.value
         val target = activeTarget() ?: run {
             onUnavailable()
             return toast("Please select a contact or group first!", Toast.LENGTH_LONG)
         }
-        val keys = _uiState.value.myPgpKeys ?: run {
+        val keys = st.myPgpKeys ?: run {
             onUnavailable()
             return toast("No active PGP key in RAM. Please generate keys first.", Toast.LENGTH_SHORT)
         }
-        val alias = _uiState.value.userAlias
+        val alias = st.userAlias
+        val pendingRequestId = if (st.activeChatIsRequest) st.activeChatContact?.dropId else null
         viewModelScope.launch {
+            val currentState = _uiState.value
+            if (pendingRequestId != null &&
+                currentState.contactRequests.any { it.dropId == pendingRequestId } &&
+                !currentState.allowUnverifiedMessages
+            ) {
+                onUnavailable()
+                toast(requestPolicyMessage(), Toast.LENGTH_LONG)
+                return@launch
+            }
+            val outgoingContact = (target as? ChatTarget.Direct)?.contact?.dropId?.let { dropId ->
+                currentState.contacts.find { it.dropId == dropId }
+            }
+            if (outgoingContact != null && !outgoingContact.canSendDirectContent()) {
+                onUnavailable()
+                toast(requestPolicyMessage(), Toast.LENGTH_LONG)
+                return@launch
+            }
             action(target, keys, alias).onFailure { toast(messagingService.formatFriendlySendError(it), Toast.LENGTH_LONG) }
         }
     }
@@ -632,17 +733,37 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun sendPollToActiveChat(question: String, options: List<String>) =
+    fun sendPollToActiveChat(question: String, options: List<String>) {
+        if (hasPendingRequestForActiveChat()) {
+            toast(requestPolicyMessage(specialContent = true), Toast.LENGTH_LONG)
+            return
+        }
         launchSendToActiveChat { target, keys, alias ->
             messagingService.sendPoll(target, question, options, keys, alias)
         }
+    }
 
-    fun voteInActivePoll(pollId: String, optionId: String) =
+    fun voteInActivePoll(pollId: String, optionId: String) {
+        if (hasPendingRequestForActiveChat()) {
+            toast(requestPolicyMessage(specialContent = true), Toast.LENGTH_LONG)
+            return
+        }
         launchSendToActiveChat { target, keys, alias ->
             messagingService.sendPollVote(target, pollId, optionId, keys, alias)
         }
+    }
 
     fun startRecordingAudio() {
+        val st = _uiState.value
+        val outgoingContact = st.activeChatContact?.let { contact ->
+            st.contacts.find { it.dropId == contact.dropId }
+        }
+        if ((st.activeChatIsRequest && !st.allowUnverifiedMessages) ||
+            (outgoingContact != null && !outgoingContact.canSendDirectContent())
+        ) {
+            toast(requestPolicyMessage(), Toast.LENGTH_LONG)
+            return
+        }
         if (activeTarget() == null) return toast("Please select a contact or group first!", Toast.LENGTH_SHORT)
         if (!audioCoordinator.startRecording()) toast("Could not access microphone", Toast.LENGTH_SHORT)
     }
@@ -663,7 +784,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.value = _uiState.value.copy(
             navScreen = screen,
             activeChatContact = if (clearActive) null else _uiState.value.activeChatContact,
-            activeChatGroup = if (clearActive) null else _uiState.value.activeChatGroup
+            activeChatGroup = if (clearActive) null else _uiState.value.activeChatGroup,
+            activeChatIsRequest = if (clearActive) false else _uiState.value.activeChatIsRequest
         )
     }
 
@@ -673,6 +795,27 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.value = st.copy(
             activeChatContact = st.contacts.find { it.dropId == chatId },
             activeChatGroup = st.groups.find { it.id == chatId },
+            activeChatIsRequest = false,
+            navScreen = AppNavScreen.CHAT_VIEW
+        )
+    }
+
+    fun selectContactRequest(dropId: String) {
+        val st = _uiState.value
+        val request = st.contactRequests.find { it.dropId == dropId } ?: return
+        markChatRead(dropId)
+        _uiState.value = st.copy(
+            activeChatContact = Contact(
+                id = request.dropId,
+                alias = request.alias,
+                dropId = request.dropId,
+                publicKeyArmored = request.publicKeyArmored,
+                fingerprint = request.fingerprint,
+                avatarBase64 = request.avatarBase64,
+                avatarHash = request.avatarHash
+            ),
+            activeChatGroup = null,
+            activeChatIsRequest = true,
             navScreen = AppNavScreen.CHAT_VIEW
         )
     }
@@ -753,10 +896,26 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun addOrOpenContact(contact: Contact) {
         val st = _uiState.value
+        if (contact.dropId == st.myPgpKeys?.dropId) {
+            val self = st.contacts.firstOrNull { it.isSelfChat } ?: return
+            _uiState.value = st.copy(
+                activeChatContact = self,
+                activeChatGroup = null,
+                activeChatIsRequest = false,
+                navScreen = AppNavScreen.CHAT_VIEW
+            )
+            return
+        }
         val isNew = st.contacts.none { it.dropId == contact.dropId }
         val updated = vault.upsertContact(st.contacts, contact)
         val resolved = updated.firstOrNull { it.dropId == contact.dropId } ?: contact
-        _uiState.value = st.copy(contacts = updated, activeChatContact = resolved, activeChatGroup = null, navScreen = AppNavScreen.CHAT_VIEW)
+        _uiState.value = st.copy(
+            contacts = updated,
+            activeChatContact = resolved,
+            activeChatGroup = null,
+            activeChatIsRequest = false,
+            navScreen = AppNavScreen.CHAT_VIEW
+        )
         persistIdentityAsync()
         if (isNew && (st.myAvatarBase64 != null || st.userAlias.isNotBlank())) {
             st.myPgpKeys?.let { keys ->
@@ -802,7 +961,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             _uiState.value = _uiState.value.copy(myAvatarBase64 = b64, myAvatarHash = hash)
             persistIdentityAsync()
             val st = _uiState.value
-            st.myPgpKeys?.let { keys -> messagingService.broadcastProfileUpdate(st.contacts, keys, st.userAlias, b64, hash) }
+            st.myPgpKeys?.let { keys ->
+                messagingService.broadcastProfileUpdate(st.contacts.filterNot { it.isSelfChat }, keys, st.userAlias, b64, hash)
+            }
             toast("Profile picture updated (EXIF stripped)", Toast.LENGTH_SHORT)
         }
     }
@@ -825,6 +986,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun deleteContact(dropId: String) {
+        if (_uiState.value.contacts.any { it.dropId == dropId && it.isSelfChat }) {
+            messagingService.clearChatMessages(dropId)
+            return
+        }
         messagingService.clearChatMessages(dropId)
         val st = _uiState.value
         val clearedActive = st.activeChatContact?.dropId == dropId
@@ -873,6 +1038,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
 
     fun sendContactIntroduction(targetContact: Contact, contactToIntroduce: Contact) {
+        if (hasPendingRequestForContact(targetContact.dropId)) {
+            toast(requestPolicyMessage(specialContent = true), Toast.LENGTH_LONG)
+            return
+        }
         val keys = _uiState.value.myPgpKeys ?: return
         viewModelScope.launch {
             messagingService.sendContactIntroduction(targetContact, contactToIntroduce, keys, _uiState.value.userAlias)
@@ -988,9 +1157,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         identityRepo.saveAllowContactRequests(allowed)
     }
 
+    fun setAllowUnverifiedMessages(allowed: Boolean) {
+        val st = _uiState.value
+        _uiState.value = st.copy(allowUnverifiedMessages = allowed)
+        identityRepo.saveAllowUnverifiedMessages(allowed)
+        val policy = if (allowed) "allow" else "deny"
+        st.contactRequests.forEach { request -> sendContactPolicy(request, policy) }
+    }
+
     private fun handleIncomingContactRequest(req: ContactRequest) {
         val st = _uiState.value
-        if (!st.allowContactRequests) return
+        if (!st.allowContactRequests) {
+            sendContactPolicy(req, "deny")
+            return
+        }
         val existing = st.contacts.find { it.dropId == req.dropId }
         if (existing != null) {
             if (existing.fingerprint != req.fingerprint) {
@@ -999,11 +1179,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 }
                 _uiState.value = st.copy(contacts = warned)
                 toast("Security warning: key mismatch in request from ${existing.alias}", Toast.LENGTH_LONG)
+            } else {
+                sendContactPolicy(req, "accepted")
             }
             return
         }
         val nextRequests = st.contactRequests.filterNot { it.dropId == req.dropId } + req
         _uiState.value = st.copy(contactRequests = nextRequests)
+        sendContactPolicy(req, if (st.allowUnverifiedMessages) "allow" else "deny")
         if (isForeground) {
             toast("New contact request from ${req.alias}", Toast.LENGTH_SHORT)
         } else {
@@ -1014,6 +1197,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun acceptContactRequest(dropId: String) {
         val st = _uiState.value
         val req = st.contactRequests.find { it.dropId == dropId } ?: return
+        sendContactPolicy(req, "accepted")
         _uiState.value = st.copy(contactRequests = st.contactRequests.filterNot { it.dropId == dropId })
         val contact = Contact(
             id = req.dropId,
@@ -1025,17 +1209,56 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             avatarHash = req.avatarHash
         )
         addOrOpenContact(contact)
+        _uiState.update { current ->
+            val contacts = current.contacts.map {
+                if (it.dropId == dropId) it.copy(
+                    outgoingRequestPending = false,
+                    remoteAllowsUnverifiedMessages = false
+                ) else it
+            }
+            current.copy(
+                contacts = contacts,
+                activeChatContact = current.activeChatContact
+                    ?.takeIf { it.dropId == dropId }
+                    ?.copy(outgoingRequestPending = false, remoteAllowsUnverifiedMessages = false)
+                    ?: current.activeChatContact
+            )
+        }
+        persistIdentityAsync()
     }
 
     fun declineContactRequest(dropId: String) {
-        _uiState.update { st -> st.copy(contactRequests = st.contactRequests.filterNot { it.dropId == dropId }) }
+        val st = _uiState.value
+        val req = st.contactRequests.find { it.dropId == dropId }
+        req?.let { sendContactPolicy(it, "deny") }
+        messagingService.clearChatMessages(dropId)
+        _uiState.update { current ->
+            val decliningActiveRequest = current.activeChatIsRequest &&
+                current.activeChatContact?.dropId == dropId
+            current.copy(
+                contactRequests = current.contactRequests.filterNot { it.dropId == dropId },
+                activeChatContact = if (decliningActiveRequest) null else current.activeChatContact,
+                activeChatGroup = if (decliningActiveRequest) null else current.activeChatGroup,
+                activeChatIsRequest = if (decliningActiveRequest) false else current.activeChatIsRequest,
+                navScreen = if (decliningActiveRequest) AppNavScreen.CHATS_LIST else current.navScreen
+            )
+        }
     }
 
     fun sendContactRequestTo(contact: Contact) {
         val st = _uiState.value
         val myKeys = st.myPgpKeys ?: return
+        val existing = st.contacts.find { it.dropId == contact.dropId }
+        val requestContact = (existing ?: contact).copy(
+            outgoingRequestPending = existing?.outgoingRequestPending ?: true,
+            remoteAllowsUnverifiedMessages = existing?.takeIf { it.outgoingRequestPending }
+                ?.remoteAllowsUnverifiedMessages ?: false
+        )
+        val contacts = vault.upsertContact(st.contacts, requestContact)
+        _uiState.value = st.copy(contacts = contacts)
+        persistIdentityAsync()
         viewModelScope.launch {
-            messagingService.sendContactRequest(contact, myKeys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
+            messagingService.sendContactRequest(requestContact, myKeys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
         }
     }
 
@@ -1091,7 +1314,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                             isBusy = false,
                             error = null,
                             generatedCode = code,
-                            generatedWebLink = RendezvousPairing.buildWebInviteLink(cur.relayServerUrl, code),
+                            generatedWebLink = RendezvousPairing.buildWebInviteLink(code),
                             generatedAppLink = RendezvousPairing.buildAppInviteLink(code),
                             expiresAtMs = expiresAt
                         )
@@ -1174,8 +1397,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(quickPairState = QuickPairUiState()) }
         if (!accepted || preview == null) return
         val resolved = preview.copy(alias = customAlias.trim().ifBlank { preview.alias })
-        addOrOpenContact(resolved)
         sendContactRequestTo(resolved)
+        addOrOpenContact(resolved)
         toast("Connected with ${resolved.alias}", Toast.LENGTH_SHORT)
     }
 

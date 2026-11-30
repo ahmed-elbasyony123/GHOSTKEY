@@ -30,7 +30,8 @@ internal data class AppPreferencesSnapshot(
     val offlineWifiDirectEnabled: Boolean = false,
     val languageCode: String = "en",
     val themeMode: String = "light",
-    val allowContactRequests: Boolean = true
+    val allowContactRequests: Boolean = true,
+    val allowUnverifiedMessages: Boolean = false
 )
 
 /**
@@ -69,7 +70,8 @@ internal class IdentityRepository(context: Context) {
         offlineWifiDirectEnabled = prefs.getBoolean("offline_wifi_direct_enabled", false),
         languageCode = prefs.getString("ui_language", "en") ?: "en",
         themeMode = prefs.getString("ui_theme_mode", "light") ?: "light",
-        allowContactRequests = prefs.getBoolean("allow_contact_requests", true)
+        allowContactRequests = prefs.getBoolean("allow_contact_requests", true),
+        allowUnverifiedMessages = prefs.getBoolean("allow_unverified_messages", false)
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -161,6 +163,10 @@ internal class IdentityRepository(context: Context) {
 
     fun saveAllowContactRequests(allowed: Boolean) {
         prefs.edit().putBoolean("allow_contact_requests", allowed).apply()
+    }
+
+    fun saveAllowUnverifiedMessages(allowed: Boolean) {
+        prefs.edit().putBoolean("allow_unverified_messages", allowed).apply()
     }
 
     fun saveOnboardingCompletion(

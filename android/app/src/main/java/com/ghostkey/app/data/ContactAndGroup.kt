@@ -18,8 +18,14 @@ data class Contact(
     val keyChangedWarning: Boolean = false,
     val isPinned: Boolean = false,
     val isMuted: Boolean = false,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val isSelfChat: Boolean = false,
+    val outgoingRequestPending: Boolean = false,
+    val remoteAllowsUnverifiedMessages: Boolean = false
 )
+
+fun Contact.canSendDirectContent(): Boolean =
+    !outgoingRequestPending || remoteAllowsUnverifiedMessages
 
 @Immutable
 data class GroupMember(
@@ -63,5 +69,7 @@ data class ChatSummary(
     val keyChangedWarning: Boolean = false,
     val isPinned: Boolean = false,
     val isMuted: Boolean = false,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val isSelfChat: Boolean = false,
+    val isOutgoingRequestPending: Boolean = false
 )

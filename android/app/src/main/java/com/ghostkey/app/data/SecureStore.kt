@@ -220,6 +220,8 @@ class SecureStore(private val context: Context) {
                 .put("isPinned", c.isPinned)
                 .put("isMuted", c.isMuted)
                 .put("isArchived", c.isArchived)
+                .put("outgoingRequestPending", c.outgoingRequestPending)
+                .put("remoteAllowsUnverifiedMessages", c.remoteAllowsUnverifiedMessages)
             if (c.safetyCode != null) obj.put("safetyCode", c.safetyCode)
             if (c.disappearingTtlSeconds != null) obj.put("disappearingTtlSeconds", c.disappearingTtlSeconds)
             if (!c.avatarBase64.isNullOrBlank()) obj.put("avatarBase64", c.avatarBase64)
@@ -307,7 +309,9 @@ class SecureStore(private val context: Context) {
                 keyChangedWarning = c.optBoolean("keyChangedWarning", false),
                 isPinned = c.optBoolean("isPinned", false),
                 isMuted = c.optBoolean("isMuted", false),
-                isArchived = c.optBoolean("isArchived", false)
+                isArchived = c.optBoolean("isArchived", false),
+                outgoingRequestPending = c.optBoolean("outgoingRequestPending", false),
+                remoteAllowsUnverifiedMessages = c.optBoolean("remoteAllowsUnverifiedMessages", false)
             )
         }
     }

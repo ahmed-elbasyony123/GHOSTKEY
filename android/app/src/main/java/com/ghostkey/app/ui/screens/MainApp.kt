@@ -34,6 +34,7 @@ internal fun MainApp(
     val state by viewModel.uiState.collectAsState()
     val summaries by viewModel.chatSummaries.collectAsState()
     val activeMessages by viewModel.activeChatMessages.collectAsState()
+    val allMessages by viewModel.messages.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
 
     var showAddDirectChatDialog by remember { mutableStateOf(false) }
@@ -75,11 +76,17 @@ internal fun MainApp(
                 val title = activeGroup?.name ?: activeContact?.alias ?: strings.encryptedChatDefaultTitle
                 val subtitle = if (activeGroup != null) {
                     "${activeGroup.members.size} ${strings.membersSuffix} · ${strings.groupSessionSubtitle}"
+                } else if (activeContact?.isSelfChat == true) {
+                    strings.savedMessagesSubtitle
+                } else if (state.activeChatIsRequest) {
+                    strings.unverifiedRequestNotice
+                } else if (activeContact?.outgoingRequestPending == true) {
+                    strings.waitingForContactAcceptance
                 } else {
                     "${(activeContact?.fingerprint ?: "").take(8)} · ${strings.directSessionSubtitle}"
                 }
                 val otherContacts = remember(state.contacts, activeContact) {
-                    state.contacts.filter { it.dropId != activeContact?.dropId }
+                    state.contacts.filter { it.dropId != activeContact?.dropId && !it.isSelfChat }
                 }
 
                 ChatViewScreen(
@@ -88,6 +95,11 @@ internal fun MainApp(
                     chatSubtitle = subtitle,
                     avatarBase64 = activeContact?.avatarBase64,
                     isGroup = activeGroup != null,
+                    isSelfChat = activeContact?.isSelfChat == true,
+                    isMessageRequest = state.activeChatIsRequest,
+                    canReplyToMessageRequest = state.allowUnverifiedMessages,
+                    isOutgoingRequestPending = activeContact?.outgoingRequestPending == true,
+                    canSendUnverified = activeContact?.remoteAllowsUnverifiedMessages == true,
                     keyChangedWarning = activeContact?.keyChangedWarning == true,
                     messages = activeMessages,
                     playbackState = playbackState,
@@ -109,6 +121,8 @@ internal fun MainApp(
                         viewModel.decryptMessage(msg, msg.chatId.ifBlank { state.myPgpKeys?.dropId.orEmpty() })
                     },
                     onOpenSafetyCode = { showSafetyCodeDialog = true },
+                    onAcceptMessageRequest = { activeContact?.dropId?.let(viewModel::acceptContactRequest) },
+                    onDeclineMessageRequest = { activeContact?.dropId?.let(viewModel::declineContactRequest); viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
                     onDismissKeyWarning = {
                         activeContact?.dropId?.let(viewModel::dismissKeyChangedWarning)
                     },
@@ -143,6 +157,9 @@ internal fun MainApp(
                     offlineBleMeshEnabled = state.offlineBleMeshEnabled,
                     offlineWifiDirectEnabled = state.offlineWifiDirectEnabled,
                     allowContactRequests = state.allowContactRequests,
+                    allowUnverifiedMessages = state.allowUnverifiedMessages,
+                    contactRequests = state.contactRequests,
+                    requestMessages = allMessages.filter { it.isUnverifiedRequest },
                     language = state.language,
                     themeMode = state.themeMode,
                     relayStatus = state.relayStatus,
@@ -150,6 +167,8 @@ internal fun MainApp(
                     onLanguageChange = viewModel::setLanguage,
                     onThemeModeChange = viewModel::setThemeMode,
                     onToggleAllowContactRequests = viewModel::setAllowContactRequests,
+                    onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
+                    onOpenContactRequest = viewModel::selectContactRequest,
                     onSaveSettings = viewModel::saveAllSettings,
                     onAutoSave = viewModel::onAutoSaveSettings,
                     onSetAppPin = viewModel::setAppPin,
@@ -204,7 +223,7 @@ internal fun MainApp(
 
     if (showCreateGroupDialog) {
         CreateGroupDialog(
-            contacts = state.contacts,
+            contacts = state.contacts.filterNot { it.isSelfChat },
             onDismiss = { showCreateGroupDialog = false },
             onCreateGroup = { group ->
                 showCreateGroupDialog = false
@@ -278,8 +297,8 @@ internal fun MainApp(
             onDismiss = { viewModel.setShowPairContactDialog(false) },
             onContactVerified = { contact ->
                 viewModel.setShowPairContactDialog(false)
-                viewModel.addOrOpenContact(contact)
                 viewModel.sendContactRequestTo(contact)
+                viewModel.addOrOpenContact(contact)
                 Toast.makeText(context, "Contact verified: ${contact.alias}", Toast.LENGTH_SHORT).show()
             }
         )

@@ -71,6 +71,7 @@ fun AttachmentPickerSheet(
     onDismiss: () -> Unit,
     onSendMedia: (List<Uri>) -> Unit,
     canShareContacts: Boolean,
+    canCreatePoll: Boolean = true,
     onOpenFiles: () -> Unit,
     onOpenContacts: () -> Unit,
     onOpenVoice: () -> Unit,
@@ -397,8 +398,10 @@ private fun AttachmentActionRow(
             item {
                 AttachmentAction(strings.attachmentVoice, AppIcons.Mic, onVoice)
             }
-            item {
-                AttachmentAction(strings.attachmentPolls, AppIcons.PollChart, onPoll)
+            if (canCreatePoll) {
+                item {
+                    AttachmentAction(strings.attachmentPolls, AppIcons.PollChart, onPoll)
+                }
             }
         }
     }

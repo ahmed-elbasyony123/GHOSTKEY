@@ -64,6 +64,11 @@ fun ChatViewScreen(
     chatSubtitle: String,
     avatarBase64: String? = null,
     isGroup: Boolean = false,
+    isSelfChat: Boolean = false,
+    isMessageRequest: Boolean = false,
+    canReplyToMessageRequest: Boolean = false,
+    isOutgoingRequestPending: Boolean = false,
+    canSendUnverified: Boolean = false,
     keyChangedWarning: Boolean = false,
     messages: List<ChatMessage>,
     playbackState: PlaybackState,
@@ -83,6 +88,8 @@ fun ChatViewScreen(
     onAudioSeek: (ChatMessage, Float) -> Unit,
     onManualDecrypt: (ChatMessage) -> Unit,
     onOpenSafetyCode: () -> Unit,
+    onAcceptMessageRequest: () -> Unit = {},
+    onDeclineMessageRequest: () -> Unit = {},
     onDismissKeyWarning: () -> Unit = {},
     onSetDisappearingTimer: (Long?) -> Unit,
     onIntroduceContact: (Contact) -> Unit,
@@ -191,7 +198,7 @@ fun ChatViewScreen(
                             onDismissRequest = { showOverflow = false },
                             modifier = Modifier.background(palette.surface)
                         ) {
-                            if (!isGroup) {
+                            if (!isGroup && !isSelfChat) {
                                 DropdownMenuItem(
                                     text = { Text(strings.safetyCodeAction, color = palette.textPrimary) },
                                     leadingIcon = { Icon(AppIcons.VerifiedUser, contentDescription = null, tint = palette.connected) },
@@ -212,7 +219,7 @@ fun ChatViewScreen(
                                 text = { Text(strings.clearHistory, color = palette.textPrimary) },
                                 onClick = { showOverflow = false; onClearHistory() }
                             )
-                            if (!isGroup) {
+                            if (!isGroup && !isSelfChat && !isMessageRequest && !isOutgoingRequestPending) {
                                 DropdownMenuItem(
                                     text = { Text(strings.clearForBothAction, color = palette.error) },
                                     onClick = { showOverflow = false; showClearBothConfirm = true }
@@ -264,6 +271,32 @@ fun ChatViewScreen(
                         }
                         TextButton(onClick = onDismissKeyWarning) {
                             Text(strings.dismissBtn, color = palette.textSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            if (isMessageRequest) {
+                Surface(
+                    color = palette.error.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Text(
+                            text = strings.unverifiedRequestNotice,
+                            color = palette.textPrimary,
+                            fontSize = 12.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = onDeclineMessageRequest) {
+                                Text(strings.declineRequestBtn, color = palette.error)
+                            }
+                            TextButton(onClick = onAcceptMessageRequest) {
+                                Text(strings.acceptRequestBtn, color = palette.accent, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -374,25 +407,35 @@ fun ChatViewScreen(
                 }
             }
 
-            ChatComposerBar(
-                inputText = inputText,
-                onInputChange = { inputText = it },
-                isRecordingAudio = isRecordingAudio,
-                recordElapsedMs = recordElapsedMs,
-                onAttachClick = {
-                    showAttachmentSheet = true
-                },
-                onMicClick = onMicClick,
-                onSendClick = {
-                    val toSend = inputText
-                    val replyId = replyingTo?.id
-                    inputText = ""
-                    replyingTo = null
-                    onSendMessage(toSend, replyId)
-                },
-                onStopRecording = onStopRecording,
-                onCancelRecording = onCancelRecording
-            )
+            val canCompose = (!isMessageRequest || canReplyToMessageRequest) &&
+                (!isOutgoingRequestPending || canSendUnverified)
+            if (canCompose) {
+                ChatComposerBar(
+                    inputText = inputText,
+                    onInputChange = { inputText = it },
+                    isRecordingAudio = isRecordingAudio,
+                    recordElapsedMs = recordElapsedMs,
+                    onAttachClick = { showAttachmentSheet = true },
+                    onMicClick = onMicClick,
+                    onSendClick = {
+                        val toSend = inputText
+                        val replyId = replyingTo?.id
+                        inputText = ""
+                        replyingTo = null
+                        onSendMessage(toSend, replyId)
+                    },
+                    onStopRecording = onStopRecording,
+                    onCancelRecording = onCancelRecording
+                )
+            } else {
+                Text(
+                    text = if (isOutgoingRequestPending) strings.waitingForContactAcceptance else strings.requestReplyDisabled,
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 
@@ -407,7 +450,8 @@ fun ChatViewScreen(
         AttachmentPickerSheet(
             onDismiss = { showAttachmentSheet = false },
             onSendMedia = onSendMedia,
-            canShareContacts = !isGroup,
+            canShareContacts = !isGroup && !isMessageRequest && !isOutgoingRequestPending,
+            canCreatePoll = !isMessageRequest && !isOutgoingRequestPending,
             onOpenFiles = {
                 showAttachmentSheet = false
                 MainActivity.isExternalPickerActive = true

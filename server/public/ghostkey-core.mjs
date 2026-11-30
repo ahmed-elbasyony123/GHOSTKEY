@@ -714,11 +714,20 @@ export function createCore(openpgp, options = {}) {
         return buildEnvelope('introduction', { senderAlias, ttlSeconds, msgId }, extra);
     }
 
-    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, senderAlias, msgId }) {
+    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, contactPolicy, policyForDropId, senderAlias, msgId }) {
         const extra = {};
         if (profileAlias && String(profileAlias).trim()) extra.profileAlias = sanitizeAlias(profileAlias);
         if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
         if (avatarBase64 && String(avatarBase64).trim()) extra.avatarData = String(avatarBase64).trim();
+        if (contactPolicy) {
+            if (!['allow', 'deny', 'accepted'].includes(contactPolicy) || !isValidHex32(policyForDropId)) {
+                throw new Error('Invalid contact policy');
+            }
+            extra.contactPolicy = contactPolicy;
+            extra.policyForDropId = String(policyForDropId).toLowerCase();
+        } else if (policyForDropId) {
+            throw new Error('Contact policy target is required with a policy');
+        }
         return buildEnvelope('profile_update', { senderAlias, msgId }, extra);
     }
 
@@ -882,6 +891,11 @@ export function createCore(openpgp, options = {}) {
                 const profileAlias = optSafeString(obj, 'profileAlias');
                 const avatarHash = optSafeString(obj, 'avatarHash')?.toLowerCase() || null;
                 const avatarBase64 = optSafeString(obj, 'avatarData');
+                const contactPolicy = optSafeString(obj, 'contactPolicy');
+                const policyForDropId = optSafeString(obj, 'policyForDropId')?.toLowerCase() || null;
+                if ((contactPolicy && !['allow', 'deny', 'accepted'].includes(contactPolicy)) ||
+                    (contactPolicy && !isValidHex32(policyForDropId)) ||
+                    (!contactPolicy && policyForDropId)) return null;
                 if (avatarBase64) {
                     let decoded;
                     try { decoded = base64ToBytes(avatarBase64); } catch (_) { return null; }
@@ -892,6 +906,8 @@ export function createCore(openpgp, options = {}) {
                     profileAlias: profileAlias ? sanitizeAlias(profileAlias) : null,
                     avatarHash,
                     avatarBase64,
+                    contactPolicy,
+                    policyForDropId,
                     ...common
                 };
             }
@@ -1041,6 +1057,8 @@ export function createCore(openpgp, options = {}) {
                 addedAt: c.addedAt || Date.now(),
                 isVerified: Boolean(c.isVerified),
                 keyChangedWarning: Boolean(c.keyChangedWarning),
+                outgoingRequestPending: Boolean(c.outgoingRequestPending),
+                remoteAllowsUnverifiedMessages: Boolean(c.remoteAllowsUnverifiedMessages),
                 isPinned: Boolean(c.isPinned),
                 isMuted: Boolean(c.isMuted),
                 isArchived: Boolean(c.isArchived),

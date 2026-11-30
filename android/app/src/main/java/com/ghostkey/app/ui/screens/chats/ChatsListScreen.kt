@@ -472,6 +472,13 @@ private fun ChatSummaryRow(
     onLongClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val chatTitle = if (chat.isSelfChat) strings.savedMessagesTitle else chat.title
+    val preview = if (chat.isSelfChat && chat.lastMessageText == "Private notes") {
+        strings.savedMessagesSubtitle
+    } else {
+        chat.lastMessageText
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -482,7 +489,7 @@ private fun ChatSummaryRow(
     ) {
         Box {
             AvatarView(
-                title = chat.title,
+                title = chatTitle,
                 seed = chat.chatId,
                 avatarBase64 = chat.avatarBase64,
                 isGroup = chat.isGroup,
@@ -514,7 +521,7 @@ private fun ChatSummaryRow(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = chat.title,
+                        text = chatTitle,
                         color = palette.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -522,6 +529,15 @@ private fun ChatSummaryRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (chat.isOutgoingRequestPending) {
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = strings.unverifiedRequestBadge,
+                            color = palette.error,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     if (chat.keyChangedWarning) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(14.dp))
@@ -550,7 +566,7 @@ private fun ChatSummaryRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = chat.lastMessageText,
+                    text = preview,
                     color = palette.textSecondary,
                     fontSize = 14.sp,
                     maxLines = 1,

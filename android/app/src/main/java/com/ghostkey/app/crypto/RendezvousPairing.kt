@@ -77,11 +77,8 @@ object RendezvousPairing {
         return normalizeCode(text)
     }
 
-    fun buildWebInviteLink(relayBaseUrl: String, code: String): String {
-        val formatted = formatCode(code)
-        val base = relayBaseUrl.trim().trimEnd('/')
-        return if (base.isNotEmpty()) "$base/#pair=$formatted" else buildAppInviteLink(formatted)
-    }
+    fun buildWebInviteLink(code: String): String =
+        "https://www.owly.software/#pair=${java.net.URLEncoder.encode(formatCode(code), "UTF-8")}"
 
     fun buildAppInviteLink(code: String): String = "ghostkey://pair?c=${formatCode(code)}"
 

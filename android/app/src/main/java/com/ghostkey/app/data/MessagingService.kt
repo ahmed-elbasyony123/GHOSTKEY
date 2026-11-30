@@ -161,13 +161,18 @@ internal class MessagingService(
         dropId: String,
         myKeys: PgpKeyPairArmored,
         contacts: List<Contact>,
+        contactRequests: List<ContactRequest>,
+        allowUnverifiedMessages: Boolean,
         groups: List<GroupChat>
     ): DecryptedEnvelope {
         val group = groups.find { it.groupDropId == dropId || it.id == dropId }
         if (group != null) {
             return DecryptedEnvelope(GroupCrypto.decrypt(msg.ciphertext, group.sharedKeyBase64), null, null, group)
         }
-        val candidateKeys = contacts.mapNotNull { it.publicKeyArmored.ifBlank { null } }.distinct()
+        val candidateKeys = (contacts.map { it.publicKeyArmored } +
+            if (allowUnverifiedMessages) contactRequests.map { it.publicKeyArmored } else emptyList())
+            .filter(String::isNotBlank)
+            .distinct()
         val result = StandalonePgpEngine.decryptMulti(msg.ciphertext, myKeys.privateKeyArmored, candidateKeys)
         return DecryptedEnvelope(result.bytes, result.signatureStatus, result.signerFingerprint, null)
     }
@@ -177,17 +182,21 @@ internal class MessagingService(
         dropId: String,
         myKeys: PgpKeyPairArmored,
         contacts: List<Contact>,
+        contactRequests: List<ContactRequest>,
         groups: List<GroupChat>,
+        allowUnverifiedMessages: Boolean,
         fromRelay: Boolean,
         onGroupInviteReceived: (GroupChat) -> Unit = {},
         onProfileUpdated: (senderDropId: String, alias: String?, avatarBase64: String?, avatarHash: String?) -> Unit = { _, _, _, _ -> },
         onGroupControlReceived: (MessageContent.GroupControl, senderDropId: String?) -> Unit = { _, _ -> },
         onChatClearedByPeer: (senderDropId: String, alias: String) -> Unit = { _, _ -> },
-        onContactRequestReceived: (ContactRequest) -> Unit = {}
+        onContactRequestReceived: (ContactRequest) -> Unit = {},
+        onContactPolicyReceived: (Contact, String) -> Unit = { _, _ -> }
     ): ChatMessage? = withContext(Dispatchers.Default) {
-        val env = decryptEnvelope(msg, dropId, myKeys, contacts, groups)
+        val env = decryptEnvelope(msg, dropId, myKeys, contacts, contactRequests, allowUnverifiedMessages, groups)
         val wire = WireFormat.parse(env.plainBytes)
         val matchedContact = env.signerFp?.let { fp -> contacts.find { it.fingerprint == fp } }
+        val matchedRequest = env.signerFp?.let { fp -> contactRequests.find { it.fingerprint == fp } }
         // New group messages are delivered as individually encrypted, signed PGP envelopes to
         // each member's own mailbox.  Keep reading the old shared mailbox format for migration,
         // but never classify an unverified direct message as a group message.
@@ -249,7 +258,32 @@ internal class MessagingService(
             return@withContext null
         }
 
-        val senderDrop = matchedContact?.dropId ?: dropId
+        val isRequestMessage = wire == null && !WireFormat.isStructuredEnvelope(env.plainBytes) ||
+            wire?.type == WireMessage.TYPE_TEXT || wire?.isMedia == true
+        val isUnverifiedRequest = matchedContact == null && matchedRequest != null
+        if (env.group == null && matchedContact == null &&
+            (!allowUnverifiedMessages || !isUnverifiedRequest || !isRequestMessage)
+        ) {
+            _messages.update { list -> list.filterNot { it.id == msg.id } }
+            if (fromRelay) transport.torClient.ack(listOf(msg.id), dropId = dropId)
+            return@withContext null
+        }
+
+        if (env.group == null && matchedContact != null && wire?.contactPolicy != null &&
+            wire.policyForDropId == myKeys.dropId
+        ) {
+            onContactPolicyReceived(matchedContact, wire.contactPolicy)
+        }
+        val isPolicyOnlyUpdate = wire?.isProfileUpdate == true &&
+            wire.contactPolicy != null && wire.profileAlias == null &&
+            wire.avatarHash == null && wire.avatarBase64 == null
+        if (isPolicyOnlyUpdate) {
+            _messages.update { list -> list.filterNot { it.id == msg.id } }
+            if (fromRelay) transport.torClient.ack(listOf(msg.id), dropId = dropId)
+            return@withContext null
+        }
+
+        val senderDrop = matchedContact?.dropId ?: matchedRequest?.dropId ?: dropId
         val targetChatId = resolvedGroup?.id ?: senderDrop
         val content = decodeWireContent(wire, env.plainBytes)
 
@@ -265,15 +299,17 @@ internal class MessagingService(
             return@withContext null
         }
 
-        dispatchSpecialContent(
-            content = content,
-            wire = wire,
-            senderDrop = senderDrop,
-            verifiedSenderDrop = matchedContact?.dropId,
-            onGroupInviteReceived = onGroupInviteReceived,
-            onProfileUpdated = onProfileUpdated,
-            onGroupControlReceived = onGroupControlReceived
-        )
+        if (!isUnverifiedRequest) {
+            dispatchSpecialContent(
+                content = content,
+                wire = wire,
+                senderDrop = senderDrop,
+                verifiedSenderDrop = matchedContact?.dropId,
+                onGroupInviteReceived = onGroupInviteReceived,
+                onProfileUpdated = onProfileUpdated,
+                onGroupControlReceived = onGroupControlReceived
+            )
+        }
 
         val wireTtl = wire?.ttlSeconds
         val expiresAt = if (wireTtl != null && wireTtl > 0) System.currentTimeMillis() + (wireTtl * 1000L) else null
@@ -285,6 +321,7 @@ internal class MessagingService(
             chatId = targetChatId,
             groupId = resolvedGroup?.id,
             isGroup = resolvedGroup != null,
+            isUnverifiedRequest = isUnverifiedRequest,
             senderAlias = wire?.senderAlias ?: matchedContact?.alias,
             replyToId = wire?.replyTo,
             expiresAt = expiresAt,
@@ -671,6 +708,29 @@ internal class MessagingService(
             val (_, delivery) = encryptAndSendDirect(peer.dropId, peer.publicKeyArmored, payload, myKeys)
             delivery.getOrThrow()
         }
+
+        suspend fun sendContactPolicy(
+            recipientDropId: String,
+            recipientPublicKey: String,
+            myKeys: PgpKeyPairArmored,
+            policy: String,
+            userAlias: String
+        ): Result<DeliveryState> = withContext(Dispatchers.Default) {
+            val payload = WireFormat.buildProfileUpdate(
+                contactPolicy = policy,
+                policyForDropId = myKeys.dropId,
+                senderAlias = userAlias.ifBlank { null }
+            )
+            runCatching {
+                val (_, delivery) = encryptAndSendDirect(
+                    recipientDropId,
+                    recipientPublicKey,
+                    payload,
+                    myKeys
+                )
+                delivery.getOrThrow()
+            }
+        }
     }
 
     private suspend fun encryptAndSendDirect(
@@ -871,10 +931,11 @@ internal class MessagingService(
             list.add(
                 ChatSummary(
                     chatId = c.dropId,
-                    title = c.alias,
+                    title = if (c.isSelfChat) "Saved Messages" else c.alias,
                     subtitle = "Peer ${c.fingerprint.take(8)}",
                     isGroup = false,
-                    lastMessageText = lastMsg?.previewText("Direct E2EE session") ?: "Direct E2EE session",
+                    lastMessageText = lastMsg?.previewText("Direct E2EE session")
+                        ?: if (c.isSelfChat) "Private notes" else "Direct E2EE session",
                     lastMessageTime = lastMsg?.timestamp ?: c.addedAt,
                     unreadCount = countUnread(c.dropId),
                     avatarLetter = c.alias.take(1),
@@ -883,12 +944,16 @@ internal class MessagingService(
                     keyChangedWarning = c.keyChangedWarning,
                     isPinned = c.isPinned,
                     isMuted = c.isMuted,
-                    isArchived = c.isArchived
+                    isArchived = c.isArchived,
+                    isSelfChat = c.isSelfChat,
+                    isOutgoingRequestPending = c.outgoingRequestPending
                 )
             )
         }
 
-        val unknownByChat = allMessages.filter { it.chatId !in knownChatIds && !it.isOutgoing }.groupBy { it.chatId }
+        val unknownByChat = allMessages.filter {
+            it.chatId !in knownChatIds && !it.isOutgoing && !it.isUnverifiedRequest
+        }.groupBy { it.chatId }
         for ((cid, msgs) in unknownByChat) {
             val lastMsg = msgs.lastOrNull() ?: continue
             val sender = lastMsg.senderAlias ?: lastMsg.signerFingerprint?.take(8) ?: "Unknown"

@@ -45,7 +45,9 @@ internal class IdentityAndContactsVault(
             isVerified = if (fpChanged) false else incoming.isVerified,
             keyChangedWarning = existing.keyChangedWarning || fpChanged,
             avatarBase64 = incoming.avatarBase64 ?: existing.avatarBase64,
-            avatarHash = incoming.avatarHash ?: existing.avatarHash
+            avatarHash = incoming.avatarHash ?: existing.avatarHash,
+            outgoingRequestPending = !fpChanged && existing.outgoingRequestPending,
+            remoteAllowsUnverifiedMessages = !fpChanged && existing.remoteAllowsUnverifiedMessages
         )
         return contacts.toMutableList().apply { set(idx, merged) }
     }

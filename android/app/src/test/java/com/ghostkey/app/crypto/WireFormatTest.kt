@@ -77,6 +77,26 @@ class WireFormatTest {
     }
 
     @Test
+    fun profileUpdate_contactPolicyRequiresValidTargetAndRoundTripsStatus() {
+        val targetDropId = "a".repeat(64)
+        val allowed = WireFormat.buildProfileUpdate(
+            contactPolicy = "allow",
+            policyForDropId = targetDropId
+        )
+        val parsed = WireFormat.parse(allowed)
+        assertNotNull(parsed)
+        assertEquals("allow", parsed!!.contactPolicy)
+        assertEquals(targetDropId, parsed.policyForDropId)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildProfileUpdate(contactPolicy = "deny", policyForDropId = "bad")
+        }
+        assertNull(WireFormat.parse(
+            """{"v":2,"type":"profile_update","contactPolicy":"allow","policyForDropId":"bad"}""".toByteArray()
+        ))
+    }
+
+    @Test
     fun groupControl_validatesRotateKeyAndLeave() {
         val newKey = GroupCrypto.generateGroupKey()
         val rotate = WireFormat.buildGroupControl(

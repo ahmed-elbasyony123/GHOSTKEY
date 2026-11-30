@@ -116,8 +116,8 @@ class RendezvousPairingTest {
     fun buildWebInviteLink_formatsCorrectly() {
         val code = RendezvousPairing.generateCode()
         val canonical = code.replace("-", "")
-        val link = RendezvousPairing.buildWebInviteLink("http://relay.onion", canonical)
-        assertTrue("link must start with relay base", link.startsWith("http://relay.onion/"))
+        val link = RendezvousPairing.buildWebInviteLink(canonical)
+        assertTrue("link must use the canonical HTTPS domain", link.startsWith("https://www.owly.software/#pair="))
         assertTrue("link must contain #pair=", link.contains("#pair="))
         // Extract should round-trip
         assertEquals(canonical, RendezvousPairing.extractCode(link))

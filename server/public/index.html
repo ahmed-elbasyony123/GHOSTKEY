@@ -33,7 +33,10 @@
         <section class="card">
             <div class="section-head">
                 <span id="chats-section-title" class="card-title">Chats</span>
-                <button id="new-group-btn" class="btn small ghost" type="button">+ Group</button>
+                <div class="row compact">
+                    <button id="self-chat-btn" class="btn small ghost" type="button">Saved Messages</button>
+                    <button id="new-group-btn" class="btn small ghost" type="button">+ Group</button>
+                </div>
             </div>
             <div id="contact-requests-banner" class="requests-banner hidden"></div>
             <div id="chat-list" class="chat-list"></div>
@@ -44,6 +47,21 @@
                 <button id="quick-pair-btn" class="btn small ghost" type="button">Quick Pair (5m)</button>
             </div>
             <div id="peer-error" class="error-text hidden"></div>
+        </section>
+
+        <section class="card" id="message-requests-card">
+            <div class="section-head">
+                <span id="settings-title" class="card-title">Settings</span>
+            </div>
+            <label class="request-setting">
+                <input id="allow-unverified-messages" type="checkbox">
+                <span>
+                    <strong id="allow-unverified-title">Allow unverified messages</strong>
+                    <small id="allow-unverified-description">Read and reply to text and media from pending contact requests.</small>
+                </span>
+            </label>
+            <div id="message-requests-title" class="label">Message Requests</div>
+            <div id="message-requests-list" class="requests-banner"></div>
         </section>
 
         <!-- My Identity, Profile & Encrypted Backup -->
@@ -117,6 +135,13 @@
         </div>
 
         <div id="messages-container"></div>
+        <div id="message-request-actions" class="request-chat-actions hidden">
+            <span id="message-request-notice"></span>
+            <div class="row compact">
+                <button id="message-request-decline" class="btn small ghost" type="button">Decline</button>
+                <button id="message-request-accept" class="btn small" type="button">Accept</button>
+            </div>
+        </div>
 
         <footer id="composer">
             <div id="reply-bar" class="composer-banner hidden">

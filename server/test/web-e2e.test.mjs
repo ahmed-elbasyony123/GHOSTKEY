@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import * as openpgp from 'openpgp';
 import { startApp } from '../public/app.js';
+import { createCore } from '../public/ghostkey-core.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const html = fs.readFileSync(path.join(here, '..', 'public', 'index.html'), 'utf8');
@@ -27,8 +28,26 @@ async function waitFor(fn, ms = 8000, what = 'condition') {
     throw new Error('timeout waiting for ' + what);
 }
 
+async function sendSignedPayload(sender, recipient, payload) {
+    const senderIdentity = sender.app.getStateForTests().identity;
+    const recipientIdentity = recipient.app.getStateForTests().identity;
+    const ciphertext = await testCore.encryptSigned(
+        payload,
+        recipientIdentity.publicKeyArmored,
+        senderIdentity.privateKeyArmored
+    );
+    const response = await fetch(`http://127.0.0.1:${port}/api/v2/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dropId: recipientIdentity.dropId, ciphertext })
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).messageId;
+}
+
 const apps = [];
 const port = await freePort();
+const testCore = createCore(openpgp, { crypto: webcrypto });
 const relay = spawn(process.execPath, [path.join(here, '..', 'server.js')], {
     env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe']
 });
@@ -145,25 +164,135 @@ test('attachments: whitelisted image inline, SVG as a Blob file card, no active 
     assert.ok(alice.$('attachment-bar').classList.contains('hidden'), 'files over 15 MB are refused');
 });
 
-test('a message from someone who is not the saved peer is flagged as unverified', async () => {
+test('message requests gate unknown senders and allow replies only after opting in', async () => {
     await carol.savePeer(alice.myKey());
-    const before = alice.bubbles().length;
-    await carol.send('trust me');
-    await waitFor(() => alice.bubbles().length === before + 1, 8000, 'alice receives carol');
-    const b = alice.bubbles()[before];
-    assert.equal(b.querySelector('.sig-warn').textContent, 'INVALID SIGNATURE — UNVERIFIED SENDER');
-    assert.equal(b.querySelector('.sig-ok'), null);
+    const carolState = carol.app.getStateForTests();
+    const aliceContact = carolState.contacts.find((contact) => contact.dropId === alice.app.getStateForTests().identity.dropId);
+    aliceContact.outgoingRequestPending = true;
+    aliceContact.remoteAllowsUnverifiedMessages = false;
+    carol.$('chat-list').querySelector('.chat-item').click();
+    assert.equal(carol.$('message-input').disabled, true, 'outgoing request is denied until recipient responds');
+    carol.$('message-input').value = 'blocked by sender gate';
+    carol.$('chat-form').dispatchEvent(new carol.win.Event('submit', { cancelable: true, bubbles: true }));
+    assert.equal((carolState.messagesByChat.get(aliceContact.dropId) || []).some((message) =>
+        message.payload?.text === 'blocked by sender gate'), false);
+
+    const aliceState = alice.app.getStateForTests();
+    const countMessages = () => [...aliceState.messagesByChat.values()].reduce((count, messages) => count + messages.length, 0);
+    const beforeUnknown = countMessages();
+    const unknownId = await sendSignedPayload(carol, alice, testCore.buildText('blocked before request'));
+    await waitFor(() => aliceState.seen.get(unknownId) === 'done', 8000, 'unknown message rejected');
+    assert.equal(countMessages(), beforeUnknown, 'unknown sender is not displayed');
+
+    const carolIdentity = carol.app.getStateForTests().identity;
+    const seenBeforeDeny = carolState.seen.size;
+    const requestId = await sendSignedPayload(carol, alice, testCore.buildContactRequest({
+        alias: 'Carol',
+        dropId: carolIdentity.dropId,
+        fingerprint: carolIdentity.fingerprint,
+        publicKeyArmored: carolIdentity.publicKeyArmored,
+        senderAlias: 'Carol'
+    }));
+    await waitFor(() => aliceState.contactRequests.some((request) => request.dropId === carolIdentity.dropId), 8000, 'contact request received');
+    assert.equal(aliceState.seen.get(requestId), 'done');
+    await waitFor(() => carolState.seen.size > seenBeforeDeny, 8000, 'signed default-deny policy received');
+    await waitFor(() => aliceContact.remoteAllowsUnverifiedMessages === false, 8000, 'default deny policy received');
+    assert.equal(carol.$('message-input').disabled, true, 'default deny keeps the sender composer disabled');
+
+    const blockedMediaId = await sendSignedPayload(
+        carol,
+        alice,
+        testCore.buildMedia('application/octet-stream', 'blocked.bin', new Uint8Array([1, 2, 3]))
+    );
+    await waitFor(() => aliceState.seen.get(blockedMediaId) === 'done', 8000, 'media rejected while disabled');
+    assert.equal(aliceState.messagesByChat.has(carolIdentity.dropId), false, 'media is blocked until opt-in');
+
+    const allowToggle = alice.$('allow-unverified-messages');
+    const seenBeforeAllow = carolState.seen.size;
+    allowToggle.checked = true;
+    allowToggle.dispatchEvent(new alice.win.Event('change', { bubbles: true }));
+    await sendSignedPayload(alice, carol, testCore.buildProfileUpdate({
+        contactPolicy: 'allow',
+        policyForDropId: carolIdentity.dropId
+    }));
+    await waitFor(() => carolState.seen.size > seenBeforeAllow, 8000, 'signed allow policy received');
+    await waitFor(() => aliceContact.remoteAllowsUnverifiedMessages === true, 8000, 'allow policy received');
+    assert.equal(carol.$('message-input').disabled, false, 'explicit allow enables the sender composer');
+    carol.$('message-input').value = 'sender text after allow';
+    carol.$('chat-form').dispatchEvent(new carol.win.Event('submit', { cancelable: true, bubbles: true }));
+    await waitFor(() => (aliceState.messagesByChat.get(carolIdentity.dropId) || [])
+        .some((message) => message.payload?.text === 'sender text after allow'), 8000, 'sender can message after allow');
+    await sendSignedPayload(carol, alice, testCore.buildText('pending request text'));
+    await sendSignedPayload(
+        carol,
+        alice,
+        testCore.buildMedia('application/octet-stream', 'allowed.bin', new Uint8Array([4, 5, 6]))
+    );
+    await waitFor(() => (aliceState.messagesByChat.get(carolIdentity.dropId) || []).length === 3, 8000, 'request messages shown');
+    assert.ok(aliceState.messagesByChat.get(carolIdentity.dropId).every((message) => message.isUnverifiedRequest));
+
+    alice.$('contact-requests-banner').querySelector('.request-card button').click();
+    assert.equal(aliceState.activeChat.type, 'request');
+    alice.$('message-input').value = 'reply before accepting';
+    alice.$('chat-form').dispatchEvent(new alice.win.Event('submit', { cancelable: true, bubbles: true }));
+    await waitFor(() => (carol.app.getStateForTests().messagesByChat.get(aliceState.identity.dropId) || [])
+        .some((message) => !message.isOutgoing && message.payload?.text === 'reply before accepting'), 8000, 'request reply delivered');
+
+    allowToggle.checked = false;
+    allowToggle.dispatchEvent(new alice.win.Event('change', { bubbles: true }));
+    const seenBeforeDisable = carolState.seen.size;
+    await sendSignedPayload(alice, carol, testCore.buildProfileUpdate({
+        contactPolicy: 'deny',
+        policyForDropId: carolIdentity.dropId
+    }));
+    await waitFor(() => carolState.seen.size > seenBeforeDisable, 8000, 'signed deny policy received after disabling');
+    await waitFor(() => aliceContact.remoteAllowsUnverifiedMessages === false, 8000, 'deny policy received after disabling');
+    assert.equal(carol.$('message-input').disabled, true, 'disabling revokes the sender composer');
+    const messageCountBeforeBlockedSend = (aliceState.messagesByChat.get(carolIdentity.dropId) || []).length;
+    const blockedAfterDenyId = await sendSignedPayload(carol, alice, testCore.buildText('blocked after deny'));
+    await waitFor(() => aliceState.seen.get(blockedAfterDenyId) === 'done', 8000, 'message rejected after deny');
+    assert.equal((aliceState.messagesByChat.get(carolIdentity.dropId) || []).length, messageCountBeforeBlockedSend);
+
+    alice.$('message-request-accept').click();
+    assert.equal(aliceState.contactRequests.some((request) => request.dropId === carolIdentity.dropId), false);
+    assert.ok(aliceState.contacts.some((contact) => contact.dropId === carolIdentity.dropId));
+    const seenBeforeAcceptance = carolState.seen.size;
+    await sendSignedPayload(alice, carol, testCore.buildProfileUpdate({
+        contactPolicy: 'accepted',
+        policyForDropId: carolIdentity.dropId
+    }));
+    await waitFor(() => carolState.seen.size > seenBeforeAcceptance, 8000, 'signed acceptance status received');
+    await waitFor(() => aliceContact.outgoingRequestPending === false, 8000, 'acceptance status received');
+    assert.equal(carol.$('message-input').disabled, false, 'acceptance lifts the sender gate');
+    alice.$('chat-list').querySelector('.chat-item').click();
 });
 
-test('messages queued while offline are picked up after reconnecting', async () => {
+test('poll fallback enqueues messages delivered while the client is offline', async () => {
     const st = bob.app.getStateForTests();
     const before = bob.bubbles().length;
+    const logsBefore = bob.$('logs-container').childElementCount;
     st.ws.close();                                              // drop bob's socket
     await waitFor(() => bob.status() === 'OFFLINE', 3000, 'bob offline');
     await alice.send('while you were away');
     await waitFor(() => bob.status() === 'CONNECTED', 12000, 'bob reconnected with backoff');
     await waitFor(() => bob.bubbles().length === before + 1, 8000, 'bob gets the queued message');
     assert.equal(bob.bubbles()[before].querySelector('p.text').textContent, 'while you were away');
+    const newLogs = Array.from(bob.$('logs-container').children)
+        .slice(logsBefore)
+        .map((line) => line.textContent)
+        .join('\n');
+    assert.doesNotMatch(newLogs, /Inbox check failed|Incoming queue failed/);
+});
+
+test('Saved Messages sends to the local identity without duplicating relay echoes', async () => {
+    const aliceState = alice.app.getStateForTests();
+    alice.$('self-chat-btn').click();
+    assert.deepEqual(aliceState.activeChat, { type: 'self', id: aliceState.identity.dropId });
+    await alice.send('private note to self');
+    await waitFor(() => (aliceState.messagesByChat.get(aliceState.identity.dropId) || [])
+        .some((message) => message.isOutgoing && message.payload?.text === 'private note to self'), 8000, 'self message saved');
+    await sleep(250);
+    assert.equal(aliceState.messagesByChat.get(aliceState.identity.dropId).length, 1, 'self relay echo is not duplicated');
 });
 
 test('wipe drops keys and messages; a new identity can be created afterwards', async () => {
@@ -238,6 +367,7 @@ test('5-minute rendezvous link & code pairing sends signed contact_request with 
     sender.$('rv-generate-btn').click();
     await waitFor(() => !sender.$('rv-result-box').classList.contains('hidden'), 5000, 'rv link generated');
     const inviteLink = sender.$('rv-link-display').value;
+    assert.match(inviteLink, /^https:\/\/www\.owly\.software\/#pair=/);
     assert.match(inviteLink, /#pair=[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$/);
 
     // Simulate opening the #pair= link via hashchange on receiver

@@ -184,6 +184,7 @@ body {
 .chat-item.active { background: var(--surface); border-color: var(--accent); }
 .chat-item-body { flex: 1; min-width: 0; }
 .chat-item-title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unverified-request-badge { margin-inline-start: 6px; color: var(--warn); font-size: 9px; font-weight: 700; }
 .chat-item-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unread-badge {
     background: var(--accent);
@@ -576,6 +577,28 @@ body.shield-active #messages-container { user-select: none; }
 }
 .request-name { font-weight: 700; color: var(--text); }
 .request-fp { font: 10px var(--mono); color: var(--muted); }
+.request-setting {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 8px 0 12px;
+    color: var(--text);
+    font-size: 13px;
+}
+.request-setting input { margin-top: 2px; accent-color: var(--accent); }
+.request-setting span { display: flex; flex-direction: column; gap: 4px; }
+.request-setting small { color: var(--muted); line-height: 1.4; }
+.request-chat-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12px;
+}
 .tab-row { display: flex; gap: 6px; margin-bottom: 10px; }
 .tab-btn { flex: 1; }
 .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
