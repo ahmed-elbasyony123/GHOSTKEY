@@ -135,7 +135,13 @@ fun MediaViewerDialog(
                     }
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    MediaViewerTopBar(content.title) { dismiss() }
+                    MediaViewerTopBar(
+                        title = when (content) {
+                            is MediaViewerContent.Image -> content.title
+                            is MediaViewerContent.Video -> content.title
+                        },
+                        onDismiss = { dismiss() }
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
