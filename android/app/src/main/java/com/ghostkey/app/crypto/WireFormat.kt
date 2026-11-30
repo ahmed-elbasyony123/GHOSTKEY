@@ -155,7 +155,7 @@ object WireFormat {
         require(cleanOptions.map { it.first }.distinct().size == cleanOptions.size)
         require(isMessageId(pollId))
 
-        return buildEnvelope(TYPE_POLL, senderAlias, groupId, ttlSeconds, msgId = pollId) {
+        return buildEnvelope(WireMessage.TYPE_POLL, senderAlias, groupId, ttlSeconds, msgId = pollId) {
             put("question", cleanQuestion)
             put("options", JSONArray().apply {
                 cleanOptions.forEach { (id, text) ->
@@ -175,7 +175,7 @@ object WireFormat {
     ): ByteArray {
         require(isMessageId(pollId))
         require(isMessageId(optionId))
-        return buildEnvelope(TYPE_POLL_VOTE, senderAlias, groupId, ttlSeconds, msgId = msgId) {
+        return buildEnvelope(WireMessage.TYPE_POLL_VOTE, senderAlias, groupId, ttlSeconds, msgId = msgId) {
             put("pollId", pollId)
             put("optionId", optionId)
         }
