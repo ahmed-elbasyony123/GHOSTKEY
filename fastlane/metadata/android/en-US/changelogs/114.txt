@@ -1,0 +1,1 @@
+Adds video preview thumbnails in chats, an animated media viewer with swipe-to-dismiss, and a fully expanded attachment picker.

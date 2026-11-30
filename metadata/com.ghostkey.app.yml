@@ -14,15 +14,16 @@ RepoType: git
 Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 
 Builds:
-  - versionName: 3.0.1
-    versionCode: 29
-    commit: v3.0.1
+  - versionName: 3.0.5
+    versionCode: 114
+    commit: v3.0.5
     subdir: android/app
     sudo:
       - apt-get update
       - apt-get install -y build-essential pkg-config curl
     gradle:
       - yes
+    gradleprops: versionCode=114,versionName=3.0.5
     scandelete:
       - server
       - android/app/src/main/jniLibs
@@ -40,5 +41,15 @@ Builds:
 
 AutoUpdateMode: Version v%v
 UpdateCheckMode: Tags
-CurrentVersion: 3.0.1
-CurrentVersionCode: 29
+CurrentVersion: 3.0.5
+CurrentVersionCode: 114
+
+MaintainerNotes: |-
+  This recipe is not yet compatible with F-Droid's network-isolated build
+  environment. It downloads Rust and cargo-ndk during prebuild and Cargo
+  dependencies during build; the repository also does not track Cargo.lock.
+  Before submission, provide a pinned Rust/cargo-ndk toolchain and all Cargo
+  dependencies offline (for example through an F-Droid source library or
+  vendored sources with a committed lockfile), then validate with fdroid build.
+  The v3.0.5 tag is expected from the pending GitHub release workflow; replace
+  this tag with its full commit hash before external submission.
