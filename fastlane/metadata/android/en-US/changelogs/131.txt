@@ -1,0 +1,1 @@
+- Fixed an Android 15 startup crash caused by oversized localization initialization.
