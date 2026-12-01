@@ -16,7 +16,7 @@ Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 Builds:
   - versionName: 3.0.5
     versionCode: 114
-    commit: f38a49c4de9bae57fc22f01fa704cd9aefa26110
+    commit: 36a6383f58fb05eae5af6761b5cd3d32ce9dfd2c
     subdir: android/app
     gradleprops: versionCode=114,versionName=3.0.5
     init:
