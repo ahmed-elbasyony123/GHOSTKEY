@@ -262,7 +262,7 @@ flowchart LR
 Every push to `main` automatically:
 1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
 2. Builds Arti Tor engine (Rust → `libarti_mobile.so` for arm64-v8a, cached)
-3. Runs Kotlin unit tests (7 test suites: crypto, wire format, polls, contacts, mesh, utils, rendezvous)
+3. Runs Kotlin unit tests (8 test suites: crypto, wire format, polls, contacts, mesh, utils, rendezvous, localization)
 4. Decodes the release keystore from GitHub Secrets
 5. Builds R8-shrunk release APK signed with a **stable RSA-4096 keystore**
 6. Auto-increments patch version / `versionCode` and publishes a GitHub Release
