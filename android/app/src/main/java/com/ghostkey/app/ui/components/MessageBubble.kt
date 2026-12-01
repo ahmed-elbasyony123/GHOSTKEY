@@ -202,7 +202,7 @@ fun MessageBubble(
             Box(
                 modifier = Modifier
                     .widthIn(min = 84.dp, max = 304.dp)
-                    .animateContentSize(animationSpec = GhostSprings.Gentle)
+                    .animateContentSize(animationSpec = GhostSprings.gentle())
                     .clip(bubbleShape)
                     .background(bubbleBg)
                     .combinedClickable(
@@ -611,7 +611,7 @@ private fun PollBubble(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = isMyChoice,
                             enter = scaleIn(initialScale = 0.3f, animationSpec = GhostSprings.Bouncy) + fadeIn(),
                             exit = scaleOut() + fadeOut()

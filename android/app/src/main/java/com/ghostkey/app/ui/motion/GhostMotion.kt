@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -36,6 +37,16 @@ object GhostSprings {
         stiffness = Spring.StiffnessMedium
     )
     val Gentle = spring<Float>(
+        dampingRatio = 0.88f,
+        stiffness = Spring.StiffnessLow
+    )
+
+    fun <T> snappy(): SpringSpec<T> = spring(
+        dampingRatio = 0.78f,
+        stiffness = Spring.StiffnessMedium
+    )
+
+    fun <T> gentle(): SpringSpec<T> = spring(
         dampingRatio = 0.88f,
         stiffness = Spring.StiffnessLow
     )

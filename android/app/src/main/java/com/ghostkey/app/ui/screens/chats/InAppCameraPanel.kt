@@ -342,7 +342,7 @@ fun InAppCameraPanel(
                         .padding(18.dp)
                 )
             }
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = isRecording,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(150)),
@@ -406,7 +406,7 @@ fun InAppCameraPanel(
                         .clip(CircleShape)
                         .background(shutterBg)
                 ) {
-                    val stopCorner by animateDpAsState(if (isRecording) 5.dp else 14.dp, GhostSprings.Snappy, label = "StopShape")
+                    val stopCorner by animateDpAsState(if (isRecording) 5.dp else 14.dp, GhostSprings.snappy(), label = "StopShape")
                     if (isRecording) {
                         Box(Modifier.size(22.dp).clip(RoundedCornerShape(stopCorner)).background(Color.White))
                     } else {

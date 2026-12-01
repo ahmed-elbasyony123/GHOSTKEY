@@ -83,7 +83,7 @@ fun PinCodeBoxes(
                     .border(if (isActive || isError) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = isFilled,
                     enter = scaleIn(
                         initialScale = 0.2f,

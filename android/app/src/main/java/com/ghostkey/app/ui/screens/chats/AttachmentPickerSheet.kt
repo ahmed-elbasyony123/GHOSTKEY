@@ -521,7 +521,7 @@ private fun MediaGridTile(
     )
     val tileCorner by animateDpAsState(
         targetValue = if (isSelected) 12.dp else 6.dp,
-        animationSpec = GhostSprings.Snappy,
+        animationSpec = GhostSprings.snappy(),
         label = "MediaTileCorner"
     )
     val badgeBg by animateColorAsState(
