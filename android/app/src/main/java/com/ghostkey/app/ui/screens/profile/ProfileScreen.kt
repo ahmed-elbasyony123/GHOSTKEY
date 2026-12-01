@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -26,14 +27,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
+import com.ghostkey.app.ui.components.GhostDialogCard
 import com.ghostkey.app.ui.components.SettingsActionRow
 import com.ghostkey.app.ui.components.SettingsDivider
 import com.ghostkey.app.ui.components.SettingsSectionCard
@@ -43,7 +48,8 @@ import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
- * Third tab of the Navigation Island: Profile, Cryptographic Identity, QR Pairing, Offline Share & Panic Wipe.
+ * Center tab of the Navigation Island: Hero Cryptographic Identity, 3-pill Quick Actions
+ * (My QR, Scan QR, Share App), Drop ID/Fingerprint copy cards, and isolated Panic Wipe.
  */
 @Composable
 fun ProfileScreen(
@@ -86,7 +92,7 @@ fun ProfileScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 104.dp),
+            .padding(bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -96,116 +102,161 @@ fun ProfileScreen(
             Text(
                 text = strings.profileTitle,
                 color = palette.textPrimary,
-                fontSize = 32.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.Bold
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Box(
-            modifier = Modifier
-                .staggeredEntrance(0)
-                .pressBounce(avatarInteraction, pressedScale = 0.92f)
-                .clickable(interactionSource = avatarInteraction, indication = null) {
-                    haptics.tap()
-                    MainActivity.isExternalPickerActive = true
-                    avatarPicker.launch("image/*")
-                }
-        ) {
-            AvatarView(
-                title = userAlias.ifBlank { "G" },
-                seed = myPgpKeys?.dropId ?: userAlias,
-                avatarBase64 = myAvatarBase64,
-                size = 90.dp
-            )
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .align(Alignment.BottomEnd)
-                    .clip(CircleShape)
-                    .background(palette.accent),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AppIcons.CameraAlt,
-                    contentDescription = strings.editAvatarHint,
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = strings.editAvatarHint,
-            color = palette.textSecondary,
-            fontSize = 11.5.sp
-        )
-
         Spacer(modifier = Modifier.height(14.dp))
 
-        AnimatedContent(
-            targetState = isEditingName,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-            modifier = Modifier.staggeredEntrance(1),
-            label = "ProfileAliasEdit"
-        ) { editing ->
-            if (editing) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(0.85f)
+        // Hero Identity Card
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = palette.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .staggeredEntrance(0)
+                .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .pressBounce(avatarInteraction, pressedScale = 0.92f)
+                        .clickable(interactionSource = avatarInteraction, indication = null) {
+                            haptics.tap()
+                            MainActivity.isExternalPickerActive = true
+                            avatarPicker.launch("image/*")
+                        }
                 ) {
-                    OutlinedTextField(
-                        value = editingAlias,
-                        onValueChange = { editingAlias = it },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                    AvatarView(
+                        title = userAlias.ifBlank { strings.appName },
+                        seed = myPgpKeys?.dropId ?: userAlias,
+                        avatarBase64 = myAvatarBase64,
+                        isVerifiedRing = true,
+                        size = 94.dp
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            haptics.confirm()
-                            onSaveAlias(editingAlias)
-                            isEditingName = false
-                        },
+                    Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(30.dp)
+                            .align(Alignment.BottomEnd)
                             .clip(CircleShape)
                             .background(palette.accent)
+                            .border(2.dp, palette.surface, CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = Color.White)
+                        Icon(
+                            imageVector = AppIcons.CameraAlt,
+                            contentDescription = strings.editAvatarHint,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptics.tap()
-                            isEditingName = true
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = strings.editAvatarHint,
+                    color = palette.textTertiary,
+                    fontSize = 11.sp
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                AnimatedContent(
+                    targetState = isEditingName,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    label = "ProfileAliasEdit"
+                ) { editing ->
+                    if (editing) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(0.9f)
+                        ) {
+                            OutlinedTextField(
+                                value = editingAlias,
+                                onValueChange = { editingAlias = it },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            IconButton(
+                                onClick = {
+                                    haptics.confirm()
+                                    onSaveAlias(editingAlias)
+                                    isEditingName = false
+                                },
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = Color.White)
+                            }
                         }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptics.tap()
+                                    isEditingName = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = userAlias.ifBlank { strings.appName },
+                                color = palette.textPrimary,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(Icons.Default.Edit, contentDescription = strings.displayNameLabel, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 3-Button Quick Action Bar directly under profile identity
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = userAlias.ifBlank { "Ghost" },
-                        color = palette.textPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                    ProfileQuickActionTile(
+                        icon = AppIcons.QrCode,
+                        label = strings.myQrButton,
+                        tint = palette.accent,
+                        onClick = { haptics.tap(); onShowMyQr() },
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(Icons.Default.Edit, contentDescription = "Edit alias", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                    ProfileQuickActionTile(
+                        icon = AppIcons.QrCodeScanner,
+                        label = strings.scanQrButton,
+                        tint = palette.connected,
+                        onClick = { haptics.tap(); onPairContactQr() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileQuickActionTile(
+                        icon = AppIcons.Wifi,
+                        label = strings.offlineApkShareButton,
+                        tint = palette.accent,
+                        onClick = { haptics.tap(); onOpenOfflineShare() },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         SettingsSectionCard(
-            title = strings.fingerprintLabel.uppercase(),
-            modifier = Modifier.staggeredEntrance(2)
+            title = strings.cryptoIdentityGroup.uppercase(),
+            modifier = Modifier.staggeredEntrance(1)
         ) {
             Row(
                 modifier = Modifier
@@ -225,7 +276,8 @@ fun ProfileScreen(
                         color = palette.textPrimary,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
@@ -256,44 +308,20 @@ fun ProfileScreen(
                 }
                 Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
             }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            SettingsDivider()
 
-        SettingsSectionCard(
-            title = strings.myQrButton.uppercase(),
-            modifier = Modifier.staggeredEntrance(3)
-        ) {
-            SettingsActionRow(
-                icon = AppIcons.QrCode,
-                title = strings.myQrButton,
-                onClick = onShowMyQr,
-                iconTint = palette.accent
-            )
-            SettingsDivider()
-            SettingsActionRow(
-                icon = AppIcons.QrCodeScanner,
-                title = strings.scanQrButton,
-                onClick = onPairContactQr,
-                iconTint = palette.connected
-            )
-            SettingsDivider()
             SettingsActionRow(
                 icon = AppIcons.Key,
                 title = strings.copyPublicKeyButton,
-                onClick = onCopyPublicKey
-            )
-            SettingsDivider()
-            SettingsActionRow(
-                icon = AppIcons.Wifi,
-                title = strings.offlineApkShareButton,
-                subtitle = strings.offlineShareSubtitle,
-                onClick = onOpenOfflineShare,
-                iconTint = palette.accent
+                onClick = {
+                    haptics.confirm()
+                    onCopyPublicKey()
+                }
             )
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(28.dp))
 
         Button(
             onClick = {
@@ -302,14 +330,14 @@ fun ProfileScreen(
             },
             interactionSource = panicInteraction,
             colors = ButtonDefaults.buttonColors(
-                containerColor = palette.error.copy(alpha = 0.14f),
+                containerColor = palette.errorSoft,
                 contentColor = palette.error
             ),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .staggeredEntrance(4)
+                .height(52.dp)
+                .staggeredEntrance(2)
                 .pressBounce(panicInteraction, pressedScale = 0.96f)
         ) {
             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -319,28 +347,59 @@ fun ProfileScreen(
     }
 
     if (showPanicConfirm) {
-        AlertDialog(
-            onDismissRequest = { showPanicConfirm = false },
-            containerColor = palette.surface,
-            title = { Text(strings.panicWipeConfirmTitle, color = palette.error, fontWeight = FontWeight.Bold) },
-            text = { Text(strings.panicWipeConfirmBody, color = palette.textPrimary, fontSize = 14.sp) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.heavy()
-                        showPanicConfirm = false
-                        onEmergencyPanic()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.error, contentColor = Color.White)
-                ) {
-                    Text(strings.panicWipeButton, fontWeight = FontWeight.Bold)
-                }
+        GhostDialogCard(
+            onDismiss = { showPanicConfirm = false },
+            title = strings.panicWipeConfirmTitle,
+            body = strings.panicWipeConfirmBody,
+            confirmText = strings.panicWipeButton,
+            cancelText = strings.cancelBtn,
+            onConfirm = {
+                showPanicConfirm = false
+                onEmergencyPanic()
             },
-            dismissButton = {
-                TextButton(onClick = { showPanicConfirm = false }) {
-                    Text(strings.cancelBtn, color = palette.textSecondary)
-                }
-            }
+            isDestructive = true
+        )
+    }
+}
+
+@Composable
+private fun ProfileQuickActionTile(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .pressBounce(interaction, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surfaceVariant.copy(alpha = 0.7f))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(19.dp))
+        }
+        Text(
+            text = label,
+            color = palette.textPrimary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            lineHeight = 14.sp,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

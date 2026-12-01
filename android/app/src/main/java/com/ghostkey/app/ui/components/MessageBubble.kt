@@ -1,10 +1,10 @@
 package com.ghostkey.app.ui.components
 
-import android.graphics.BitmapFactory
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,8 +18,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -38,24 +38,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.audio.PlaybackState
@@ -66,10 +71,13 @@ import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
+import com.ghostkey.app.ui.motion.GhostBitmapCache
 import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.ghostShimmer
 import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.Dispatchers
@@ -78,20 +86,34 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+enum class BubblePosition {
+    SINGLE,
+    FIRST,
+    MIDDLE,
+    LAST
+}
+
 /**
- * Minimal chat bubble: black/white outgoing, light gray incoming, with embedded reply quote support.
+ * Telegram-grade grouped chat bubble with curved vector tails, async LruCache media decoding,
+ * shimmer placeholders, directional swipe-to-reply with detent haptic, reply-jump, and context menu hook.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageBubble(
     message: ChatMessage,
+    position: BubblePosition = BubblePosition.SINGLE,
     replyTargetMessage: ChatMessage? = null,
     playbackState: PlaybackState = PlaybackState(),
     nowMs: Long = System.currentTimeMillis(),
+    isHighlighted: Boolean = false,
+    isInteractive: Boolean = true,
     onManualDecrypt: () -> Unit,
     onAudioPlayPause: (ChatMessage) -> Unit = {},
     onAudioSeek: (ChatMessage, Float) -> Unit = { _, _ -> },
     onReplyToMessage: (ChatMessage) -> Unit = {},
+    onLongPressMenu: (ChatMessage) -> Unit = {},
+    onJumpToMessage: (String) -> Unit = {},
+    onFileClick: (ChatMessage) -> Unit = {},
     onAcceptIntroduction: (alias: String, dropId: String, armoredKey: String, safetyCode: String?) -> Unit = { _, _, _, _ -> },
     pollResult: PollResult = PollResult(emptyMap(), 0),
     votedOptionId: String? = null,
@@ -104,9 +126,15 @@ fun MessageBubble(
     val haptics = rememberGhostHaptics()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isOut = message.isOutgoing
     val align = if (isOut) Alignment.End else Alignment.Start
-    val bubbleBg = if (isOut) palette.bubbleOutgoing else palette.bubbleIncoming
+    val baseBubbleBg = if (isOut) palette.bubbleOutgoing else palette.bubbleIncoming
+    val bubbleBg by animateColorAsState(
+        targetValue = if (isHighlighted) palette.accent.copy(alpha = if (isOut) 0.42f else 0.24f) else baseBubbleBg,
+        animationSpec = tween(260),
+        label = "BubbleHighlightFlash"
+    )
     val textColor = if (isOut) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val subColor = if (isOut) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
 
@@ -115,27 +143,34 @@ fun MessageBubble(
     val dragOffset = remember(message.id) { Animatable(0f) }
     var triggeredSwipeHaptic by remember(message.id) { mutableStateOf(false) }
 
-    val enterProgress = remember(message.id) { Animatable(0f) }
-    LaunchedEffect(message.id) {
-        enterProgress.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
+    val enterProgress = remember(message.id) { Animatable(if (isInteractive) 0f else 1f) }
+    LaunchedEffect(message.id, isInteractive) {
+        if (isInteractive && enterProgress.value < 1f) {
+            enterProgress.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
+        }
     }
 
     val swipeProgress = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
     val isMediaBubble = message.content is MessageContent.ImageMedia ||
         (message.content is MessageContent.FileMedia && message.content.mimeType.startsWith("video/", ignoreCase = true))
-    val hasHeaderAbove = (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) || replyTargetMessage != null
+    val showSenderHeader = (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) &&
+        (position == BubblePosition.SINGLE || position == BubblePosition.FIRST)
+    val hasHeaderAbove = showSenderHeader || replyTargetMessage != null
     val isPureMedia = isMediaBubble && !hasHeaderAbove
+    val hasTail = position == BubblePosition.SINGLE || position == BubblePosition.LAST
 
-    val bubbleShape = if (isOut) {
-        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
-    } else {
-        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
+    val bubbleShape = remember(isOut, position) {
+        groupedBubbleShape(isOutgoing = isOut, position = position)
     }
+    val topGap = if (position == BubblePosition.SINGLE || position == BubblePosition.FIRST) 5.dp else 1.5.dp
+
+    // Inward pull direction: LTR pulls left (negative delta), RTL pulls right (positive delta)
+    val pullSign = if (isRtl) 1f else -1f
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .padding(start = 12.dp, end = 12.dp, top = topGap, bottom = 1.5.dp)
             .graphicsLayer {
                 val p = enterProgress.value
                 alpha = p
@@ -144,53 +179,63 @@ fun MessageBubble(
                 scaleY = s
                 translationY = (1f - p) * 10.dp.toPx()
             }
-            .draggable(
-                orientation = Orientation.Horizontal,
-                enabled = message.isDecrypted,
-                state = rememberDraggableState { delta ->
-                    val current = dragOffset.value
-                    val resistance = if (abs(current) >= triggerPx) 0.32f else 1.0f
-                    val candidate = (current + delta * resistance).coerceIn(-maxPullPx, maxPullPx)
-                    if (!triggeredSwipeHaptic && abs(candidate) >= triggerPx) {
-                        triggeredSwipeHaptic = true
-                        haptics.confirm()
-                    } else if (triggeredSwipeHaptic && abs(candidate) < triggerPx * 0.85f) {
-                        triggeredSwipeHaptic = false
-                    }
-                    scope.launch { dragOffset.snapTo(candidate) }
-                },
-                onDragStopped = {
-                    val fireReply = abs(dragOffset.value) >= triggerPx
-                    triggeredSwipeHaptic = false
-                    scope.launch {
-                        if (fireReply && message.isDecrypted) {
-                            onReplyToMessage(message)
+            .then(
+                if (isInteractive) {
+                    Modifier.draggable(
+                        orientation = Orientation.Horizontal,
+                        enabled = message.isDecrypted,
+                        state = rememberDraggableState { delta ->
+                            val current = dragOffset.value
+                            val resistance = if (abs(current) >= triggerPx) 0.30f else 1.0f
+                            val rawNext = current + delta * resistance
+                            val candidate = if (pullSign < 0f) {
+                                rawNext.coerceIn(-maxPullPx, 0f)
+                            } else {
+                                rawNext.coerceIn(0f, maxPullPx)
+                            }
+                            if (!triggeredSwipeHaptic && abs(candidate) >= triggerPx) {
+                                triggeredSwipeHaptic = true
+                                haptics.detent()
+                            } else if (triggeredSwipeHaptic && abs(candidate) < triggerPx * 0.85f) {
+                                triggeredSwipeHaptic = false
+                            }
+                            scope.launch { dragOffset.snapTo(candidate) }
+                        },
+                        onDragStopped = {
+                            val fireReply = abs(dragOffset.value) >= triggerPx
+                            triggeredSwipeHaptic = false
+                            scope.launch {
+                                if (fireReply && message.isDecrypted) {
+                                    haptics.confirm()
+                                    onReplyToMessage(message)
+                                }
+                                dragOffset.animateTo(0f, GhostSprings.Bouncy)
+                            }
                         }
-                        dragOffset.animateTo(0f, GhostSprings.Bouncy)
-                    }
-                }
+                    )
+                } else Modifier
             )
     ) {
         if (swipeProgress > 0.05f) {
             Box(
                 modifier = Modifier
-                    .align(if (dragOffset.value >= 0f) Alignment.CenterStart else Alignment.CenterEnd)
+                    .align(Alignment.CenterEnd)
                     .padding(horizontal = 4.dp)
-                    .size(30.dp)
+                    .size(32.dp)
                     .graphicsLayer {
                         alpha = swipeProgress
-                        val iconScale = 0.65f + swipeProgress * 0.35f
+                        val iconScale = 0.65f + swipeProgress * 0.40f
                         scaleX = iconScale
                         scaleY = iconScale
                     }
                     .clip(CircleShape)
-                    .background(palette.surfaceVariant),
+                    .background(if (swipeProgress >= 1f) palette.accent else palette.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = ExtraIcons.Reply,
-                    contentDescription = "Reply",
-                    tint = if (swipeProgress >= 1f) palette.accent else palette.textSecondary,
+                    contentDescription = strings.replyPrefix,
+                    tint = if (swipeProgress >= 1f) Color.White else palette.textSecondary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -202,293 +247,562 @@ fun MessageBubble(
                 .offset { IntOffset(dragOffset.value.roundToInt(), 0) },
             horizontalAlignment = align
         ) {
+            val tailPaddingEnd = if (hasTail && isOut) 5.dp else 0.dp
+            val tailPaddingStart = if (hasTail && !isOut) 5.dp else 0.dp
             Box(
                 modifier = Modifier
-                    .widthIn(min = if (isPureMedia) 190.dp else 84.dp, max = 288.dp)
+                    .padding(start = tailPaddingStart, end = tailPaddingEnd)
+                    .widthIn(min = if (isPureMedia) 190.dp else 84.dp, max = 290.dp)
                     .animateContentSize(animationSpec = GhostSprings.gentle())
+                    .drawBehind {
+                        if (hasTail && !isPureMedia) {
+                            val drawRightTail = (isOut && !isRtl) || (!isOut && isRtl)
+                            val tailW = 7.dp.toPx()
+                            val tailH = 11.dp.toPx()
+                            val path = Path().apply {
+                                if (drawRightTail) {
+                                    val x = size.width
+                                    val y = size.height
+                                    moveTo(x - 6.dp.toPx(), y)
+                                    lineTo(x + tailW * 0.72f, y)
+                                    cubicTo(
+                                        x + tailW * 0.27f,
+                                        y,
+                                        x + tailW * 0.1f,
+                                        y - tailH * 0.57f,
+                                        x,
+                                        y - tailH
+                                    )
+                                    close()
+                                } else {
+                                    val y = size.height
+                                    moveTo(6.dp.toPx(), y)
+                                    lineTo(-tailW * 0.72f, y)
+                                    cubicTo(
+                                        -tailW * 0.27f,
+                                        y,
+                                        -tailW * 0.1f,
+                                        y - tailH * 0.57f,
+                                        0f,
+                                        y - tailH
+                                    )
+                                    close()
+                                }
+                            }
+                            drawPath(path, color = bubbleBg)
+                        }
+                    }
                     .clip(bubbleShape)
                     .background(bubbleBg)
-                    .combinedClickable(
-                        onClick = {
-                            if (!message.isDecrypted) {
-                                haptics.tap()
-                                onManualDecrypt()
-                            }
-                        },
-                        onLongClick = {
-                            if (message.isDecrypted) {
-                                haptics.heavy()
-                                onReplyToMessage(message)
-                            }
-                        }
+                    .then(
+                        if (!isOut && !palette.isDark && !isPureMedia) {
+                            Modifier.border(0.75.dp, palette.bubbleIncomingBorder, bubbleShape)
+                        } else Modifier
+                    )
+                    .then(
+                        if (isInteractive) {
+                            Modifier.combinedClickable(
+                                onClick = {
+                                    if (!message.isDecrypted) {
+                                        haptics.tap()
+                                        onManualDecrypt()
+                                    }
+                                },
+                                onLongClick = {
+                                    if (message.isDecrypted) {
+                                        haptics.heavy()
+                                        onLongPressMenu(message)
+                                    }
+                                }
+                            )
+                        } else Modifier
                     )
                     .padding(
                         horizontal = if (isPureMedia) 3.dp else 12.dp,
                         vertical = if (isPureMedia) 3.dp else 8.dp
                     )
             ) {
-            Column {
-                if (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) {
-                    val displayName = message.senderAlias ?: message.signerFingerprint?.take(8) ?: "Member"
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    ) {
-                        Text(
-                            text = displayName,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            color = palette.accent
-                        )
-                        if (message.isUnverifiedRequest) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                Column {
+                    if (showSenderHeader) {
+                        val displayName = message.senderAlias ?: message.signerFingerprint?.take(8) ?: strings.memberLabel
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        ) {
                             Text(
-                                text = GhostTheme.strings.unverifiedRequestBadge,
-                                fontSize = 9.sp,
-                                color = palette.error,
-                                fontWeight = FontWeight.Bold
+                                text = displayName,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = palette.accent
                             )
-                        } else if (message.signatureStatus == SignatureStatus.VERIFIED) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                AppIcons.VerifiedUser,
-                                contentDescription = null,
-                                tint = palette.connected,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (replyTargetMessage != null) {
-                    ReplyQuotePreview(
-                        target = replyTargetMessage,
-                        isOutgoing = isOut
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-
-                when (val content = message.content) {
-                    is MessageContent.AudioNote -> {
-                        AudioBubble(
-                            message = message,
-                            playbackState = playbackState,
-                            isOutgoing = isOut,
-                            onPlayPause = { onAudioPlayPause(message) },
-                            onSeek = { fraction -> onAudioSeek(message, fraction) }
-                        )
-                    }
-                    is MessageContent.ImageMedia -> {
-                        val imageMeta = remember(message.id, content.imageBytes.size) {
-                            decodeImageMeta(content.imageBytes)
-                        }
-                        if (imageMeta != null) {
-                            val imgInteraction = remember { MutableInteractionSource() }
-                            val mediaShape = if (isPureMedia) {
-                                if (isOut) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
-                                else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
-                            } else RoundedCornerShape(12.dp)
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(min = 190.dp, max = 276.dp)
-                                    .aspectRatio(imageMeta.aspectRatio)
-                                    .pressBounce(imgInteraction, pressedScale = 0.97f)
-                                    .clip(mediaShape)
-                                    .clickable(interactionSource = imgInteraction, indication = null) {
-                                        haptics.tap()
-                                        onOpenImage(content.imageBytes, content.filename)
-                                    }
-                            ) {
-                                Image(
-                                    bitmap = imageMeta.bitmap,
-                                    contentDescription = content.filename,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                            if (message.isUnverifiedRequest) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = strings.unverifiedRequestBadge,
+                                    fontSize = 9.sp,
+                                    color = palette.error,
+                                    fontWeight = FontWeight.Bold
                                 )
-                                if (isPureMedia) {
-                                    FloatingMediaTimestampPill(
-                                        message = message,
-                                        nowMs = nowMs,
-                                        isOut = isOut,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(6.dp)
+                            } else if (message.signatureStatus == SignatureStatus.VERIFIED) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    AppIcons.VerifiedUser,
+                                    contentDescription = null,
+                                    tint = palette.connected,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (replyTargetMessage != null) {
+                        ReplyQuotePreview(
+                            target = replyTargetMessage,
+                            isOutgoing = isOut,
+                            onClick = if (isInteractive) {
+                                {
+                                    haptics.tap()
+                                    onJumpToMessage(replyTargetMessage.id)
+                                }
+                            } else null
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    when (val content = message.content) {
+                        is MessageContent.AudioNote -> {
+                            AudioBubble(
+                                message = message,
+                                playbackState = playbackState,
+                                isOutgoing = isOut,
+                                onPlayPause = { onAudioPlayPause(message) },
+                                onSeek = { fraction -> onAudioSeek(message, fraction) }
+                            )
+                        }
+                        is MessageContent.ImageMedia -> {
+                            AsyncImageBubbleContent(
+                                message = message,
+                                content = content,
+                                isPureMedia = isPureMedia,
+                                isOut = isOut,
+                                nowMs = nowMs,
+                                isInteractive = isInteractive,
+                                onOpenImage = onOpenImage
+                            )
+                        }
+                        is MessageContent.FileMedia -> {
+                            if (content.mimeType.startsWith("video/", ignoreCase = true)) {
+                                val mediaShape = if (isPureMedia) {
+                                    groupedBubbleShape(isOutgoing = isOut, position = position, outerDp = 17f)
+                                } else RoundedCornerShape(12.dp)
+                                VideoAttachmentCard(
+                                    messageId = message.id,
+                                    bytes = content.dataBytes,
+                                    filename = content.filename,
+                                    isOutgoing = isOut,
+                                    shape = mediaShape,
+                                    showFloatingTimestamp = isPureMedia,
+                                    message = message,
+                                    nowMs = nowMs,
+                                    enabled = isInteractive && content.dataBytes != null,
+                                    onClick = {
+                                        content.dataBytes?.let { onOpenVideo(it, content.filename) }
+                                    }
+                                )
+                            } else {
+                                FileAttachmentChip(
+                                    filename = content.filename,
+                                    mimeType = content.mimeType,
+                                    sizeBytes = content.sizeBytes,
+                                    isOutgoing = isOut,
+                                    onClick = if (isInteractive) {
+                                        {
+                                            haptics.tap()
+                                            onFileClick(message)
+                                        }
+                                    } else null
+                                )
+                            }
+                        }
+                        is MessageContent.Poll -> {
+                            PollBubble(
+                                question = content.question,
+                                options = content.options,
+                                result = pollResult,
+                                votedOptionId = votedOptionId,
+                                isOutgoing = isOut,
+                                onVote = { optionId -> onPollVote(message.id, optionId) }
+                            )
+                        }
+                        is MessageContent.PollVote -> Unit
+                        is MessageContent.ContactIntro -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(textColor.copy(alpha = 0.08f))
+                                    .padding(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        AppIcons.Handshake,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = strings.contactIntroTitle,
+                                        color = palette.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                            }
-                        } else {
-                            FileAttachmentChip(content.filename, content.mimeType, isOut)
-                        }
-                    }
-                    is MessageContent.FileMedia -> {
-                        if (content.mimeType.startsWith("video/", ignoreCase = true)) {
-                            val mediaShape = if (isPureMedia) {
-                                if (isOut) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
-                                else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
-                            } else RoundedCornerShape(12.dp)
-                            VideoAttachmentCard(
-                                bytes = content.dataBytes,
-                                filename = content.filename,
-                                isOutgoing = isOut,
-                                shape = mediaShape,
-                                showFloatingTimestamp = isPureMedia,
-                                message = message,
-                                nowMs = nowMs,
-                                enabled = content.dataBytes != null,
-                                onClick = {
-                                    content.dataBytes?.let { onOpenVideo(it, content.filename) }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = content.alias,
+                                    color = textColor,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (content.dropId.isNotBlank()) {
+                                    Text(
+                                        text = "${strings.dropIdLabel}: ${content.dropId.take(12)}...",
+                                        color = subColor,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
                                 }
-                            )
-                        } else {
-                            FileAttachmentChip(content.filename, content.mimeType, isOut)
+                                if (!content.safetyCode.isNullOrBlank()) {
+                                    Text(
+                                        text = "${strings.safetyCodeAction}: ${content.safetyCode}",
+                                        color = palette.connected,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (!isOut && content.armoredKey.isNotBlank() && isInteractive) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Button(
+                                        onClick = {
+                                            haptics.confirm()
+                                            onAcceptIntroduction(content.alias, content.dropId, content.armoredKey, content.safetyCode)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.accent,
+                                            contentColor = palette.accentText
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(vertical = 6.dp, horizontal = 12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(strings.addIntroducedContact, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
                         }
-                    }
-                    is MessageContent.Poll -> {
-                        PollBubble(
-                            question = content.question,
-                            options = content.options,
-                            result = pollResult,
-                            votedOptionId = votedOptionId,
-                            isOutgoing = isOut,
-                            onVote = { optionId -> onPollVote(message.id, optionId) }
-                        )
-                    }
-                    is MessageContent.PollVote -> Unit
-                    is MessageContent.ContactIntro -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(textColor.copy(alpha = 0.08f))
-                                .padding(10.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        MessageContent.Encrypted -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
                                 Icon(
-                                    AppIcons.Handshake,
+                                    Icons.Default.Lock,
                                     contentDescription = null,
                                     tint = palette.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = strings.contactIntroTitle,
-                                    color = palette.accent,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = content.alias,
-                                color = textColor,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (content.dropId.isNotBlank()) {
-                                Text(
-                                    text = "ID: ${content.dropId.take(12)}...",
-                                    color = subColor,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            if (!content.safetyCode.isNullOrBlank()) {
-                                Text(
-                                    text = "SAS: ${content.safetyCode}",
-                                    color = palette.connected,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            if (!isOut && content.armoredKey.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Button(
-                                    onClick = {
-                                        onAcceptIntroduction(content.alias, content.dropId, content.armoredKey, content.safetyCode)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = palette.accent,
-                                        contentColor = palette.accentText
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(vertical = 6.dp, horizontal = 12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(strings.addIntroducedContact, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = strings.encryptedPlaceholderTitle,
+                                        color = textColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = strings.encryptedPlaceholderSubtitle,
+                                        color = subColor,
+                                        fontSize = 11.sp
+                                    )
                                 }
                             }
                         }
-                    }
-                    MessageContent.Encrypted -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
+                        else -> {
+                            Text(
+                                text = message.previewText(""),
+                                color = textColor,
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
+                                style = TextStyle(textDirection = TextDirection.Content)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = strings.encryptedPlaceholderTitle,
-                                    color = textColor,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = strings.encryptedPlaceholderSubtitle,
-                                    color = subColor,
-                                    fontSize = 11.sp
+                        }
+                    }
+
+                    if (!isPureMedia) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        MessageTimestampRow(
+                            message = message,
+                            nowMs = nowMs,
+                            isOut = isOut,
+                            textColor = subColor,
+                            accentColor = palette.accent,
+                            modifier = Modifier.align(Alignment.End)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Grouped Telegram-style 2..4+ photo album mosaic bubble for consecutive ImageMedia messages.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MediaAlbumBubble(
+    messages: List<ChatMessage>,
+    position: BubblePosition = BubblePosition.SINGLE,
+    nowMs: Long = System.currentTimeMillis(),
+    onOpenImage: (message: ChatMessage, bytes: ByteArray, title: String) -> Unit,
+    onLongPressMenu: (ChatMessage) -> Unit
+) {
+    val palette = GhostTheme.colors
+    val haptics = rememberGhostHaptics()
+    val lead = messages.firstOrNull() ?: return
+    val tailMsg = messages.last()
+    val isOut = lead.isOutgoing
+    val align = if (isOut) Alignment.End else Alignment.Start
+    val bubbleBg = if (isOut) palette.bubbleOutgoing else palette.bubbleIncoming
+    val shape = groupedBubbleShape(isOutgoing = isOut, position = position)
+    val topGap = if (position == BubblePosition.SINGLE || position == BubblePosition.FIRST) 5.dp else 1.5.dp
+    val shown = messages.take(4)
+    val overflow = (messages.size - 4).coerceAtLeast(0)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = topGap, bottom = 1.5.dp),
+        horizontalAlignment = align
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = 210.dp, max = 284.dp)
+                .clip(shape)
+                .background(bubbleBg)
+                .padding(3.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val rows = shown.chunked(2)
+                rows.forEachIndexed { rowIdx, rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        rowItems.forEachIndexed { colIdx, msg ->
+                            val img = msg.content as? MessageContent.ImageMedia
+                            if (img != null) {
+                                val isLastCell = rowIdx == rows.lastIndex && colIdx == rowItems.lastIndex
+                                AlbumCell(
+                                    message = msg,
+                                    content = img,
+                                    extraCount = if (isLastCell) overflow else 0,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(if (rowItems.size == 1) 1.45f else 1f),
+                                    onClick = {
+                                        haptics.tap()
+                                        onOpenImage(msg, img.imageBytes, img.filename)
+                                    },
+                                    onLongClick = {
+                                        haptics.heavy()
+                                        onLongPressMenu(msg)
+                                    }
                                 )
                             }
                         }
                     }
-                    else -> {
-                        Text(
-                            text = message.previewText(""),
-                            color = textColor,
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                            style = TextStyle(textDirection = TextDirection.Content)
-                        )
-                    }
-                }
-
-                if (!isPureMedia) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    MessageTimestampRow(
-                        message = message,
-                        nowMs = nowMs,
-                        isOut = isOut,
-                        textColor = subColor,
-                        accentColor = palette.accent,
-                        modifier = Modifier.align(Alignment.End)
-                    )
                 }
             }
+            FloatingMediaTimestampPill(
+                message = tailMsg,
+                nowMs = nowMs,
+                isOut = isOut,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(7.dp)
+            )
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AlbumCell(
+    message: ChatMessage,
+    content: MessageContent.ImageMedia,
+    extraCount: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val meta by rememberAsyncImageMeta(message.id, content.imageBytes)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        if (meta != null) {
+            Image(
+                bitmap = meta!!.bitmap,
+                contentDescription = content.filename,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize().ghostShimmer())
+        }
+        if (extraCount > 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.52f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+$extraCount",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+private fun groupedBubbleShape(
+    isOutgoing: Boolean,
+    position: BubblePosition,
+    outerDp: Float = 19f,
+    innerDp: Float = 6f
+): RoundedCornerShape = if (isOutgoing) {
+    when (position) {
+        BubblePosition.SINGLE -> RoundedCornerShape(outerDp.dp, outerDp.dp, innerDp.dp, outerDp.dp)
+        BubblePosition.FIRST -> RoundedCornerShape(outerDp.dp, outerDp.dp, innerDp.dp, outerDp.dp)
+        BubblePosition.MIDDLE -> RoundedCornerShape(outerDp.dp, innerDp.dp, innerDp.dp, outerDp.dp)
+        BubblePosition.LAST -> RoundedCornerShape(outerDp.dp, innerDp.dp, innerDp.dp, outerDp.dp)
+    }
+} else {
+    when (position) {
+        BubblePosition.SINGLE -> RoundedCornerShape(outerDp.dp, outerDp.dp, outerDp.dp, innerDp.dp)
+        BubblePosition.FIRST -> RoundedCornerShape(outerDp.dp, outerDp.dp, outerDp.dp, innerDp.dp)
+        BubblePosition.MIDDLE -> RoundedCornerShape(innerDp.dp, outerDp.dp, outerDp.dp, innerDp.dp)
+        BubblePosition.LAST -> RoundedCornerShape(innerDp.dp, outerDp.dp, outerDp.dp, innerDp.dp)
+    }
+}
+
+@Composable
+private fun AsyncImageBubbleContent(
+    message: ChatMessage,
+    content: MessageContent.ImageMedia,
+    isPureMedia: Boolean,
+    isOut: Boolean,
+    nowMs: Long,
+    isInteractive: Boolean,
+    onOpenImage: (bytes: ByteArray, title: String) -> Unit
+) {
+    val haptics = rememberGhostHaptics()
+    val imageMeta by rememberAsyncImageMeta(message.id, content.imageBytes)
+    val aspect = imageMeta?.aspectRatio ?: if (content.width > 0 && content.height > 0) {
+        (content.width.toFloat() / content.height.toFloat()).coerceIn(0.68f, 1.85f)
+    } else 1.35f
+
+    val imgInteraction = remember { MutableInteractionSource() }
+    val mediaShape = if (isPureMedia) {
+        if (isOut) RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 17.dp, bottomEnd = 5.dp)
+        else RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 5.dp, bottomEnd = 17.dp)
+    } else RoundedCornerShape(12.dp)
+
+    Box(
+        modifier = Modifier
+            .widthIn(min = 190.dp, max = 276.dp)
+            .aspectRatio(aspect)
+            .pressBounce(imgInteraction, pressedScale = 0.97f)
+            .clip(mediaShape)
+            .then(
+                if (isInteractive) {
+                    Modifier.clickable(interactionSource = imgInteraction, indication = null) {
+                        haptics.tap()
+                        onOpenImage(content.imageBytes, content.filename)
+                    }
+                } else Modifier
+            )
+    ) {
+        val meta = imageMeta
+        if (meta != null) {
+            Image(
+                bitmap = meta.bitmap,
+                contentDescription = content.filename,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize().ghostShimmer())
+        }
+        if (isPureMedia) {
+            FloatingMediaTimestampPill(
+                message = message,
+                nowMs = nowMs,
+                isOut = isOut,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+            )
         }
     }
 }
 
 @Composable
+private fun rememberAsyncImageMeta(messageId: String, bytes: ByteArray) =
+    produceState<ImageBubbleMeta?>(
+        initialValue = GhostBitmapCache.get("img_$messageId")?.let { bmp ->
+            val ratio = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.68f, 1.85f)
+            ImageBubbleMeta(bmp, ratio)
+        },
+        messageId,
+        bytes.size
+    ) {
+        val cacheKey = "img_$messageId"
+        val cached = GhostBitmapCache.get(cacheKey)
+        if (cached != null) {
+            val ratio = (cached.width.toFloat() / cached.height.coerceAtLeast(1).toFloat()).coerceIn(0.68f, 1.85f)
+            value = ImageBubbleMeta(cached, ratio)
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.Default) { decodeImageMeta(bytes) }
+        if (decoded != null) GhostBitmapCache.put(cacheKey, decoded.bitmap)
+        value = decoded
+    }
+
+@Composable
 private fun ReplyQuotePreview(
     target: ChatMessage,
-    isOutgoing: Boolean
+    isOutgoing: Boolean,
+    onClick: (() -> Unit)?
 ) {
     val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
-    val senderLabel = if (target.isOutgoing) "You" else (target.senderAlias ?: "Peer")
+    val senderLabel = if (target.isOutgoing) strings.youLabel else (target.senderAlias ?: strings.peerLabel)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(textColor.copy(alpha = 0.08f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -510,7 +824,7 @@ private fun ReplyQuotePreview(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = target.previewText("Message"),
+                text = target.previewText(strings.attachmentFallbackLabel),
                 color = subColor,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -521,7 +835,7 @@ private fun ReplyQuotePreview(
 }
 
 @Composable
-private fun DeliveryStateIcon(state: DeliveryState, tint: androidx.compose.ui.graphics.Color) {
+private fun DeliveryStateIcon(state: DeliveryState, tint: Color) {
     val palette = GhostTheme.colors
     when (state) {
         DeliveryState.FAILED -> Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(13.dp))
@@ -630,8 +944,10 @@ private fun PollBubble(
                         Text(
                             text = "$percent% ($count)",
                             color = if (isMyChoice) palette.accent else palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = if (isMyChoice) FontWeight.Bold else FontWeight.Medium
+                            style = TabularMonoStyle.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (isMyChoice) FontWeight.Bold else FontWeight.Medium
+                            )
                         )
                     }
                 }
@@ -707,7 +1023,7 @@ private fun FloatingMediaTimestampPill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.Black.copy(alpha = 0.50f))
+            .background(Color.Black.copy(alpha = 0.52f))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         MessageTimestampRow(
@@ -752,9 +1068,8 @@ private fun MessageTimestampRow(
                 Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = remText,
-                    fontSize = 10.sp,
-                    color = accentColor,
-                    fontFamily = FontFamily.Monospace
+                    style = TabularMonoStyle.copy(fontSize = 10.sp),
+                    color = accentColor
                 )
             }
             Spacer(modifier = Modifier.width(5.dp))
@@ -773,6 +1088,7 @@ private fun MessageTimestampRow(
 
 @Composable
 private fun VideoAttachmentCard(
+    messageId: String,
     bytes: ByteArray?,
     filename: String,
     isOutgoing: Boolean,
@@ -783,13 +1099,11 @@ private fun VideoAttachmentCard(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    val palette = GhostTheme.colors
-    val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val haptics = rememberGhostHaptics()
     val videoInteraction = remember { MutableInteractionSource() }
-    var meta by remember(bytes) { mutableStateOf(VideoBubbleMeta(null, 16f / 10f, 0L)) }
+    var meta by remember(messageId, bytes?.size) { mutableStateOf(VideoBubbleMeta(null, 16f / 10f, 0L)) }
 
-    LaunchedEffect(bytes) {
+    LaunchedEffect(messageId, bytes?.size) {
         if (bytes != null) {
             meta = withContext(Dispatchers.IO) { decodeVideoMeta(bytes) }
         }
@@ -816,11 +1130,7 @@ private fun VideoAttachmentCard(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(textColor.copy(alpha = 0.08f))
-            )
+            Box(modifier = Modifier.fillMaxSize().ghostShimmer())
         }
 
         if (meta.durationMs > 0L) {
@@ -829,15 +1139,13 @@ private fun VideoAttachmentCard(
                     .align(Alignment.TopStart)
                     .padding(7.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(Color.Black.copy(alpha = 0.50f))
+                    .background(Color.Black.copy(alpha = 0.52f))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = GhostKeyUtils.formatDurationMmSs(meta.durationMs),
                     color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontFamily = FontFamily.Monospace
+                    style = TabularMonoStyle.copy(fontSize = 11.sp)
                 )
             }
         }
@@ -902,23 +1210,47 @@ private fun decodeVideoMeta(bytes: ByteArray): VideoBubbleMeta {
 }
 
 @Composable
-private fun FileAttachmentChip(filename: String, mimeType: String, isOutgoing: Boolean) {
+private fun FileAttachmentChip(
+    filename: String,
+    mimeType: String,
+    sizeBytes: Int,
+    isOutgoing: Boolean,
+    onClick: (() -> Unit)?
+) {
     val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
+    val sizeLabel = if (sizeBytes > 0) {
+        when {
+            sizeBytes >= 1_048_576 -> String.format("%.1f MB · ", sizeBytes / 1_048_576f)
+            sizeBytes >= 1024 -> "${sizeBytes / 1024} KB · "
+            else -> "$sizeBytes B · "
+        }
+    } else ""
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(textColor.copy(alpha = 0.08f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(10.dp)
     ) {
-        Icon(AppIcons.AttachFile, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Column {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(palette.accentSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(AppIcons.AttachFile, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = filename.ifEmpty { "Attachment" },
+                text = filename.ifEmpty { strings.attachmentFallbackLabel },
                 color = textColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -926,7 +1258,7 @@ private fun FileAttachmentChip(filename: String, mimeType: String, isOutgoing: B
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = mimeType.ifEmpty { "application/octet-stream" },
+                text = sizeLabel + mimeType.ifEmpty { "application/octet-stream" },
                 color = subColor,
                 fontSize = 11.sp,
                 maxLines = 1,

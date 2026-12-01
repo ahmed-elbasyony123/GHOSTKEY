@@ -16,7 +16,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -32,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -41,46 +44,110 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.audio.PlaybackState
+import com.ghostkey.app.crypto.SignatureStatus
 import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.Contact
+import com.ghostkey.app.data.DeliveryState
+import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
 import com.ghostkey.app.data.calculatePollResults
 import com.ghostkey.app.data.localPollVoteOptionId
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
+import com.ghostkey.app.ui.components.BubblePosition
+import com.ghostkey.app.ui.components.GhostDialogCard
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.MediaAlbumBubble
 import com.ghostkey.app.ui.components.MessageBubble
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
+import com.ghostkey.app.ui.components.SettingsActionRow
+import com.ghostkey.app.ui.components.SettingsDivider
 import com.ghostkey.app.ui.dialogs.IntroduceContactDialog
+import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Base64
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sin
+
+private sealed interface ChatRenderItem {
+    val stableKey: String
+    val dayLabel: String
+
+    data class DateSeparator(
+        override val stableKey: String,
+        override val dayLabel: String
+    ) : ChatRenderItem
+
+    data class SingleBubble(
+        val message: ChatMessage,
+        val position: BubblePosition,
+        override val dayLabel: String
+    ) : ChatRenderItem {
+        override val stableKey: String = message.id
+    }
+
+    data class AlbumCluster(
+        val messages: List<ChatMessage>,
+        val position: BubblePosition,
+        override val dayLabel: String
+    ) : ChatRenderItem {
+        override val stableKey: String = "album_${messages.first().id}"
+    }
+}
+
+private sealed interface RawEntry {
+    val lead: ChatMessage
+
+    data class One(override val lead: ChatMessage) : RawEntry
+
+    data class Album(val msgs: List<ChatMessage>) : RawEntry {
+        override val lead: ChatMessage get() = msgs.first()
+    }
+}
 
 /**
- * Minimal, quiet 1-to-1 / Group Chat view:
- * - Clean header with avatar, title, and overflow menu (no connection strip inside chat)
- * - Black outgoing & light-gray incoming bubbles with reply preview and waveform audio notes
- * - Merged Mic / Send button in the bottom input pill
+ * Telegram-authentic Conversation Screen:
+ * - Procedural vector Canvas wallpaper (zero external assets)
+ * - Grouped message clusters with curved vector tails + 2..4+ media mosaic albums
+ * - Day separator pills + floating sticky date pill while scrolling
+ * - Smart auto-scroll + Scroll-to-Bottom FAB with unread badge
+ * - Clickable header -> Peer Info & Verification Sheet + active disappearing timer pill
+ * - Telegram-style Long-Press Context Menu overlay (Reply, Copy, Info, Delete)
+ * - Reply quote tap-to-jump with bubble highlight flash + edge-swipe detent haptic
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,6 +158,9 @@ fun ChatViewScreen(
     avatarBase64: String? = null,
     isGroup: Boolean = false,
     isSelfChat: Boolean = false,
+    isVerified: Boolean = false,
+    peerDropId: String = "",
+    peerFingerprint: String = "",
     isMessageRequest: Boolean = false,
     canReplyToMessageRequest: Boolean = false,
     isOutgoingRequestPending: Boolean = false,
@@ -104,7 +174,7 @@ fun ChatViewScreen(
     availableContacts: List<Contact> = emptyList(),
     onBack: () -> Unit,
     onSendMessage: (text: String, replyToId: String?) -> Unit,
-    onSendMedia: (List<Uri>) -> Unit,
+    onSendMedia: (List<Uri>, String) -> Unit,
     onSendPoll: (question: String, options: List<String>) -> Unit,
     onPollVote: (pollId: String, optionId: String) -> Unit,
     onMicClick: () -> Unit,
@@ -120,6 +190,9 @@ fun ChatViewScreen(
     onSetDisappearingTimer: (Long?) -> Unit,
     onIntroduceContact: (Contact) -> Unit,
     onAcceptIntroduction: (alias: String, dropId: String, armoredKey: String, safetyCode: String?) -> Unit,
+    onDeleteMessage: (String) -> Unit = {},
+    onCopyText: (label: String, value: String) -> Unit = { _, _ -> },
+    onShowToast: (String) -> Unit = {},
     onClearHistory: () -> Unit,
     onClearForBoth: () -> Unit = {},
     onDeleteOrLeaveChat: () -> Unit
@@ -127,21 +200,56 @@ fun ChatViewScreen(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
+    val scope = rememberCoroutineScope()
 
     var inputText by remember { mutableStateOf("") }
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var showOverflow by remember { mutableStateOf(false) }
+    var showPeerInfoSheet by remember { mutableStateOf(false) }
     var showTtlSheet by remember { mutableStateOf(false) }
     var showIntroduceDialog by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showClearBothConfirm by remember { mutableStateOf(false) }
-    var mediaViewer by remember { mutableStateOf<MediaViewerContent?>(null) }
+    var contextMenuMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    var mediaViewerItems by remember { mutableStateOf<List<MediaViewerContent>>(emptyList()) }
+    var mediaViewerStartIndex by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
+    val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isPollVote) }
+
+    val chatMediaGallery = remember(visibleMessages, chatTitle, strings.youLabel) {
+        visibleMessages.mapNotNull { m ->
+            val time = GhostKeyUtils.formatClockTime(m.timestamp)
+            val sender = if (m.isOutgoing) strings.youLabel else (m.senderAlias ?: chatTitle)
+            when (val c = m.content) {
+                is MessageContent.ImageMedia -> m.id to MediaViewerContent.Image(c.imageBytes, c.filename, "$sender · $time")
+                is MessageContent.FileMedia -> if (c.mimeType.startsWith("video/", ignoreCase = true) && c.dataBytes != null) {
+                    m.id to MediaViewerContent.Video(c.dataBytes, c.filename, "$sender · $time")
+                } else null
+                else -> null
+            }
+        }
+    }
+
+    fun openMediaAtMessage(msgId: String, fallback: MediaViewerContent) {
+        val idx = chatMediaGallery.indexOfFirst { it.first == msgId }
+        if (idx >= 0) {
+            mediaViewerItems = chatMediaGallery.map { it.second }
+            mediaViewerStartIndex = idx
+        } else {
+            mediaViewerItems = listOf(fallback)
+            mediaViewerStartIndex = 0
+        }
+    }
 
     val messagesById = remember(messages) { messages.associateBy { it.id } }
-    val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isPollVote) }
     val pollResults = remember(messages) { calculatePollResults(messages) }
+
+    val renderItems = remember(visibleMessages, strings.todayLabel, strings.yesterdayLabel) {
+        buildChatRenderItems(visibleMessages, strings.todayLabel, strings.yesterdayLabel)
+    }
 
     val hasExpiring = remember(messages) { messages.any { it.expiresAt != null } }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -154,28 +262,98 @@ fun ChatViewScreen(
         }
     }
 
-    LaunchedEffect(visibleMessages.size) {
-        if (visibleMessages.isNotEmpty()) {
-            listState.animateScrollToItem(visibleMessages.size - 1)
+    // Smart auto-scroll + unread count while scrolled up
+    var lastSeenCount by remember(chatId) { mutableIntStateOf(visibleMessages.size) }
+    var unseenWhileScrolledUp by remember(chatId) { mutableIntStateOf(0) }
+
+    val isNearBottom by remember {
+        derivedStateOf {
+            val total = renderItems.size
+            if (total == 0) true
+            else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= total - 3
+            }
+        }
+    }
+
+    LaunchedEffect(isNearBottom) {
+        if (isNearBottom) unseenWhileScrolledUp = 0
+    }
+
+    LaunchedEffect(visibleMessages.size, renderItems.size) {
+        if (renderItems.isNotEmpty()) {
+            val added = (visibleMessages.size - lastSeenCount).coerceAtLeast(0)
+            lastSeenCount = visibleMessages.size
+            val latest = visibleMessages.lastOrNull()
+            if (isNearBottom || latest?.isOutgoing == true || added == 0) {
+                listState.animateScrollToItem(renderItems.lastIndex)
+                unseenWhileScrolledUp = 0
+            } else {
+                unseenWhileScrolledUp += added
+            }
+        }
+    }
+
+    // Floating sticky date pill visibility while scrolling
+    var showFloatingDate by remember { mutableStateOf(false) }
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && renderItems.isNotEmpty()) {
+            showFloatingDate = true
+        } else if (showFloatingDate) {
+            delay(1200L)
+            showFloatingDate = false
+        }
+    }
+    val topVisibleDayLabel by remember {
+        derivedStateOf {
+            val idx = listState.firstVisibleItemIndex.coerceIn(0, (renderItems.size - 1).coerceAtLeast(0))
+            renderItems.getOrNull(idx)?.dayLabel.orEmpty()
+        }
+    }
+
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) {
+            delay(1000L)
+            highlightedMessageId = null
+        }
+    }
+
+    fun jumpToMessage(targetId: String) {
+        val targetIndex = renderItems.indexOfFirst { item ->
+            when (item) {
+                is ChatRenderItem.SingleBubble -> item.message.id == targetId
+                is ChatRenderItem.AlbumCluster -> item.messages.any { it.id == targetId }
+                is ChatRenderItem.DateSeparator -> false
+            }
+        }
+        if (targetIndex >= 0) {
+            scope.launch {
+                listState.animateScrollToItem(targetIndex)
+                highlightedMessageId = targetId
+            }
         }
     }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) onSendMedia(uris)
+        if (uris.isNotEmpty()) onSendMedia(uris, "")
     }
 
-    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
     val dismissThresholdPx = with(density) { 92.dp.toPx() }
     val edgeDragOffset = remember(chatId) { Animatable(0f) }
+    var crossedBackThreshold by remember(chatId) { mutableStateOf(false) }
 
     BackHandler(
-        enabled = mediaViewer == null && !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet
-    ) { onBack() }
+        enabled = contextMenuMessage != null || mediaViewerItems.isEmpty() && !showAttachmentSheet &&
+            !showPollDialog && !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet && messageInfoTarget == null
+    ) {
+        if (contextMenuMessage != null) contextMenuMessage = null else onBack()
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
@@ -186,326 +364,504 @@ fun ChatViewScreen(
                     translationX = if (isRtl) -edgeDragOffset.value else edgeDragOffset.value
                 },
             topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = {
-                        haptics.tap()
-                        onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
-                    }
-                },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AvatarView(
-                            title = chatTitle,
-                            seed = chatId,
-                            avatarBase64 = avatarBase64,
-                            isGroup = isGroup,
-                            size = 38.dp,
-                            modifier = Modifier.clickable(enabled = !avatarBase64.isNullOrBlank()) {
-                                haptics.tap()
-                                avatarBase64?.let { encoded ->
-                                    runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()?.let { bytes ->
-                                        mediaViewer = MediaViewerContent.Image(bytes, chatTitle, chatSubtitle)
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            haptics.tap()
+                            onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
+                        }
+                    },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptics.tap()
+                                    showPeerInfoSheet = true
+                                }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            AvatarView(
+                                title = chatTitle,
+                                seed = chatId,
+                                avatarBase64 = avatarBase64,
+                                isGroup = isGroup,
+                                isSavedMessages = isSelfChat,
+                                isVerifiedRing = isVerified,
+                                size = 38.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = chatTitle,
+                                        color = palette.textPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (!isGroup && !isSelfChat && isVerified) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = AppIcons.VerifiedUser,
+                                            contentDescription = null,
+                                            tint = palette.connected,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = chatSubtitle,
+                                        color = palette.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (disappearingTtlSeconds != null) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(palette.accentSoft)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Icon(
+                                                AppIcons.Hourglass,
+                                                contentDescription = null,
+                                                tint = palette.accent,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            Text(
+                                                text = formatShortTtl(disappearingTtlSeconds),
+                                                color = palette.accent,
+                                                style = TabularMonoStyle.copy(fontSize = 10.sp)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = chatTitle,
-                                color = palette.textPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = chatSubtitle,
-                                color = palette.textSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
-                    }
-                },
-                actions = {
-                    Box {
-                        IconButton(onClick = { showOverflow = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More", tint = palette.textPrimary)
-                        }
-                        DropdownMenu(
-                            expanded = showOverflow,
-                            onDismissRequest = { showOverflow = false },
-                            modifier = Modifier.background(palette.surface)
-                        ) {
-                            if (!isGroup && !isSelfChat) {
-                                DropdownMenuItem(
-                                    text = { Text(strings.safetyCodeAction, color = palette.textPrimary) },
-                                    leadingIcon = { Icon(AppIcons.VerifiedUser, contentDescription = null, tint = palette.connected) },
-                                    onClick = { showOverflow = false; onOpenSafetyCode() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(strings.disappearingTimerAction, color = palette.textPrimary) },
-                                    leadingIcon = { Icon(AppIcons.Hourglass, contentDescription = null, tint = palette.accent) },
-                                    onClick = { showOverflow = false; showTtlSheet = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(strings.introduceContactAction, color = palette.textPrimary) },
-                                    leadingIcon = { Icon(AppIcons.Handshake, contentDescription = null, tint = palette.accent) },
-                                    onClick = { showOverflow = false; showIntroduceDialog = true }
-                                )
+                    },
+                    actions = {
+                        Box {
+                            IconButton(onClick = {
+                                haptics.tap()
+                                showOverflow = true
+                            }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = strings.peerInfoTitle, tint = palette.textPrimary)
                             }
-                            DropdownMenuItem(
-                                text = { Text(strings.clearHistory, color = palette.textPrimary) },
-                                onClick = { showOverflow = false; onClearHistory() }
-                            )
-                            if (!isGroup && !isSelfChat && !isMessageRequest && !isOutgoingRequestPending) {
-                                DropdownMenuItem(
-                                    text = { Text(strings.clearForBothAction, color = palette.error) },
-                                    onClick = { showOverflow = false; showClearBothConfirm = true }
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isGroup) strings.leaveGroupAction else strings.deleteContactAction,
-                                        color = palette.error
+                            DropdownMenu(
+                                expanded = showOverflow,
+                                onDismissRequest = { showOverflow = false },
+                                modifier = Modifier.background(palette.surfaceElevated)
+                            ) {
+                                if (!isGroup && !isSelfChat) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.safetyCodeAction, color = palette.textPrimary) },
+                                        leadingIcon = { Icon(AppIcons.VerifiedUser, contentDescription = null, tint = palette.connected) },
+                                        onClick = { haptics.tap(); showOverflow = false; onOpenSafetyCode() }
                                     )
-                                },
-                                onClick = { showOverflow = false; onDeleteOrLeaveChat() }
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = palette.background
-                )
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(palette.chatBackground)
-                .padding(innerPadding)
-                .imePadding()
-        ) {
-            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
-            AnimatedVisibility(
-                visible = keyChangedWarning && !isGroup,
-                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
-            ) {
-                Surface(
-                    color = palette.error.copy(alpha = 0.12f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.keyChangedWarningText,
-                            color = palette.textPrimary,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
-                            Text(strings.verifyNowBtn, color = palette.error, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                        TextButton(onClick = { haptics.tick(); onDismissKeyWarning() }) {
-                            Text(strings.dismissBtn, color = palette.textSecondary, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = isMessageRequest,
-                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
-            ) {
-                Surface(
-                    color = palette.error.copy(alpha = 0.12f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        Text(
-                            text = strings.unverifiedRequestNotice,
-                            color = palette.textPrimary,
-                            fontSize = 12.sp
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { haptics.reject(); onDeclineMessageRequest() }) {
-                                Text(strings.declineRequestBtn, color = palette.error)
-                            }
-                            TextButton(onClick = { haptics.confirm(); onAcceptMessageRequest() }) {
-                                Text(strings.acceptRequestBtn, color = palette.accent, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                if (visibleMessages.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = palette.textTertiary,
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = strings.emptyChatMessagesTitle,
-                            color = palette.textPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = strings.emptyChatMessagesSubtitle,
-                            color = palette.textSecondary,
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(visibleMessages, key = { it.id }) { msg ->
-                            MessageBubble(
-                                message = msg,
-                                replyTargetMessage = msg.replyToId?.let { messagesById[it] },
-                                playbackState = playbackState,
-                                nowMs = nowMs,
-                                onManualDecrypt = { onManualDecrypt(msg) },
-                                onAudioPlayPause = onAudioPlayPause,
-                                onAudioSeek = onAudioSeek,
-                                onReplyToMessage = { replyingTo = it },
-                                onAcceptIntroduction = onAcceptIntroduction,
-                                pollResult = pollResults[msg.id] ?: PollResult(emptyMap(), 0),
-                                votedOptionId = localPollVoteOptionId(messages, msg.id),
-                                onPollVote = onPollVote,
-                                onOpenImage = { bytes, title ->
-                                    val time = GhostKeyUtils.formatClockTime(msg.timestamp)
-                                    val sender = if (msg.isOutgoing) "You" else (msg.senderAlias ?: chatTitle)
-                                    mediaViewer = MediaViewerContent.Image(bytes, title, "$sender · $time")
-                                },
-                                onOpenVideo = { bytes, title ->
-                                    val time = GhostKeyUtils.formatClockTime(msg.timestamp)
-                                    val sender = if (msg.isOutgoing) "You" else (msg.senderAlias ?: chatTitle)
-                                    mediaViewer = MediaViewerContent.Video(bytes, title, "$sender · $time")
+                                    DropdownMenuItem(
+                                        text = { Text(strings.disappearingTimerAction, color = palette.textPrimary) },
+                                        leadingIcon = { Icon(AppIcons.Hourglass, contentDescription = null, tint = palette.accent) },
+                                        onClick = { haptics.tap(); showOverflow = false; showTtlSheet = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(strings.introduceContactAction, color = palette.textPrimary) },
+                                        leadingIcon = { Icon(AppIcons.Handshake, contentDescription = null, tint = palette.accent) },
+                                        onClick = { haptics.tap(); showOverflow = false; showIntroduceDialog = true }
+                                    )
                                 }
+                                DropdownMenuItem(
+                                    text = { Text(strings.clearHistory, color = palette.textPrimary) },
+                                    leadingIcon = { Icon(ExtraIcons.DeleteOutline, contentDescription = null, tint = palette.textSecondary) },
+                                    onClick = { haptics.tick(); showOverflow = false; onClearHistory() }
+                                )
+                                if (!isGroup && !isSelfChat && !isMessageRequest && !isOutgoingRequestPending) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.clearForBothAction, color = palette.error) },
+                                        onClick = { haptics.heavy(); showOverflow = false; showClearBothConfirm = true }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (isGroup) strings.leaveGroupAction else strings.deleteContactAction,
+                                            color = palette.error
+                                        )
+                                    },
+                                    onClick = { haptics.heavy(); showOverflow = false; onDeleteOrLeaveChat() }
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = palette.frostedBar
+                    )
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.chatBackground)
+                    .padding(innerPadding)
+                    .imePadding()
+            ) {
+                HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+
+                AnimatedVisibility(
+                    visible = keyChangedWarning && !isGroup,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+                ) {
+                    Surface(
+                        color = palette.errorSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.keyChangedWarningText,
+                                color = palette.textPrimary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f)
                             )
+                            TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
+                                Text(strings.verifyNowBtn, color = palette.error, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { haptics.tick(); onDismissKeyWarning() }) {
+                                Text(strings.dismissBtn, color = palette.textSecondary, fontSize = 12.sp)
+                            }
                         }
                     }
                 }
-            }
 
-            AnimatedVisibility(
-                visible = replyingTo != null,
-                enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(180)),
-                exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(150)) + fadeOut(tween(120))
-            ) {
-                replyingTo?.let { target ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.surface)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                AnimatedVisibility(
+                    visible = isMessageRequest,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+                ) {
+                    Surface(
+                        color = palette.errorSoft,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Text(
+                                text = strings.unverifiedRequestNotice,
+                                color = palette.textPrimary,
+                                fontSize = 12.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { haptics.reject(); onDeclineMessageRequest() }) {
+                                    Text(strings.declineRequestBtn, color = palette.error)
+                                }
+                                TextButton(onClick = { haptics.confirm(); onAcceptMessageRequest() }) {
+                                    Text(strings.acceptRequestBtn, color = palette.accent, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    // Procedural Telegram-style Canvas Wallpaper
+                    ChatWallpaperCanvas(
+                        tint = palette.chatPatternTint,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (visibleMessages.isEmpty()) {
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(palette.accent)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${strings.replyPrefix} ${if (target.isOutgoing) "You" else (target.senderAlias ?: chatTitle)}",
-                                color = palette.accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = target.previewText(""),
-                                color = palette.textSecondary,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = palette.frostedBar,
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .widthIn(max = 310.dp)
+                                    .border(0.75.dp, palette.divider, RoundedCornerShape(22.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    OwlyMascot(
+                                        mood = if (isVerified) OwlyMood.VERIFIED else OwlyMood.LOCKED,
+                                        size = 76.dp
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = strings.emptyChatMessagesTitle,
+                                        color = palette.textPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = strings.emptyChatMessagesSubtitle,
+                                        color = palette.textSecondary,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (!isGroup && !isSelfChat && !isVerified) {
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        FilledTonalButton(
+                                            onClick = {
+                                                haptics.tap()
+                                                onOpenSafetyCode()
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = palette.accentSoft,
+                                                contentColor = palette.accent
+                                            )
+                                        ) {
+                                            Icon(AppIcons.VerifiedUser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(strings.safetyCodeAction, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        IconButton(onClick = {
-                            haptics.tick()
-                            replyingTo = null
-                        }) {
-                            Icon(Icons.Default.Close, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 14.dp)
+                        ) {
+                            items(renderItems, key = { it.stableKey }) { item ->
+                                when (item) {
+                                    is ChatRenderItem.DateSeparator -> {
+                                        DatePillRow(label = item.dayLabel)
+                                    }
+                                    is ChatRenderItem.AlbumCluster -> {
+                                        MediaAlbumBubble(
+                                            messages = item.messages,
+                                            position = item.position,
+                                            nowMs = nowMs,
+                                            onOpenImage = { msg, bytes, title ->
+                                                val time = GhostKeyUtils.formatClockTime(msg.timestamp)
+                                                val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
+                                                openMediaAtMessage(msg.id, MediaViewerContent.Image(bytes, title, "$sender · $time"))
+                                            },
+                                            onLongPressMenu = { msg -> contextMenuMessage = msg }
+                                        )
+                                    }
+                                    is ChatRenderItem.SingleBubble -> {
+                                        val msg = item.message
+                                        MessageBubble(
+                                            message = msg,
+                                            position = item.position,
+                                            replyTargetMessage = msg.replyToId?.let { messagesById[it] },
+                                            playbackState = playbackState,
+                                            nowMs = nowMs,
+                                            isHighlighted = highlightedMessageId == msg.id,
+                                            onManualDecrypt = { onManualDecrypt(msg) },
+                                            onAudioPlayPause = onAudioPlayPause,
+                                            onAudioSeek = onAudioSeek,
+                                            onReplyToMessage = { replyingTo = it },
+                                            onLongPressMenu = { contextMenuMessage = it },
+                                            onJumpToMessage = ::jumpToMessage,
+                                            onFileClick = { messageInfoTarget = it },
+                                            onAcceptIntroduction = onAcceptIntroduction,
+                                            pollResult = pollResults[msg.id] ?: PollResult(emptyMap(), 0),
+                                            votedOptionId = localPollVoteOptionId(messages, msg.id),
+                                            onPollVote = onPollVote,
+                                            onOpenImage = { bytes, title ->
+                                                val time = GhostKeyUtils.formatClockTime(msg.timestamp)
+                                                val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
+                                                openMediaAtMessage(msg.id, MediaViewerContent.Image(bytes, title, "$sender · $time"))
+                                            },
+                                            onOpenVideo = { bytes, title ->
+                                                val time = GhostKeyUtils.formatClockTime(msg.timestamp)
+                                                val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
+                                                openMediaAtMessage(msg.id, MediaViewerContent.Video(bytes, title, "$sender · $time"))
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Floating Sticky Date Pill while scrolling
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showFloatingDate && topVisibleDayLabel.isNotBlank(),
+                            enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.88f, animationSpec = GhostSprings.snappy()),
+                            exit = fadeOut(tween(220)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp)
+                        ) {
+                            DateHeaderBadge(label = topVisibleDayLabel)
+                        }
+
+                        // Scroll-to-Bottom FAB with Unread Badge
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !isNearBottom,
+                            enter = scaleIn(initialScale = 0.6f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
+                            exit = scaleOut(targetScale = 0.6f) + fadeOut(tween(120)),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(14.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.TopCenter) {
+                                Surface(
+                                    onClick = {
+                                        haptics.tap()
+                                        scope.launch {
+                                            if (renderItems.isNotEmpty()) {
+                                                listState.animateScrollToItem(renderItems.lastIndex)
+                                            }
+                                            unseenWhileScrolledUp = 0
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = palette.frostedBar,
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier
+                                        .padding(top = if (unseenWhileScrolledUp > 0) 8.dp else 0.dp)
+                                        .size(42.dp)
+                                        .border(0.75.dp, palette.divider, CircleShape)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = ExtraIcons.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                                if (unseenWhileScrolledUp > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.accent)
+                                            .padding(horizontal = 5.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (unseenWhileScrolledUp > 99) "99+" else unseenWhileScrolledUp.toString(),
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            val canCompose = (!isMessageRequest || canReplyToMessageRequest) &&
-                (!isOutgoingRequestPending || canSendUnverified)
-            if (canCompose) {
-                ChatComposerBar(
-                    inputText = inputText,
-                    onInputChange = { inputText = it },
-                    isRecordingAudio = isRecordingAudio,
-                    recordElapsedMs = recordElapsedMs,
-                    onAttachClick = { showAttachmentSheet = true },
-                    onMicClick = onMicClick,
-                    onSendClick = {
-                        val toSend = inputText
-                        val replyId = replyingTo?.id
-                        inputText = ""
-                        replyingTo = null
-                        onSendMessage(toSend, replyId)
-                    },
-                    onStopRecording = onStopRecording,
-                    onCancelRecording = onCancelRecording
-                )
-            } else {
-                Text(
-                    text = if (isOutgoingRequestPending) strings.waitingForContactAcceptance else strings.requestReplyDisabled,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    textAlign = TextAlign.Center
-                )
+                AnimatedVisibility(
+                    visible = replyingTo != null,
+                    enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(150)) + fadeOut(tween(120))
+                ) {
+                    replyingTo?.let { target ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.surface)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.accent)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${strings.replyPrefix} ${if (target.isOutgoing) strings.youLabel else (target.senderAlias ?: chatTitle)}",
+                                    color = palette.accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = target.previewText(strings.attachmentFallbackLabel),
+                                    color = palette.textSecondary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = {
+                                haptics.tick()
+                                replyingTo = null
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+                            }
+                        }
+                    }
+                }
+
+                val canCompose = (!isMessageRequest || canReplyToMessageRequest) &&
+                    (!isOutgoingRequestPending || canSendUnverified)
+                if (canCompose) {
+                    ChatComposerBar(
+                        inputText = inputText,
+                        onInputChange = { inputText = it },
+                        isRecordingAudio = isRecordingAudio,
+                        recordElapsedMs = recordElapsedMs,
+                        onAttachClick = { showAttachmentSheet = true },
+                        onMicClick = onMicClick,
+                        onSendClick = {
+                            val toSend = inputText
+                            val replyId = replyingTo?.id
+                            inputText = ""
+                            replyingTo = null
+                            onSendMessage(toSend, replyId)
+                        },
+                        onStopRecording = onStopRecording,
+                        onCancelRecording = onCancelRecording
+                    )
+                } else {
+                    Text(
+                        text = if (isOutgoingRequestPending) strings.waitingForContactAcceptance else strings.requestReplyDisabled,
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
-    }
 
-        // Telegram-style interactive edge swipe-back strip on screen start edge
+        // Telegram-style interactive edge swipe-back strip with tactile threshold detent
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -513,14 +869,22 @@ fun ChatViewScreen(
                 .width(24.dp)
                 .draggable(
                     orientation = Orientation.Horizontal,
-                    enabled = mediaViewer == null && !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet,
+                    enabled = mediaViewerItems.isEmpty() && contextMenuMessage == null &&
+                        !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet,
                     state = rememberDraggableState { delta ->
                         val directional = if (isRtl) -delta else delta
                         val next = (edgeDragOffset.value + directional).coerceIn(0f, screenWidthPx)
+                        if (!crossedBackThreshold && next >= dismissThresholdPx) {
+                            crossedBackThreshold = true
+                            haptics.detent()
+                        } else if (crossedBackThreshold && next < dismissThresholdPx * 0.85f) {
+                            crossedBackThreshold = false
+                        }
                         scope.launch { edgeDragOffset.snapTo(next) }
                     },
                     onDragStopped = { velocity ->
                         val directionalVel = if (isRtl) -velocity else velocity
+                        crossedBackThreshold = false
                         scope.launch {
                             if (edgeDragOffset.value >= dismissThresholdPx || directionalVel > 650f) {
                                 haptics.tap()
@@ -533,12 +897,50 @@ fun ChatViewScreen(
                     }
                 )
         )
+
+        // Telegram-style Long-Press Bubble Context Menu Overlay
+        androidx.compose.animation.AnimatedVisibility(
+            visible = contextMenuMessage != null,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(130))
+        ) {
+            contextMenuMessage?.let { targetMsg ->
+                MessageContextMenuOverlay(
+                    message = targetMsg,
+                    replyTargetMessage = targetMsg.replyToId?.let { messagesById[it] },
+                    playbackState = playbackState,
+                    nowMs = nowMs,
+                    onDismiss = { contextMenuMessage = null },
+                    onReply = {
+                        contextMenuMessage = null
+                        replyingTo = targetMsg
+                    },
+                    onCopy = {
+                        val copyable = extractCopyableText(targetMsg)
+                        contextMenuMessage = null
+                        if (!copyable.isNullOrBlank()) {
+                            onCopyText(strings.copyAction, copyable)
+                            onShowToast(strings.copiedNotice)
+                        }
+                    },
+                    onInfo = {
+                        contextMenuMessage = null
+                        messageInfoTarget = targetMsg
+                    },
+                    onDelete = {
+                        contextMenuMessage = null
+                        onDeleteMessage(targetMsg.id)
+                    }
+                )
+            }
+        }
     }
 
-    mediaViewer?.let { content ->
+    if (mediaViewerItems.isNotEmpty()) {
         MediaViewerDialog(
-            content = content,
-            onDismiss = { mediaViewer = null }
+            items = mediaViewerItems,
+            initialIndex = mediaViewerStartIndex,
+            onDismiss = { mediaViewerItems = emptyList() }
         )
     }
 
@@ -578,8 +980,51 @@ fun ChatViewScreen(
         )
     }
 
+    if (showPeerInfoSheet) {
+        PeerInfoSheet(
+            chatTitle = chatTitle,
+            chatSubtitle = chatSubtitle,
+            chatId = chatId,
+            avatarBase64 = avatarBase64,
+            isGroup = isGroup,
+            isSelfChat = isSelfChat,
+            isVerified = isVerified,
+            peerDropId = peerDropId,
+            peerFingerprint = peerFingerprint,
+            disappearingTtlSeconds = disappearingTtlSeconds,
+            onOpenSafetyCode = {
+                showPeerInfoSheet = false
+                onOpenSafetyCode()
+            },
+            onOpenTimer = {
+                showPeerInfoSheet = false
+                showTtlSheet = true
+            },
+            onIntroduce = {
+                showPeerInfoSheet = false
+                showIntroduceDialog = true
+            },
+            onClearHistory = {
+                showPeerInfoSheet = false
+                onClearHistory()
+            },
+            onCopyText = { label, value ->
+                onCopyText(label, value)
+                onShowToast(strings.copiedNotice)
+            },
+            onDismiss = { showPeerInfoSheet = false }
+        )
+    }
+
+    messageInfoTarget?.let { msg ->
+        MessageDetailsSheet(
+            message = msg,
+            onDismiss = { messageInfoTarget = null }
+        )
+    }
+
     if (showTtlSheet) {
-        DisappearingTimerDialog(
+        DisappearingTimerSheet(
             currentTtl = disappearingTtlSeconds,
             onSelect = { sec ->
                 onSetDisappearingTimer(sec)
@@ -602,28 +1047,441 @@ fun ChatViewScreen(
     }
 
     if (showClearBothConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearBothConfirm = false },
-            containerColor = palette.surface,
-            title = { Text(strings.clearForBothConfirmTitle, color = palette.error, fontWeight = FontWeight.Bold) },
-            text = { Text(strings.clearForBothConfirmBody, color = palette.textPrimary, fontSize = 14.sp) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showClearBothConfirm = false
-                        onClearForBoth()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.error, contentColor = Color.White)
-                ) {
-                    Text(strings.clearForBothAction, fontWeight = FontWeight.Bold)
-                }
+        GhostDialogCard(
+            onDismiss = { showClearBothConfirm = false },
+            title = strings.clearForBothConfirmTitle,
+            body = strings.clearForBothConfirmBody,
+            confirmText = strings.clearForBothAction,
+            cancelText = strings.cancelBtn,
+            onConfirm = {
+                showClearBothConfirm = false
+                onClearForBoth()
             },
-            dismissButton = {
-                TextButton(onClick = { showClearBothConfirm = false }) {
-                    Text(strings.cancelBtn, color = palette.textSecondary)
+            isDestructive = true
+        )
+    }
+}
+
+@Composable
+private fun ChatWallpaperCanvas(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val step = 68.dp.toPx()
+        val stroke = Stroke(width = 1.25.dp.toPx())
+        val cols = (size.width / step).toInt() + 2
+        val rows = (size.height / step).toInt() + 2
+        for (row in 0..rows) {
+            val rowOffset = if (row % 2 == 0) 0f else step * 0.5f
+            for (col in -1..cols) {
+                val cx = col * step + rowOffset
+                val cy = row * step
+                when ((row * 3 + col).mod(4)) {
+                    0 -> {
+                        // Subtle Tor onion ring motif
+                        drawCircle(tint, radius = 10.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                        drawCircle(tint, radius = 5.5.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                    }
+                    1 -> {
+                        // Subtle minimalist lock motif
+                        val w = 11.dp.toPx()
+                        val h = 8.5.dp.toPx()
+                        drawArc(
+                            color = tint,
+                            startAngle = 180f,
+                            sweepAngle = 180f,
+                            useCenter = false,
+                            topLeft = Offset(cx - w * 0.3f, cy - h * 0.9f),
+                            size = Size(w * 0.6f, h * 0.9f),
+                            style = stroke
+                        )
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = Offset(cx - w / 2f, cy - h * 0.35f),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+                            style = stroke
+                        )
+                    }
+                    2 -> {
+                        // Subtle key motif
+                        drawCircle(tint, radius = 4.5.dp.toPx(), center = Offset(cx - 5.dp.toPx(), cy), style = stroke)
+                        drawLine(tint, Offset(cx - 0.5.dp.toPx(), cy), Offset(cx + 8.dp.toPx(), cy), strokeWidth = stroke.width)
+                        drawLine(tint, Offset(cx + 5.dp.toPx(), cy), Offset(cx + 5.dp.toPx(), cy + 3.dp.toPx()), strokeWidth = stroke.width)
+                    }
+                    else -> {
+                        // Subtle Owly geometric eyes motif
+                        drawCircle(tint, radius = 4.2.dp.toPx(), center = Offset(cx - 4.2.dp.toPx(), cy), style = stroke)
+                        drawCircle(tint, radius = 4.2.dp.toPx(), center = Offset(cx + 4.2.dp.toPx(), cy), style = stroke)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DatePillRow(label: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        DateHeaderBadge(label = label)
+    }
+}
+
+@Composable
+private fun DateHeaderBadge(label: String) {
+    val palette = GhostTheme.colors
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = palette.frostedBar,
+        shadowElevation = 2.dp,
+        modifier = Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+    ) {
+        Text(
+            text = label,
+            color = palette.textSecondary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
         )
+    }
+}
+
+@Composable
+private fun MessageContextMenuOverlay(
+    message: ChatMessage,
+    replyTargetMessage: ChatMessage?,
+    playbackState: PlaybackState,
+    nowMs: Long,
+    onDismiss: () -> Unit,
+    onReply: () -> Unit,
+    onCopy: () -> Unit,
+    onInfo: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val copyableText = remember(message) { extractCopyableText(message) }
+    val isOut = message.isOutgoing
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.scrim)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(horizontal = 14.dp, vertical = 28.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = if (isOut) Alignment.End else Alignment.Start
+        ) {
+            // Non-interactive preview of the selected bubble
+            MessageBubble(
+                message = message,
+                position = BubblePosition.SINGLE,
+                replyTargetMessage = replyTargetMessage,
+                playbackState = playbackState,
+                nowMs = nowMs,
+                isInteractive = false,
+                onManualDecrypt = {}
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = palette.surfaceElevated,
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .widthIn(min = 200.dp, max = 250.dp)
+                    .border(0.75.dp, palette.divider, RoundedCornerShape(18.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    ContextMenuActionRow(
+                        icon = ExtraIcons.Reply,
+                        label = strings.replyPrefix,
+                        tint = palette.textPrimary,
+                        onClick = { haptics.tap(); onReply() }
+                    )
+                    if (!copyableText.isNullOrBlank()) {
+                        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+                        ContextMenuActionRow(
+                            icon = AppIcons.ContentCopy,
+                            label = strings.copyAction,
+                            tint = palette.textPrimary,
+                            onClick = { haptics.confirm(); onCopy() }
+                        )
+                    }
+                    HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+                    ContextMenuActionRow(
+                        icon = ExtraIcons.InfoOutline,
+                        label = strings.messageInfoAction,
+                        tint = palette.accent,
+                        onClick = { haptics.tap(); onInfo() }
+                    )
+                    HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+                    ContextMenuActionRow(
+                        icon = ExtraIcons.DeleteOutline,
+                        label = strings.deleteMessageAction,
+                        tint = palette.error,
+                        onClick = { haptics.heavy(); onDelete() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextMenuActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(text = label, color = tint, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun PeerInfoSheet(
+    chatTitle: String,
+    chatSubtitle: String,
+    chatId: String,
+    avatarBase64: String?,
+    isGroup: Boolean,
+    isSelfChat: Boolean,
+    isVerified: Boolean,
+    peerDropId: String,
+    peerFingerprint: String,
+    disappearingTtlSeconds: Long?,
+    onOpenSafetyCode: () -> Unit,
+    onOpenTimer: () -> Unit,
+    onIntroduce: () -> Unit,
+    onClearHistory: () -> Unit,
+    onCopyText: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.peerInfoTitle,
+        headerIcon = AppIcons.VerifiedUser,
+        headerIconTint = if (isVerified) palette.connected else palette.accent
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surfaceVariant.copy(alpha = 0.6f))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AvatarView(
+                title = chatTitle,
+                seed = chatId,
+                avatarBase64 = avatarBase64,
+                isGroup = isGroup,
+                isSavedMessages = isSelfChat,
+                isVerifiedRing = isVerified,
+                size = 58.dp
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = chatTitle,
+                    color = palette.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = chatSubtitle,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp
+                )
+                if (!isGroup && !isSelfChat) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isVerified) palette.connectedSoft else palette.connectingSoft
+                    ) {
+                        Text(
+                            text = if (isVerified) strings.peerVerifiedBadge else strings.peerUnverifiedBadge,
+                            color = if (isVerified) palette.connected else palette.connecting,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (peerFingerprint.isNotBlank() || peerDropId.isNotBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (peerDropId.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.confirm()
+                                onCopyText(strings.dropIdLabel, peerDropId)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.dropIdLabel, color = palette.textSecondary, fontSize = 11.sp)
+                            Text(peerDropId, color = palette.textPrimary, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (peerFingerprint.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.confirm()
+                                onCopyText(strings.fingerprintLabel, peerFingerprint)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.fingerprintLabel, color = palette.textSecondary, fontSize = 11.sp)
+                            Text(peerFingerprint.chunked(4).joinToString(" "), color = palette.textPrimary, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2)
+                        }
+                        Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        if (!isGroup && !isSelfChat) {
+            SettingsActionRow(
+                icon = AppIcons.VerifiedUser,
+                title = strings.safetyCodeAction,
+                onClick = onOpenSafetyCode,
+                iconTint = palette.connected
+            )
+            SettingsDivider()
+            SettingsActionRow(
+                icon = AppIcons.Hourglass,
+                title = strings.disappearingTimerAction,
+                subtitle = disappearingTtlSeconds?.let { formatShortTtl(it) } ?: strings.timerOff,
+                onClick = onOpenTimer,
+                iconTint = palette.accent
+            )
+            SettingsDivider()
+            SettingsActionRow(
+                icon = AppIcons.Handshake,
+                title = strings.introduceContactAction,
+                onClick = onIntroduce,
+                iconTint = palette.accent
+            )
+            SettingsDivider()
+        }
+        SettingsActionRow(
+            icon = ExtraIcons.DeleteOutline,
+            title = strings.clearHistory,
+            onClick = onClearHistory,
+            iconTint = palette.error,
+            titleColor = palette.error
+        )
+    }
+}
+
+@Composable
+private fun MessageDetailsSheet(
+    message: ChatMessage,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+
+    val sigLabel = when (message.signatureStatus) {
+        SignatureStatus.VERIFIED -> strings.signatureVerified
+        else -> strings.signatureUnverified
+    }
+    val sigColor = if (message.signatureStatus == SignatureStatus.VERIFIED) palette.connected else palette.textSecondary
+    val transportLabel = when (message.deliveryState) {
+        DeliveryState.DELIVERED_LAN -> strings.transportLanMesh
+        DeliveryState.RELAYED_BLE_MESH -> strings.transportBleMesh
+        DeliveryState.QUEUED -> strings.transportQueued
+        DeliveryState.FAILED -> strings.transportFailed
+        DeliveryState.SENT_RELAY, DeliveryState.NONE -> strings.transportTorRelay
+    }
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.messageDetailsTitle,
+        headerIcon = ExtraIcons.InfoOutline,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surface)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DetailRow(strings.signatureLabel, sigLabel, sigColor)
+            if (!message.signerFingerprint.isNullOrBlank()) {
+                DetailRow(strings.fingerprintLabel, message.signerFingerprint.chunked(4).joinToString(" "), palette.textPrimary)
+            }
+            DetailRow(strings.transportLabel, transportLabel, palette.accent)
+            val content = message.content
+            if (content is MessageContent.FileMedia) {
+                DetailRow(strings.attachmentFiles, content.filename.ifBlank { strings.attachmentFallbackLabel }, palette.textPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String, valueColor: Color) {
+    val palette = GhostTheme.colors
+    Column {
+        Text(text = label, color = palette.textSecondary, fontSize = 11.5.sp)
+        Text(text = value, color = valueColor, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -649,14 +1507,21 @@ private fun ChatComposerBar(
         durationMs = 550,
         label = "VoiceRecordDot"
     )
+    val recWavePhase = rememberPulseProgress(
+        enabled = isRecordingAudio,
+        min = 0f,
+        max = 6.283f,
+        durationMs = 950,
+        label = "VoiceWavePhase"
+    )
     val attachInteraction = remember { MutableInteractionSource() }
     val sendMicInteraction = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.background)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(palette.frostedBar)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         AnimatedContent(
             targetState = isRecordingAudio,
@@ -672,54 +1537,68 @@ private fun ChatComposerBar(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(26.dp))
                         .background(palette.surface)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .border(0.75.dp, palette.error.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .graphicsLayer {
-                                    scaleX = recDotScale
-                                    scaleY = recDotScale
-                                }
-                                .clip(CircleShape)
-                                .background(palette.error)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${strings.recordingPrefix}: ${GhostKeyUtils.formatDurationMmSs(recordElapsedMs)}",
-                            color = palette.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
-                            haptics.tick()
-                            onCancelRecording()
-                        }) {
-                            Text(strings.cancelBtn, color = palette.error, fontSize = 13.sp)
-                        }
-                        IconButton(
-                            onClick = {
-                                haptics.confirm()
-                                onStopRecording()
-                            },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(palette.accent)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send audio",
-                                tint = palette.accentText,
-                                modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .graphicsLayer {
+                                scaleX = recDotScale
+                                scaleY = recDotScale
+                            }
+                            .clip(CircleShape)
+                            .background(palette.error)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = GhostKeyUtils.formatDurationMmSs(recordElapsedMs),
+                        color = palette.textPrimary,
+                        style = TabularMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(22.dp)
+                    ) {
+                        val bars = 14
+                        val slotW = size.width / bars
+                        val barW = (slotW * 0.5f).coerceAtLeast(2.dp.toPx())
+                        for (i in 0 until bars) {
+                            val amp = 0.3f + 0.65f * abs(sin(recWavePhase + i * 0.7f))
+                            val h = size.height * amp
+                            drawRoundRect(
+                                color = palette.accent.copy(alpha = 0.65f),
+                                topLeft = Offset(i * slotW, (size.height - h) / 2f),
+                                size = Size(barW, h),
+                                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                             )
                         }
+                    }
+                    TextButton(onClick = {
+                        haptics.tick()
+                        onCancelRecording()
+                    }) {
+                        Text(strings.cancelBtn, color = palette.error, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                    IconButton(
+                        onClick = {
+                            haptics.confirm()
+                            onStopRecording()
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = strings.attachmentSend,
+                            tint = palette.accentText,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             } else {
@@ -737,7 +1616,7 @@ private fun ChatComposerBar(
                             .size(42.dp)
                             .pressBounce(attachInteraction, pressedScale = 0.88f)
                     ) {
-                        Icon(AppIcons.AttachFile, contentDescription = "Attach", tint = palette.textSecondary)
+                        Icon(AppIcons.AttachFile, contentDescription = strings.attachmentTitle, tint = palette.textSecondary)
                     }
 
                     OutlinedTextField(
@@ -761,8 +1640,8 @@ private fun ChatComposerBar(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = palette.surface,
                             unfocusedContainerColor = palette.surface,
-                            focusedBorderColor = Color.Transparent,
-                            unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = palette.divider,
+                            unfocusedBorderColor = palette.divider.copy(alpha = 0.6f),
                             focusedTextColor = palette.textPrimary,
                             unfocusedTextColor = palette.textPrimary
                         ),
@@ -785,7 +1664,7 @@ private fun ChatComposerBar(
                                 haptics.heavy()
                                 onMicClick()
                             } else {
-                                haptics.tap()
+                                haptics.confirm()
                                 onSendClick()
                             }
                         },
@@ -806,7 +1685,7 @@ private fun ChatComposerBar(
                         ) { empty ->
                             Icon(
                                 imageVector = if (empty) AppIcons.Mic else Icons.AutoMirrored.Filled.Send,
-                                contentDescription = if (empty) "Record" else "Send",
+                                contentDescription = if (empty) strings.attachmentVoice else strings.attachmentSend,
                                 tint = if (empty) palette.textPrimary else palette.accentText,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -819,7 +1698,7 @@ private fun ChatComposerBar(
 }
 
 @Composable
-private fun DisappearingTimerDialog(
+private fun DisappearingTimerSheet(
     currentTtl: Long?,
     onSelect: (Long?) -> Unit,
     onDismiss: () -> Unit
@@ -835,42 +1714,137 @@ private fun DisappearingTimerDialog(
         86400L to "24h",
         604800L to "7d"
     )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = { Text(strings.timerTitle, color = palette.textPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                options.forEach { (sec, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                haptics.tick()
-                                onSelect(sec)
-                            }
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = currentTtl == sec,
-                            onClick = {
-                                haptics.tick()
-                                onSelect(sec)
-                            },
-                            colors = RadioButtonDefaults.colors(selectedColor = palette.accent)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(label, color = palette.textPrimary, fontSize = 15.sp)
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.timerTitle,
+        headerIcon = AppIcons.Hourglass,
+        headerIconTint = palette.accent
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEach { (sec, label) ->
+                val selected = currentTtl == sec
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) palette.accentSoft else Color.Transparent)
+                        .clickable {
+                            haptics.tick()
+                            onSelect(sec)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) palette.accent else palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected) {
+                        Icon(Icons.Default.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn, color = palette.textSecondary)
+        }
+    }
+}
+
+private fun buildChatRenderItems(
+    messages: List<ChatMessage>,
+    todayLabel: String,
+    yesterdayLabel: String
+): List<ChatRenderItem> {
+    if (messages.isEmpty()) return emptyList()
+    val out = ArrayList<ChatRenderItem>(messages.size + 4)
+    val todayCal = Calendar.getInstance()
+    val msgCal = Calendar.getInstance()
+    val dateFormatter = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+
+    fun dayKeyAndLabel(ts: Long): Pair<Int, String> {
+        msgCal.timeInMillis = ts
+        val key = msgCal.get(Calendar.YEAR) * 1000 + msgCal.get(Calendar.DAY_OF_YEAR)
+        val todayKey = todayCal.get(Calendar.YEAR) * 1000 + todayCal.get(Calendar.DAY_OF_YEAR)
+        val label = when {
+            key == todayKey -> todayLabel
+            todayKey - key == 1 -> yesterdayLabel
+            else -> dateFormatter.format(Date(ts))
+        }
+        return key to label
+    }
+
+    fun sameSenderCluster(a: ChatMessage, b: ChatMessage): Boolean {
+        if (a.isOutgoing != b.isOutgoing) return false
+        if (a.senderAlias != b.senderAlias || a.signerFingerprint != b.signerFingerprint) return false
+        if (abs(a.timestamp - b.timestamp) > 180_000L) return false
+        return dayKeyAndLabel(a.timestamp).first == dayKeyAndLabel(b.timestamp).first
+    }
+
+    // Group consecutive pure ImageMedia from the same sender within 90s into albums
+    val rawEntries = mutableListOf<RawEntry>()
+    var i = 0
+    while (i < messages.size) {
+        val m = messages[i]
+        if (m.content is MessageContent.ImageMedia && m.replyToId == null) {
+            val batch = mutableListOf(m)
+            var j = i + 1
+            while (j < messages.size && batch.size < 10) {
+                val next = messages[j]
+                if (next.content is MessageContent.ImageMedia &&
+                    next.replyToId == null &&
+                    next.isOutgoing == m.isOutgoing &&
+                    next.senderAlias == m.senderAlias &&
+                    abs(next.timestamp - m.timestamp) <= 90_000L
+                ) {
+                    batch.add(next)
+                    j++
+                } else break
+            }
+            if (batch.size >= 2) {
+                rawEntries += RawEntry.Album(batch)
+                i = j
+                continue
             }
         }
-    )
+        rawEntries += RawEntry.One(m)
+        i++
+    }
+
+    var prevDayKey = Int.MIN_VALUE
+    for (idx in rawEntries.indices) {
+        val entry = rawEntries[idx]
+        val (dayKey, dayLabel) = dayKeyAndLabel(entry.lead.timestamp)
+        if (dayKey != prevDayKey) {
+            prevDayKey = dayKey
+            out += ChatRenderItem.DateSeparator("day_$dayKey", dayLabel)
+        }
+        val prevSame = idx > 0 && sameSenderCluster(rawEntries[idx - 1].lead, entry.lead)
+        val nextSame = idx < rawEntries.lastIndex && sameSenderCluster(entry.lead, rawEntries[idx + 1].lead)
+        val pos = when {
+            !prevSame && !nextSame -> BubblePosition.SINGLE
+            !prevSame && nextSame -> BubblePosition.FIRST
+            prevSame && nextSame -> BubblePosition.MIDDLE
+            else -> BubblePosition.LAST
+        }
+        when (entry) {
+            is RawEntry.One -> out += ChatRenderItem.SingleBubble(entry.lead, pos, dayLabel)
+            is RawEntry.Album -> out += ChatRenderItem.AlbumCluster(entry.msgs, pos, dayLabel)
+        }
+    }
+    return out
+}
+
+private fun extractCopyableText(message: ChatMessage): String? = when (val c = message.content) {
+    is MessageContent.Text -> c.text
+    is MessageContent.Poll -> c.question
+    is MessageContent.ContactIntro -> "${c.alias} (${c.dropId})"
+    else -> null
+}
+
+private fun formatShortTtl(seconds: Long): String = when {
+    seconds >= 86400 -> "${seconds / 86400}d"
+    seconds >= 3600 -> "${seconds / 3600}h"
+    seconds >= 60 -> "${seconds / 60}m"
+    else -> "${seconds}s"
 }

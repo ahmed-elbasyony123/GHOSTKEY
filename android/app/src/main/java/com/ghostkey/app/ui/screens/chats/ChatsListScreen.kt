@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -12,20 +13,27 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -37,11 +45,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.data.ChatSummary
@@ -49,6 +67,7 @@ import com.ghostkey.app.data.ContactRequest
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
+import com.ghostkey.app.ui.components.GhostModalSheet
 import com.ghostkey.app.ui.components.OwlyMascot
 import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PrimaryActionButton
@@ -61,15 +80,22 @@ import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.statusColor
+import com.ghostkey.app.ui.theme.statusLabel
 import com.ghostkey.app.util.GhostKeyUtils
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private enum class ChatFilterTab { ALL, PRIVATE, GROUPS }
 
 /**
- * Clean home screen:
- * - "GhostKey" bold title colored directly by connection status
- * - Inline search bar & conditional Private/Group toggle when both exist
- * - Long-press selection bar with Pin, Mute, Archive, and 3-dot overflow menu
+ * Telegram-authentic Chats Home:
+ * - Calm brand header + live interactive Tor/Arti status pill
+ * - Morphing inline search bar (zero vertical list jump)
+ * - Folder tabs with unread badge counters
+ * - Compact 1-line Contact Requests banner opening a dedicated review sheet
+ * - Swipeable chat rows (Pin/Mute on start swipe, Archive/Unarchive on end swipe) with detent haptics
+ * - Staggered FAB Speed-Dial overlay
  */
 @Composable
 fun ChatsListScreen(
@@ -103,11 +129,13 @@ fun ChatsListScreen(
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var showSelectionMenu by remember { mutableStateOf(false) }
     var showFabMenu by remember { mutableStateOf(false) }
+    var showRequestsSheet by remember { mutableStateOf(false) }
 
     val inSelectionMode = selectedIds.isNotEmpty()
 
-    BackHandler(enabled = inSelectionMode || viewingArchived || searchActive) {
+    BackHandler(enabled = showFabMenu || inSelectionMode || viewingArchived || searchActive) {
         when {
+            showFabMenu -> showFabMenu = false
             inSelectionMode -> selectedIds = emptySet()
             searchActive -> {
                 searchActive = false
@@ -122,6 +150,17 @@ fun ChatsListScreen(
     val hasPrivate = remember(activeChats) { activeChats.any { !it.isGroup } }
     val hasGroups = remember(activeChats) { activeChats.any { it.isGroup } }
     val showSegmentToggle = !viewingArchived && hasPrivate && hasGroups
+
+    val folderBadges = remember(activeChats) {
+        val allUnread = activeChats.sumOf { it.unreadCount }
+        val privateUnread = activeChats.filter { !it.isGroup }.sumOf { it.unreadCount }
+        val groupUnread = activeChats.filter { it.isGroup }.sumOf { it.unreadCount }
+        mapOf(
+            ChatFilterTab.ALL to allUnread,
+            ChatFilterTab.PRIVATE to privateUnread,
+            ChatFilterTab.GROUPS to groupUnread
+        )
+    }
 
     LaunchedEffect(showSegmentToggle) {
         if (!showSegmentToggle && filterTab != ChatFilterTab.ALL) {
@@ -145,20 +184,245 @@ fun ChatsListScreen(
         }
     }
 
-    Scaffold(
-        containerColor = palette.background,
-        floatingActionButton = {
-            AnimatedVisibility(
-                visible = !inSelectionMode && !viewingArchived,
-                enter = scaleIn(initialScale = 0.6f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(180)),
-                exit = scaleOut(targetScale = 0.6f) + fadeOut(tween(140))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = palette.background
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = innerPadding.calculateTopPadding())
             ) {
-                val fabRotation by animateFloatAsState(
-                    targetValue = if (showFabMenu) 45f else 0f,
-                    animationSpec = GhostSprings.Bouncy,
-                    label = "FabRotation"
-                )
-                Box(modifier = Modifier.padding(bottom = 86.dp)) {
+                AnimatedContent(
+                    targetState = inSelectionMode,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                    },
+                    label = "ChatsTopBar"
+                ) { selecting ->
+                    if (selecting) {
+                        SelectionTopBar(
+                            selectedCount = selectedIds.size,
+                            showMenu = showSelectionMenu,
+                            onToggleMenu = { showSelectionMenu = it },
+                            onClearSelection = { haptics.tick(); selectedIds = emptySet() },
+                            onPin = {
+                                haptics.confirm()
+                                onTogglePinChats(selectedIds)
+                                selectedIds = emptySet()
+                            },
+                            onMute = {
+                                haptics.tick()
+                                onToggleMuteChats(selectedIds)
+                                selectedIds = emptySet()
+                            },
+                            onArchive = {
+                                haptics.tick()
+                                onToggleArchiveChats(selectedIds)
+                                selectedIds = emptySet()
+                            },
+                            onClearHistory = {
+                                haptics.heavy()
+                                onClearChatsHistory(selectedIds)
+                                selectedIds = emptySet()
+                            },
+                            onDelete = {
+                                haptics.heavy()
+                                onDeleteChats(selectedIds)
+                                selectedIds = emptySet()
+                            },
+                            onSelectAll = {
+                                haptics.tap()
+                                selectedIds = visibleChats.map { it.chatId }.toSet()
+                            }
+                        )
+                    } else {
+                        HomeTopBar(
+                            relayStatus = relayStatus,
+                            viewingArchived = viewingArchived,
+                            archivedCount = archivedChats.size,
+                            searchActive = searchActive,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            onBackFromArchive = { haptics.tap(); viewingArchived = false },
+                            onStatusPillClick = { haptics.tap(); onOpenSecurityDiagnostics() },
+                            onToggleSearch = {
+                                haptics.tap()
+                                searchActive = !searchActive
+                                if (!searchActive) searchQuery = ""
+                            }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showSegmentToggle && !inSelectionMode,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                ) {
+                    SegmentedPillToggle(
+                        options = listOf(
+                            ChatFilterTab.ALL to strings.segmentAll,
+                            ChatFilterTab.PRIVATE to strings.segmentPrivate,
+                            ChatFilterTab.GROUPS to strings.segmentGroup
+                        ),
+                        selected = filterTab,
+                        onSelect = { filterTab = it },
+                        badgeCounts = folderBadges,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = contactRequests.isNotEmpty() && !inSelectionMode && !viewingArchived,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+                ) {
+                    CompactContactRequestsPill(
+                        requests = contactRequests,
+                        onClick = {
+                            haptics.tap()
+                            showRequestsSheet = true
+                        }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = !viewingArchived && archivedChats.isNotEmpty() && !inSelectionMode && searchQuery.isBlank(),
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                ) {
+                    ArchivedFolderRow(
+                        archivedChats = archivedChats,
+                        onClick = {
+                            haptics.tap()
+                            viewingArchived = true
+                        }
+                    )
+                }
+
+                if (visibleChats.isEmpty() && !viewingArchived) {
+                    EmptyChatsState(onAddContact = onNewDirectChat)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 118.dp)
+                    ) {
+                        items(visibleChats, key = { it.chatId }) { chat ->
+                            val isSelected = chat.chatId in selectedIds
+                            SwipeableChatRow(
+                                chat = chat,
+                                isSelected = isSelected,
+                                swipeEnabled = !inSelectionMode,
+                                onPinOrMute = {
+                                    haptics.confirm()
+                                    onTogglePinChats(setOf(chat.chatId))
+                                },
+                                onArchiveToggle = {
+                                    haptics.confirm()
+                                    onToggleArchiveChats(setOf(chat.chatId))
+                                },
+                                onClick = {
+                                    if (inSelectionMode) {
+                                        haptics.tick()
+                                        selectedIds = if (isSelected) selectedIds - chat.chatId else selectedIds + chat.chatId
+                                    } else {
+                                        haptics.tap()
+                                        onSelectChat(chat)
+                                    }
+                                },
+                                onLongClick = {
+                                    haptics.heavy()
+                                    selectedIds = if (isSelected) selectedIds - chat.chatId else selectedIds + chat.chatId
+                                }
+                            )
+                            HorizontalDivider(
+                                color = palette.divider,
+                                modifier = Modifier.padding(start = 80.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // FAB Speed-Dial Dimmed Scrim + Staggered Action Pills
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showFabMenu,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.scrim)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showFabMenu = false }
+                    )
+            )
+        }
+
+        // Bottom-End FAB + Speed-Dial Stack cleanly positioned above NavigationIsland
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 20.dp, bottom = 92.dp),
+            contentAlignment = Alignment.BottomEnd
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showFabMenu,
+                    enter = slideInVertically(GhostSprings.snappy()) { it / 2 } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(120))
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    ) {
+                        SpeedDialActionPill(
+                            label = strings.newEncryptedGroup,
+                            icon = AppIcons.GroupAdd,
+                            iconTint = palette.textPrimary,
+                            onClick = { haptics.tap(); showFabMenu = false; onNewGroupChat() }
+                        )
+                        SpeedDialActionPill(
+                            label = strings.scanQrPair,
+                            icon = AppIcons.QrCodeScanner,
+                            iconTint = palette.connected,
+                            onClick = { haptics.tap(); showFabMenu = false; onPairContactQr() }
+                        )
+                        SpeedDialActionPill(
+                            label = strings.quickPairAction,
+                            icon = AppIcons.Handshake,
+                            iconTint = palette.accent,
+                            onClick = { haptics.tap(); showFabMenu = false; onQuickPairClick() }
+                        )
+                        SpeedDialActionPill(
+                            label = strings.newDirectChat,
+                            icon = AppIcons.PersonAdd,
+                            iconTint = palette.accent,
+                            onClick = { haptics.tap(); showFabMenu = false; onNewDirectChat() }
+                        )
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !inSelectionMode && !viewingArchived,
+                    enter = scaleIn(initialScale = 0.6f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(180)),
+                    exit = scaleOut(targetScale = 0.6f) + fadeOut(tween(140))
+                ) {
+                    val fabRotation by animateFloatAsState(
+                        targetValue = if (showFabMenu) 45f else 0f,
+                        animationSpec = GhostSprings.Bouncy,
+                        label = "FabRotation"
+                    )
                     FloatingActionButton(
                         onClick = {
                             haptics.tap()
@@ -176,242 +440,69 @@ fun ChatsListScreen(
                             modifier = Modifier.graphicsLayer { rotationZ = fabRotation }
                         )
                     }
-                    DropdownMenu(
-                        expanded = showFabMenu,
-                        onDismissRequest = { showFabMenu = false },
-                        modifier = Modifier.background(palette.surface)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(strings.newDirectChat, color = palette.textPrimary) },
-                            leadingIcon = { Icon(AppIcons.PersonAdd, contentDescription = null, tint = palette.accent) },
-                            onClick = {
-                                showFabMenu = false
-                                onNewDirectChat()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(strings.quickPairAction, color = palette.textPrimary) },
-                            leadingIcon = { Icon(AppIcons.Handshake, contentDescription = null, tint = palette.accent) },
-                            onClick = {
-                                showFabMenu = false
-                                onQuickPairClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(strings.scanQrPair, color = palette.textPrimary) },
-                            leadingIcon = { Icon(AppIcons.QrCodeScanner, contentDescription = null, tint = palette.connected) },
-                            onClick = {
-                                showFabMenu = false
-                                onPairContactQr()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(strings.newEncryptedGroup, color = palette.textPrimary) },
-                            leadingIcon = { Icon(AppIcons.GroupAdd, contentDescription = null, tint = palette.textSecondary) },
-                            onClick = {
-                                showFabMenu = false
-                                onNewGroupChat()
-                            }
-                        )
-                    }
                 }
             }
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding())
+    }
+
+    if (showRequestsSheet) {
+        ContactRequestsSheet(
+            requests = contactRequests,
+            onOpen = {
+                showRequestsSheet = false
+                onOpenContactRequest(it)
+            },
+            onAccept = {
+                onAcceptContactRequest(it)
+                if (contactRequests.size <= 1) showRequestsSheet = false
+            },
+            onDecline = {
+                onDeclineContactRequest(it)
+                if (contactRequests.size <= 1) showRequestsSheet = false
+            },
+            onDismiss = { showRequestsSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun SpeedDialActionPill(
+    label: String,
+    icon: ImageVector,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(22.dp),
+        color = palette.surfaceElevated,
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .pressBounce(interaction, pressedScale = 0.94f)
+            .border(0.75.dp, palette.divider, RoundedCornerShape(22.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AnimatedContent(
-                targetState = inSelectionMode,
-                transitionSpec = {
-                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                },
-                label = "ChatsTopBar"
-            ) { selecting ->
-                if (selecting) {
-                    SelectionTopBar(
-                        selectedCount = selectedIds.size,
-                        showMenu = showSelectionMenu,
-                        onToggleMenu = { showSelectionMenu = it },
-                        onClearSelection = { haptics.tick(); selectedIds = emptySet() },
-                        onPin = {
-                            haptics.confirm()
-                            onTogglePinChats(selectedIds)
-                            selectedIds = emptySet()
-                        },
-                        onMute = {
-                            haptics.tick()
-                            onToggleMuteChats(selectedIds)
-                            selectedIds = emptySet()
-                        },
-                        onArchive = {
-                            haptics.tick()
-                            onToggleArchiveChats(selectedIds)
-                            selectedIds = emptySet()
-                        },
-                        onClearHistory = {
-                            haptics.heavy()
-                            onClearChatsHistory(selectedIds)
-                            selectedIds = emptySet()
-                        },
-                        onDelete = {
-                            haptics.heavy()
-                            onDeleteChats(selectedIds)
-                            selectedIds = emptySet()
-                        },
-                        onSelectAll = {
-                            haptics.tap()
-                            selectedIds = visibleChats.map { it.chatId }.toSet()
-                        }
-                    )
-                } else {
-                    HomeTopBar(
-                        relayStatus = relayStatus,
-                        viewingArchived = viewingArchived,
-                        archivedCount = archivedChats.size,
-                        searchActive = searchActive,
-                        onBackFromArchive = { haptics.tap(); viewingArchived = false },
-                        onTitleClick = { haptics.tap(); onOpenSecurityDiagnostics() },
-                        onToggleSearch = {
-                            haptics.tap()
-                            searchActive = !searchActive
-                            if (!searchActive) searchQuery = ""
-                        }
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = searchActive && !inSelectionMode) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text(strings.searchPlaceholder, color = palette.textTertiary, fontSize = 14.sp) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = null, tint = palette.textSecondary)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent,
-                        focusedContainerColor = palette.surface,
-                        unfocusedContainerColor = palette.surface,
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = showSegmentToggle && !inSelectionMode,
-                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+            Text(
+                text = label,
+                color = palette.textPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(iconTint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
             ) {
-                SegmentedPillToggle(
-                    options = listOf(
-                        ChatFilterTab.ALL to strings.segmentAll,
-                        ChatFilterTab.PRIVATE to strings.segmentPrivate,
-                        ChatFilterTab.GROUPS to strings.segmentGroup
-                    ),
-                    selected = filterTab,
-                    onSelect = { filterTab = it },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = !viewingArchived && archivedChats.isNotEmpty() && !inSelectionMode,
-                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptics.tap()
-                                viewingArchived = true
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(palette.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(ExtraIcons.Archive, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "${strings.archivedHeader} (${archivedChats.size})",
-                            color = palette.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 68.dp))
-                }
-            }
-
-            AnimatedVisibility(
-                visible = contactRequests.isNotEmpty() && !inSelectionMode && !viewingArchived,
-                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
-            ) {
-                ContactRequestsBanner(
-                    requests = contactRequests,
-                    onOpen = onOpenContactRequest,
-                    onAccept = onAcceptContactRequest,
-                    onDecline = onDeclineContactRequest
-                )
-            }
-
-            if (visibleChats.isEmpty() && !viewingArchived) {
-                EmptyChatsState(onAddContact = onNewDirectChat)
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 110.dp)
-                ) {
-                    items(visibleChats, key = { it.chatId }) { chat ->
-                        val isSelected = chat.chatId in selectedIds
-                        ChatSummaryRow(
-                            chat = chat,
-                            isSelected = isSelected,
-                            onClick = {
-                                if (inSelectionMode) {
-                                    haptics.tick()
-                                    selectedIds = if (isSelected) selectedIds - chat.chatId else selectedIds + chat.chatId
-                                } else {
-                                    haptics.tap()
-                                    onSelectChat(chat)
-                                }
-                            },
-                            onLongClick = {
-                                haptics.heavy()
-                                selectedIds = if (isSelected) selectedIds - chat.chatId else selectedIds + chat.chatId
-                            }
-                        )
-                        HorizontalDivider(
-                            color = palette.divider,
-                            modifier = Modifier.padding(start = 78.dp)
-                        )
-                    }
-                }
+                Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(17.dp))
             }
         }
     }
@@ -423,53 +514,150 @@ private fun HomeTopBar(
     viewingArchived: Boolean,
     archivedCount: Int,
     searchActive: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onBackFromArchive: () -> Unit,
-    onTitleClick: () -> Unit,
+    onStatusPillClick: () -> Unit,
     onToggleSearch: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
-    val titleColor by animateColorAsState(
-        targetValue = if (viewingArchived) palette.textPrimary else relayStatus.statusColor(palette),
-        animationSpec = tween(300),
-        label = "RelayTitleColor"
+    val focusRequester = remember { FocusRequester() }
+    val statusDotColor = relayStatus.statusColor(palette)
+    val dotPulse = rememberPulseProgress(
+        enabled = relayStatus == RelayStatus.BUILDING_CIRCUIT,
+        min = 0.78f,
+        max = 1.26f,
+        durationMs = 800,
+        label = "TorStatusDotPulse"
     )
+    val statusPillBg = when (relayStatus) {
+        RelayStatus.CONNECTED -> palette.connectedSoft
+        RelayStatus.BUILDING_CIRCUIT -> palette.connectingSoft
+        RelayStatus.ORBOT_NOT_RUNNING,
+        RelayStatus.TIMED_OUT,
+        RelayStatus.AUTH_FAILED -> palette.errorSoft
+        RelayStatus.DISCONNECTED -> palette.surfaceVariant
+    }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (viewingArchived) {
-            IconButton(onClick = onBackFromArchive) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
-            }
-            Text(
-                text = "${strings.archivedHeader} ($archivedCount)",
-                color = palette.textPrimary,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            Text(
-                text = strings.chatsTitle,
-                color = titleColor,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onTitleClick)
-            )
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            runCatching { focusRequester.requestFocus() }
         }
+    }
 
-        IconButton(onClick = onToggleSearch) {
-            Icon(
-                imageVector = if (searchActive) Icons.Default.Close else Icons.Default.Search,
-                contentDescription = strings.searchPlaceholder,
-                tint = palette.textPrimary
-            )
+    AnimatedContent(
+        targetState = searchActive && !viewingArchived,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+        label = "HomeHeaderMorph"
+    ) { searching ->
+        if (searching) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(23.dp))
+                    .background(palette.surface)
+                    .border(0.75.dp, palette.divider, RoundedCornerShape(23.dp))
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onToggleSearch, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester),
+                    decorationBox = { inner ->
+                        if (searchQuery.isEmpty()) {
+                            Text(strings.searchPlaceholder, color = palette.textTertiary, fontSize = 14.5.sp)
+                        }
+                        inner()
+                    }
+                )
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = strings.cancelBtn, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (viewingArchived) {
+                    IconButton(onClick = onBackFromArchive) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
+                    }
+                    Text(
+                        text = "${strings.archivedHeader} ($archivedCount)",
+                        color = palette.textPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = strings.chatsTitle,
+                                color = palette.textPrimary,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Surface(
+                                onClick = onStatusPillClick,
+                                shape = RoundedCornerShape(14.dp),
+                                color = statusPillBg
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .graphicsLayer {
+                                                scaleX = dotPulse
+                                                scaleY = dotPulse
+                                            }
+                                            .clip(CircleShape)
+                                            .background(statusDotColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = relayStatus.statusLabel(strings),
+                                        color = statusDotColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                IconButton(onClick = onToggleSearch) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = strings.searchPlaceholder,
+                        tint = palette.textPrimary
+                    )
+                }
+            }
         }
     }
 }
@@ -489,6 +677,7 @@ private fun SelectionTopBar(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -507,36 +696,263 @@ private fun SelectionTopBar(
             modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onPin) {
-            Icon(ExtraIcons.Pin, contentDescription = "Pin", tint = palette.textPrimary)
+            Icon(ExtraIcons.Pin, contentDescription = strings.pinAction, tint = palette.textPrimary)
         }
         IconButton(onClick = onMute) {
-            Icon(ExtraIcons.NotificationsOff, contentDescription = "Mute", tint = palette.textPrimary)
+            Icon(ExtraIcons.NotificationsOff, contentDescription = strings.muteAction, tint = palette.textPrimary)
         }
         IconButton(onClick = onArchive) {
-            Icon(ExtraIcons.Archive, contentDescription = "Archive", tint = palette.textPrimary)
+            Icon(ExtraIcons.Archive, contentDescription = strings.archiveAction, tint = palette.textPrimary)
         }
         Box {
-            IconButton(onClick = { onToggleMenu(true) }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = palette.textPrimary)
+            IconButton(onClick = { haptics.tap(); onToggleMenu(true) }) {
+                Icon(Icons.Default.MoreVert, contentDescription = strings.peerInfoTitle, tint = palette.textPrimary)
             }
             DropdownMenu(
                 expanded = showMenu,
                 onDismissRequest = { onToggleMenu(false) },
-                modifier = Modifier.background(palette.surface)
+                modifier = Modifier.background(palette.surfaceElevated)
             ) {
                 DropdownMenuItem(
                     text = { Text(strings.selectAll, color = palette.textPrimary) },
-                    onClick = { onToggleMenu(false); onSelectAll() }
+                    onClick = { haptics.tap(); onToggleMenu(false); onSelectAll() }
                 )
                 DropdownMenuItem(
                     text = { Text(strings.clearHistory, color = palette.textPrimary) },
-                    onClick = { onToggleMenu(false); onClearHistory() }
+                    onClick = { haptics.tick(); onToggleMenu(false); onClearHistory() }
                 )
                 DropdownMenuItem(
                     text = { Text(strings.deleteChat, color = palette.error) },
-                    onClick = { onToggleMenu(false); onDelete() }
+                    onClick = { haptics.heavy(); onToggleMenu(false); onDelete() }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ArchivedFolderRow(
+    archivedChats: List<ChatSummary>,
+    onClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val previewNames = remember(archivedChats) {
+        archivedChats.take(3).joinToString(", ") { it.title }
+    }
+    val unread = remember(archivedChats) { archivedChats.sumOf { it.unreadCount } }
+
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(palette.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(ExtraIcons.Archive, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.archivedHeader,
+                    color = palette.textPrimary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (previewNames.isNotBlank()) {
+                    Text(
+                        text = previewNames,
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (unread > 0) {
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 22.dp, minHeight = 20.dp)
+                        .clip(CircleShape)
+                        .background(palette.textTertiary)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (unread > 99) "99+" else unread.toString(),
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                Text(
+                    text = archivedChats.size.toString(),
+                    color = palette.textTertiary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 80.dp))
+    }
+}
+
+@Composable
+private fun CompactContactRequestsPill(
+    requests: List<ContactRequest>,
+    onClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val previewNames = remember(requests) { requests.take(2).joinToString(", ") { it.alias } }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = palette.accentSoft,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .border(0.75.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(AppIcons.Handshake, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${strings.pendingRequestsChip} (${requests.size})",
+                    color = palette.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (previewNames.isNotBlank()) {
+                    Text(
+                        text = previewNames,
+                        color = palette.textSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwipeableChatRow(
+    chat: ChatSummary,
+    isSelected: Boolean,
+    swipeEnabled: Boolean,
+    onPinOrMute: () -> Unit,
+    onArchiveToggle: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val thresholdPx = with(density) { 64.dp.toPx() }
+    val maxPullPx = with(density) { 86.dp.toPx() }
+    val offsetX = remember(chat.chatId) { Animatable(0f) }
+    var crossedDetent by remember(chat.chatId) { mutableStateOf(false) }
+
+    val directionalOffset = if (isRtl) -offsetX.value else offsetX.value
+    val isPinSwipe = directionalOffset > 0f
+    val progress = (abs(offsetX.value) / thresholdPx).coerceIn(0f, 1f)
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        if (abs(offsetX.value) > 2f) {
+            val bgColor = if (isPinSwipe) palette.accent else palette.textSecondary
+            val icon = if (isPinSwipe) ExtraIcons.Pin else {
+                if (chat.isArchived) ExtraIcons.Unarchive else ExtraIcons.Archive
+            }
+            val label = if (isPinSwipe) {
+                if (chat.isPinned) strings.unpinAction else strings.pinAction
+            } else {
+                if (chat.isArchived) strings.unarchiveAction else strings.archiveAction
+            }
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(bgColor.copy(alpha = 0.88f))
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = if (isPinSwipe) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.graphicsLayer {
+                        val s = 0.78f + progress * 0.28f
+                        scaleX = s
+                        scaleY = s
+                    }
+                ) {
+                    Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .background(palette.background)
+                .then(
+                    if (swipeEnabled) {
+                        Modifier.draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { delta ->
+                                val next = (offsetX.value + delta).coerceIn(-maxPullPx, maxPullPx)
+                                if (!crossedDetent && abs(next) >= thresholdPx) {
+                                    crossedDetent = true
+                                    haptics.detent()
+                                } else if (crossedDetent && abs(next) < thresholdPx * 0.85f) {
+                                    crossedDetent = false
+                                }
+                                scope.launch { offsetX.snapTo(next) }
+                            },
+                            onDragStopped = {
+                                val firePin = directionalOffset >= thresholdPx
+                                val fireArchive = directionalOffset <= -thresholdPx
+                                crossedDetent = false
+                                scope.launch {
+                                    if (firePin) onPinOrMute()
+                                    else if (fireArchive) onArchiveToggle()
+                                    offsetX.animateTo(0f, GhostSprings.Bouncy)
+                                }
+                            }
+                        )
+                    } else Modifier
+                )
+        ) {
+            ChatSummaryRow(
+                chat = chat,
+                isSelected = isSelected,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
         }
     }
 }
@@ -551,6 +967,7 @@ private fun ChatSummaryRow(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val interaction = remember { MutableInteractionSource() }
     val rowBg by animateColorAsState(
         targetValue = if (isSelected) palette.selectionHighlight else Color.Transparent,
         animationSpec = tween(180),
@@ -565,8 +982,14 @@ private fun ChatSummaryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressBounce(interaction, pressedScale = 0.985f)
             .background(rowBg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -576,7 +999,9 @@ private fun ChatSummaryRow(
                 seed = chat.chatId,
                 avatarBase64 = chat.avatarBase64,
                 isGroup = chat.isGroup,
-                size = 50.dp
+                isSavedMessages = chat.isSelfChat,
+                isVerifiedRing = chat.isVerified,
+                size = 52.dp
             )
             androidx.compose.animation.AnimatedVisibility(
                 visible = isSelected,
@@ -588,10 +1013,11 @@ private fun ChatSummaryRow(
                     modifier = Modifier
                         .size(20.dp)
                         .clip(CircleShape)
-                        .background(palette.accent),
+                        .background(palette.accent)
+                        .border(1.5.dp, palette.background, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                 }
             }
         }
@@ -628,7 +1054,7 @@ private fun ChatSummaryRow(
                     if (chat.keyChangedWarning) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(14.dp))
-                    } else if (!chat.isGroup && chat.isVerified) {
+                    } else if (!chat.isGroup && !chat.isSelfChat && chat.isVerified) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(AppIcons.VerifiedUser, contentDescription = null, tint = palette.connected, modifier = Modifier.size(14.dp))
                     }
@@ -688,88 +1114,92 @@ private fun ChatSummaryRow(
 }
 
 @Composable
-private fun ContactRequestsBanner(
+private fun ContactRequestsSheet(
     requests: List<ContactRequest>,
     onOpen: (String) -> Unit,
     onAccept: (String) -> Unit,
-    onDecline: (String) -> Unit
+    onDecline: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = "${strings.messageRequestsTitle} (${requests.size})",
+        headerIcon = AppIcons.Handshake,
+        headerIconTint = palette.accent
     ) {
-        requests.forEach { req ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.surface)
-                    .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                    .clickable {
-                        haptics.tap()
-                        onOpen(req.dropId)
-                    }
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(AppIcons.VerifiedUser, contentDescription = null, tint = palette.connected, modifier = Modifier.size(18.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${strings.contactRequestsHeader}: ${req.alias}",
-                            color = palette.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = req.fingerprint.chunked(4).take(4).joinToString(" ") + "...",
-                            color = palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                        )
-                    }
-                    TextButton(
-                        onClick = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            requests.forEach { req ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.surface)
+                        .border(0.75.dp, palette.divider, RoundedCornerShape(16.dp))
+                        .clickable {
                             haptics.tap()
                             onOpen(req.dropId)
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(strings.openRequestBtn, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        }
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            haptics.reject()
-                            onDecline(req.dropId)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(strings.declineRequestBtn, color = palette.error, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AvatarView(
+                            title = req.alias,
+                            seed = req.dropId,
+                            avatarBase64 = req.avatarBase64,
+                            size = 42.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = req.alias,
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = req.fingerprint.chunked(4).take(4).joinToString(" ") + "...",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        TextButton(onClick = {
+                            haptics.tap()
+                            onOpen(req.dropId)
+                        }) {
+                            Text(strings.openRequestBtn, color = palette.accent, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                    Button(
-                        onClick = {
-                            haptics.confirm()
-                            onAccept(req.dropId)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(strings.acceptRequestBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        OutlinedButton(
+                            onClick = {
+                                haptics.reject()
+                                onDecline(req.dropId)
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(strings.declineRequestBtn, color = palette.error, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = {
+                                haptics.confirm()
+                                onAccept(req.dropId)
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White)
+                        ) {
+                            Text(strings.acceptRequestBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

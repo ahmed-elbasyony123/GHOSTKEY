@@ -20,6 +20,11 @@ import com.ghostkey.app.crypto.StandalonePgpEngine
 import com.ghostkey.app.data.Contact
 import com.ghostkey.app.data.GroupChat
 import com.ghostkey.app.data.GroupMember
+import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.AvatarView
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import java.util.UUID
 
@@ -31,130 +36,139 @@ fun CreateGroupDialog(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     var groupName by remember { mutableStateOf("") }
     val selectedDropIds = remember { mutableStateListOf<String>() }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = {
-            Text(
-                text = strings.newEncryptedGroup,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = palette.textPrimary
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.newEncryptedGroup,
+        subtitle = strings.createGroupGuide,
+        headerIcon = AppIcons.GroupAdd,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 440.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = groupName,
+                onValueChange = { groupName = it; errorText = null },
+                label = { Text(strings.groupNameLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    "Every group message is individually encrypted and signed for each member.",
-                    fontSize = 12.sp,
-                    color = palette.textSecondary,
-                    lineHeight = 16.sp
-                )
 
-                OutlinedTextField(
-                    value = groupName,
-                    onValueChange = { groupName = it; errorText = null },
-                    label = { Text("Group Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (contacts.isNotEmpty()) {
+            if (contacts.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        "Members",
+                        text = strings.membersSectionLabel,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.textPrimary
                     )
-
-                    contacts.forEach { contact ->
-                        val isSelected = selectedDropIds.contains(contact.dropId)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) palette.selectionHighlight else palette.surfaceVariant)
-                                .clickable {
-                                    if (isSelected) selectedDropIds.remove(contact.dropId)
-                                    else selectedDropIds.add(contact.dropId)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { checked ->
-                                    if (checked) selectedDropIds.add(contact.dropId)
-                                    else selectedDropIds.remove(contact.dropId)
-                                },
-                                colors = CheckboxDefaults.colors(checkedColor = palette.accent)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column {
-                                Text(contact.alias, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    "ID: ${contact.dropId.take(10)}...",
-                                    color = palette.textSecondary,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Text("No contacts available yet.", fontSize = 12.sp, color = palette.textSecondary)
-                }
-
-                if (errorText != null) {
-                    Text(errorText!!, color = palette.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (groupName.isBlank()) {
-                        errorText = "Please enter a group name"
-                        return@Button
-                    }
-                    val groupId = UUID.randomUUID().toString()
-                    val groupReadToken = StandalonePgpEngine.randomHex32()
-                    val groupDropId = StandalonePgpEngine.deriveDropId(groupReadToken)
-                    val groupKey = GroupCrypto.generateGroupKey()
-                    val members = contacts.filter { selectedDropIds.contains(it.dropId) }.map {
-                        GroupMember(it.dropId, it.alias, it.publicKeyArmored, it.fingerprint)
-                    }
-                    onCreateGroup(
-                        GroupChat(
-                            id = groupId,
-                            name = groupName.trim(),
-                            groupDropId = groupDropId,
-                            groupReadToken = groupReadToken,
-                            sharedKeyBase64 = groupKey,
-                            members = members,
-                            isAdmin = true
+                    if (selectedDropIds.isNotEmpty()) {
+                        Text(
+                            text = "${selectedDropIds.size} ${strings.selectedCountSuffix}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.accent
                         )
-                    )
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.accentText)
-            ) {
-                Text("Create", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                contacts.forEach { contact ->
+                    val isSelected = selectedDropIds.contains(contact.dropId)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isSelected) palette.selectionHighlight else palette.surface)
+                            .clickable {
+                                haptics.tick()
+                                if (isSelected) selectedDropIds.remove(contact.dropId)
+                                else selectedDropIds.add(contact.dropId)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        AvatarView(
+                            title = contact.alias,
+                            seed = contact.dropId,
+                            avatarBase64 = contact.avatarBase64,
+                            isVerifiedRing = contact.isVerified,
+                            size = 38.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(contact.alias, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${contact.dropId.take(10)}...",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = { checked ->
+                                haptics.tick()
+                                if (checked) selectedDropIds.add(contact.dropId)
+                                else selectedDropIds.remove(contact.dropId)
+                            },
+                            colors = CheckboxDefaults.colors(checkedColor = palette.accent)
+                        )
+                    }
+                }
+            } else {
+                Text(strings.noContactsAvailable, fontSize = 12.5.sp, color = palette.textSecondary)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn, color = palette.textSecondary)
+
+            if (errorText != null) {
+                Text(errorText!!, color = palette.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
-    )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        PrimaryActionButton(
+            text = strings.createAction,
+            enabled = groupName.isNotBlank(),
+            onClick = {
+                if (groupName.isBlank()) {
+                    haptics.reject()
+                    errorText = strings.groupNameLabel
+                    return@PrimaryActionButton
+                }
+                haptics.confirm()
+                val groupId = UUID.randomUUID().toString()
+                val groupReadToken = StandalonePgpEngine.randomHex32()
+                val groupDropId = StandalonePgpEngine.deriveDropId(groupReadToken)
+                val groupKey = GroupCrypto.generateGroupKey()
+                val members = contacts.filter { selectedDropIds.contains(it.dropId) }.map {
+                    GroupMember(it.dropId, it.alias, it.publicKeyArmored, it.fingerprint)
+                }
+                onCreateGroup(
+                    GroupChat(
+                        id = groupId,
+                        name = groupName.trim(),
+                        groupDropId = groupDropId,
+                        groupReadToken = groupReadToken,
+                        sharedKeyBase64 = groupKey,
+                        members = members,
+                        isAdmin = true
+                    )
+                )
+            }
+        )
+    }
 }

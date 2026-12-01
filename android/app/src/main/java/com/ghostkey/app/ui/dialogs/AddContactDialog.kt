@@ -1,12 +1,23 @@
 package com.ghostkey.app.ui.dialogs
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -15,6 +26,9 @@ import androidx.compose.ui.unit.sp
 import com.ghostkey.app.crypto.InPersonPairing
 import com.ghostkey.app.data.Contact
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
 
@@ -26,121 +40,155 @@ fun AddDirectChatDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
     var armoredKey by remember { mutableStateOf("") }
     var alias by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = {
-            Text(
-                text = strings.newDirectChat,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-                color = palette.textPrimary
+    val parsedPreview = remember(armoredKey) {
+        val trimmed = armoredKey.trim()
+        if (trimmed.length < 32) null else runCatching { InPersonPairing.parseContactCard(trimmed) }.getOrNull()
+    }
+
+    LaunchedEffect(parsedPreview?.dropId) {
+        if (parsedPreview != null && parsedPreview.dropId.isNotBlank()) {
+            haptics.confirm()
+        }
+    }
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.newDirectChat,
+        subtitle = strings.addContactGuide,
+        headerIcon = AppIcons.PersonAdd,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OutlinedTextField(
+                value = alias,
+                onValueChange = { alias = it },
+                label = { Text(strings.displayNameLabel) },
+                placeholder = { Text(strings.displayNamePlaceholder, color = palette.textTertiary) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    "Paste the peer's OpenPGP Public Key or Contact Card JSON. Drop ID and fingerprint are verified locally.",
-                    fontSize = 12.sp,
-                    color = palette.textSecondary,
-                    lineHeight = 16.sp
-                )
 
-                OutlinedTextField(
-                    value = alias,
-                    onValueChange = { alias = it },
-                    label = { Text(strings.displayNameLabel) },
-                    placeholder = { Text("Alice, Bob", color = palette.textTertiary) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            OutlinedTextField(
+                value = armoredKey,
+                onValueChange = {
+                    armoredKey = it
+                    errorText = null
+                },
+                label = { Text(strings.publicKeyBlockLabel) },
+                placeholder = { Text("-----BEGIN PGP PUBLIC KEY BLOCK-----...", color = palette.textTertiary) },
+                minLines = 4,
+                maxLines = 6,
+                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                OutlinedTextField(
-                    value = armoredKey,
-                    onValueChange = {
+            OutlinedButton(
+                onClick = {
+                    haptics.tap()
+                    GhostKeyUtils.readClipboardText(context)?.takeIf { it.isNotBlank() }?.let {
                         armoredKey = it
                         errorText = null
-                    },
-                    label = { Text("PGP Public Key Block") },
-                    placeholder = { Text("-----BEGIN PGP PUBLIC KEY BLOCK-----...", color = palette.textTertiary) },
-                    minLines = 4,
-                    maxLines = 6,
-                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        GhostKeyUtils.readClipboardText(context)?.takeIf { it.isNotBlank() }?.let {
-                            armoredKey = it
-                            errorText = null
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(AppIcons.ContentPaste, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Paste From Clipboard", fontSize = 13.sp)
-                }
-
-                if (errorText != null) {
-                    Text(
-                        text = errorText!!,
-                        color = palette.error,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    try {
-                        val trimmed = armoredKey.trim()
-                        if (trimmed.isBlank()) {
-                            errorText = "Please paste a public key"
-                            return@Button
-                        }
-                        val card = InPersonPairing.parseContactCard(trimmed)
-                            ?: throw IllegalArgumentException("Invalid OpenPGP public key or Contact Card")
-                        if (card.dropId.isBlank()) throw IllegalArgumentException("Key has no Drop-ID")
-                        val cleanAlias = GhostKeyUtils.sanitizeAlias(alias)
-                        val finalAlias = cleanAlias.ifBlank { card.alias.ifBlank { "Peer ${card.fingerprint.take(6)}" } }
-                        onAddContact(
-                            Contact(
-                                id = card.dropId,
-                                alias = finalAlias,
-                                dropId = card.dropId,
-                                publicKeyArmored = card.publicKeyArmored,
-                                fingerprint = card.fingerprint
-                            )
-                        )
-                    } catch (e: Exception) {
-                        errorText = e.message ?: "Invalid OpenPGP public key"
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.accentText)
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(strings.addContactBtn, fontWeight = FontWeight.SemiBold)
+                Icon(AppIcons.ContentPaste, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(strings.pasteFromClipboardBtn, fontSize = 13.sp)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn, color = palette.textSecondary)
+
+            AnimatedVisibility(
+                visible = parsedPreview != null && parsedPreview.dropId.isNotBlank(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                parsedPreview?.let { card ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.connectedSoft)
+                            .border(0.75.dp, palette.connected.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.connected, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = card.alias.ifBlank { strings.peerDetectedTitle },
+                                color = palette.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${strings.dropIdLabel}: ${card.dropId.take(14)}...",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (errorText != null) {
+                Text(
+                    text = errorText!!,
+                    color = palette.error,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
-    )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        PrimaryActionButton(
+            text = strings.addContactBtn,
+            enabled = armoredKey.isNotBlank(),
+            onClick = {
+                try {
+                    val trimmed = armoredKey.trim()
+                    if (trimmed.isBlank()) {
+                        haptics.reject()
+                        errorText = strings.addContactGuide
+                        return@PrimaryActionButton
+                    }
+                    val card = InPersonPairing.parseContactCard(trimmed)
+                        ?: throw IllegalArgumentException(strings.addContactGuide)
+                    if (card.dropId.isBlank()) throw IllegalArgumentException(strings.addContactGuide)
+                    val cleanAlias = GhostKeyUtils.sanitizeAlias(alias)
+                    val finalAlias = cleanAlias.ifBlank { card.alias.ifBlank { "${strings.peerLabel} ${card.fingerprint.take(6)}" } }
+                    haptics.confirm()
+                    onAddContact(
+                        Contact(
+                            id = card.dropId,
+                            alias = finalAlias,
+                            dropId = card.dropId,
+                            publicKeyArmored = card.publicKeyArmored,
+                            fingerprint = card.fingerprint
+                        )
+                    )
+                } catch (e: Exception) {
+                    haptics.reject()
+                    errorText = e.message ?: strings.connectionFailedPrefix
+                }
+            }
+        )
+    }
 }

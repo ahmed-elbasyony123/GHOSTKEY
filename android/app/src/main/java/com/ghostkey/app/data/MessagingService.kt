@@ -87,6 +87,11 @@ internal class MessagingService(
         _messages.update { list -> list.filterNot { it.chatId == chatId } }
     }
 
+    fun deleteMessageById(messageId: String) {
+        _messages.value.firstOrNull { it.id == messageId }?.zeroOut()
+        _messages.update { list -> list.filterNot { it.id == messageId } }
+    }
+
     fun reapExpiredMessages(now: Long = System.currentTimeMillis()): Boolean {
         val expired = _messages.value.filter { it.isExpired(now) }
         if (expired.isEmpty()) return false

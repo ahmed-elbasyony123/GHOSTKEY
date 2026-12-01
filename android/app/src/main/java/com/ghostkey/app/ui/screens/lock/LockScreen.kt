@@ -1,7 +1,6 @@
 package com.ghostkey.app.ui.screens.lock
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,39 +9,37 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.InAppNumericKeypad
 import com.ghostkey.app.ui.components.OwlyMascot
 import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PinCodeBoxes
 import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.motion.GhostBitmapCache
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
- * Clean Lock Screen using the shared in-app keypad (guards against 3rd-party keyboard logging
- * and handles silent Duress PIN panic wipe identically to normal unlock attempts).
+ * Clean Lock Screen using the shared LTR-locked in-app keypad (guards against 3rd-party keyboard
+ * logging, handles silent Duress PIN panic wipe, places biometric unlock right in the bottom-left
+ * keypad slot when input is empty, and supports optional scrambled digit ordering).
  */
 @Composable
 fun LockScreen(
     onUnlock: () -> Unit,
     onDeviceUnlock: () -> Unit,
-    onVerifyPin: (String) -> Boolean
+    onVerifyPin: (String) -> Boolean,
+    scrambleKeypad: Boolean = false
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -51,11 +48,23 @@ fun LockScreen(
     var enteredPin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
     var errorCount by remember { mutableIntStateOf(0) }
+    var unlocked by remember { mutableStateOf(false) }
+
+    val digitsOrder = remember(scrambleKeypad, errorCount) {
+        if (scrambleKeypad) listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9").shuffled()
+        else null
+    }
+
+    LaunchedEffect(Unit) {
+        // Evict volatile image cache whenever the lock curtain rises
+        GhostBitmapCache.clear()
+    }
 
     fun submitPin(pin: String) {
         if (pin.length < 4) return
         if (onVerifyPin(pin)) {
             haptics.confirm()
+            unlocked = true
             onUnlock()
         } else {
             haptics.reject()
@@ -72,6 +81,7 @@ fun LockScreen(
         enteredPin = next
         if (next.length == 6 && onVerifyPin(next)) {
             haptics.confirm()
+            unlocked = true
             onUnlock()
         }
     }
@@ -80,20 +90,25 @@ fun LockScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
-            .padding(horizontal = 24.dp, vertical = 24.dp),
+            .systemBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.weight(0.45f))
+            Spacer(modifier = Modifier.weight(0.42f))
 
             OwlyMascot(
-                mood = OwlyMood.SHY_PIN,
+                mood = when {
+                    unlocked -> OwlyMood.VERIFIED
+                    enteredPin.isNotEmpty() -> OwlyMood.SHY_PIN
+                    else -> OwlyMood.LOCKED
+                },
                 hideEyes = enteredPin.isNotEmpty(),
                 errorTrigger = errorCount,
-                size = 86.dp,
+                size = 88.dp,
                 modifier = Modifier.staggeredEntrance(0)
             )
 
@@ -133,24 +148,53 @@ fun LockScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            AnimatedContent(
-                targetState = isError,
-                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                label = "LockError"
-            ) { err ->
-                if (err) {
-                    Text(
-                        text = strings.invalidPinError,
-                        color = palette.error,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(18.dp))
+            Box(
+                modifier = Modifier.height(22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = isError,
+                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                    label = "LockError"
+                ) { err ->
+                    if (err) {
+                        Text(
+                            text = strings.invalidPinError,
+                            color = palette.error,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(1.dp))
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.5f))
+            Spacer(modifier = Modifier.weight(0.55f))
+
+            // Compact overlay slot for manual submit (4, 5, 7, 8 digit PINs) without pushing keypad up
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = enteredPin.length >= 4 && enteredPin.length != 6,
+                    enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
+                    exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
+                ) {
+                    PrimaryActionButton(
+                        text = strings.continueBtn,
+                        onClick = { submitPin(enteredPin) },
+                        modifier = Modifier
+                            .widthIn(max = 220.dp)
+                            .height(44.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             InAppNumericKeypad(
                 onDigit = ::handleDigit,
@@ -164,38 +208,24 @@ fun LockScreen(
                     enteredPin = ""
                     isError = false
                 },
+                showBiometricKey = enteredPin.isEmpty(),
+                onBiometricClick = onDeviceUnlock,
+                digitsOrder = digitsOrder,
                 modifier = Modifier.staggeredEntrance(3)
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Fixed-height slot prevents the keypad from shifting upward when the 4th digit is typed.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = enteredPin.length >= 4,
-                    enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
-                    exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
-                ) {
-                    PrimaryActionButton(
-                        text = strings.continueBtn,
-                        onClick = { submitPin(enteredPin) },
-                        modifier = Modifier.widthIn(max = 260.dp)
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(8.dp))
 
             TextButton(onClick = {
                 haptics.tap()
                 onDeviceUnlock()
             }) {
-                Icon(AppIcons.Fingerprint, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.deviceLockFallback, color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = strings.deviceLockFallback,
+                    color = palette.textSecondary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }

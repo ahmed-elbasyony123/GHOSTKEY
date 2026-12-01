@@ -7,29 +7,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.components.InAppNumericKeypad
-import com.ghostkey.app.ui.components.OwlyMascot
-import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PinCodeBoxes
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.rtlSlideSign
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
@@ -37,110 +27,63 @@ private const val ONBOARDING_PIN_LENGTH = 6
 
 @Composable
 internal fun PinSetupStep(
-    onBack: () -> Unit,
-    onSkip: () -> Unit,
+    firstPin: String?,
+    currentInput: String,
+    isMismatchError: Boolean,
+    errorCount: Int,
+    isSubmitted: Boolean,
+    onStateChange: (
+        firstPin: String?,
+        currentInput: String,
+        isMismatchError: Boolean,
+        errorCount: Int,
+        isSubmitted: Boolean
+    ) -> Unit,
     onPinConfirmed: (String) -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
-
-    var firstPin by remember { mutableStateOf<String?>(null) }
-    var currentInput by remember { mutableStateOf("") }
-    var isMismatchError by remember { mutableStateOf(false) }
-    var errorCount by remember { mutableIntStateOf(0) }
-    var isSubmitted by remember { mutableStateOf(false) }
+    val slideSign = rtlSlideSign()
 
     val isConfirming = firstPin != null
 
     fun handleDigit(digit: String) {
         if (isSubmitted || currentInput.length >= ONBOARDING_PIN_LENGTH) return
-        isMismatchError = false
         val next = currentInput + digit
-        currentInput = next
         if (next.length == ONBOARDING_PIN_LENGTH) {
             val chosen = firstPin
             if (chosen == null) {
                 haptics.confirm()
-                firstPin = next
-                currentInput = ""
+                onStateChange(next, "", false, errorCount, false)
             } else if (chosen == next) {
                 haptics.confirm()
-                isSubmitted = true
+                onStateChange(chosen, next, false, errorCount, true)
                 onPinConfirmed(next)
             } else {
                 haptics.reject()
-                isMismatchError = true
-                errorCount++
-                firstPin = null
-                currentInput = ""
+                onStateChange(null, "", true, errorCount + 1, false)
             }
+        } else {
+            onStateChange(firstPin, next, false, errorCount, false)
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = {
-                haptics.tap()
-                if (isConfirming) {
-                    firstPin = null
-                    currentInput = ""
-                    isMismatchError = false
-                } else {
-                    onBack()
-                }
-            }) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = strings.backBtn,
-                    tint = palette.textPrimary
-                )
-            }
-
-            TextButton(onClick = {
-                haptics.tick()
-                onSkip()
-            }) {
-                Text(
-                    text = strings.skipBtn,
-                    color = palette.accent,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        OwlyMascot(
-            mood = OwlyMood.SHY_PIN,
-            hideEyes = currentInput.isNotEmpty(),
-            hopTrigger = isConfirming,
-            errorTrigger = errorCount,
-            size = 82.dp,
-            modifier = Modifier.staggeredEntrance(0)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
         AnimatedContent(
             targetState = isConfirming,
             transitionSpec = {
                 if (targetState) {
-                    (slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(150)))
+                    (slideInHorizontally(tween(220)) { slideSign * (it / 2) } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -slideSign * (it / 2) } + fadeOut(tween(150)))
                 } else {
-                    (slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(180)) { it / 2 } + fadeOut(tween(150)))
+                    (slideInHorizontally(tween(220)) { -slideSign * (it / 2) } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { slideSign * (it / 2) } + fadeOut(tween(150)))
                 }
             },
             label = "PinSetupHeader"
@@ -165,14 +108,14 @@ internal fun PinSetupStep(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         PinCodeBoxes(
             pinLength = ONBOARDING_PIN_LENGTH,
             enteredLength = currentInput.length,
             isError = isMismatchError,
             errorKey = errorCount,
-            modifier = Modifier.staggeredEntrance(1)
+            modifier = Modifier.staggeredEntrance(0)
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -206,15 +149,13 @@ internal fun PinSetupStep(
             onDigit = ::handleDigit,
             onBackspace = {
                 if (currentInput.isNotEmpty()) {
-                    currentInput = currentInput.dropLast(1)
-                    isMismatchError = false
+                    onStateChange(firstPin, currentInput.dropLast(1), false, errorCount, false)
                 }
             },
             onClear = {
-                currentInput = ""
-                isMismatchError = false
+                onStateChange(firstPin, "", false, errorCount, false)
             },
-            modifier = Modifier.staggeredEntrance(2)
+            modifier = Modifier.staggeredEntrance(1)
         )
 
         Spacer(modifier = Modifier.height(16.dp))

@@ -19,18 +19,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,19 +51,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -76,12 +74,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.ghostkey.app.ui.AppIcons
-import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.MemoryMediaDataSource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -92,24 +93,44 @@ sealed interface MediaViewerContent {
     data class Video(val bytes: ByteArray, val title: String, val subtitle: String? = null) : MediaViewerContent
 }
 
-/**
- * Fullscreen media viewer modeled directly after WhatsApp & Telegram:
- * - True edge-to-edge immersive window (transparent behind drag, hides system bars on tap)
- * - Swipe UP or DOWN with velocity-fling dismissal that shrinks & rounds media while revealing chat underneath
- * - Double-tap zooms smoothly into the exact tapped point; pinch-to-zoom + bounded pan
- * - Auto-playing video with custom thin scrubber, play/pause center pill, and mute toggle
- */
 @Composable
 fun MediaViewerDialog(
     content: MediaViewerContent,
     onDismiss: () -> Unit
 ) {
-    var visible by remember(content) { mutableStateOf(false) }
-    var isDismissing by remember(content) { mutableStateOf(false) }
-    var chromeVisible by remember(content) { mutableStateOf(true) }
+    MediaViewerDialog(
+        items = listOf(content),
+        initialIndex = 0,
+        onDismiss = onDismiss
+    )
+}
+
+/**
+ * Fullscreen media viewer modeled directly after Telegram:
+ * - Multi-item HorizontalPager across chat photos & videos (locked automatically when zoomed)
+ * - Async bitmap decoding off main thread
+ * - True edge-to-edge immersive window with vertical velocity-fling dismissal + threshold detent haptic
+ * - Double-tap zoom + pinch-to-zoom on images; double-tap +/-5s seek + LTR thin scrubber on videos
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MediaViewerDialog(
+    items: List<MediaViewerContent>,
+    initialIndex: Int = 0,
+    onDismiss: () -> Unit
+) {
+    if (items.isEmpty()) return
+    val safeInitial = initialIndex.coerceIn(0, items.lastIndex)
+    val pagerState = rememberPagerState(initialPage = safeInitial, pageCount = { items.size })
+    val haptics = rememberGhostHaptics()
+
+    var visible by remember(items) { mutableStateOf(false) }
+    var isDismissing by remember(items) { mutableStateOf(false) }
+    var chromeVisible by remember(items) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-    val swipeOffsetY = remember(content) { Animatable(0f) }
-    val canSwipeToDismiss = remember(content) { mutableStateOf(true) }
+    val swipeOffsetY = remember(items) { Animatable(0f) }
+    val canSwipeToDismiss = remember(items) { mutableStateOf(true) }
+    var crossedDismissDetent by remember(items) { mutableStateOf(false) }
 
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
@@ -117,6 +138,7 @@ fun MediaViewerDialog(
 
     val dismissNow: () -> Unit = {
         if (!isDismissing) {
+            haptics.tap()
             isDismissing = true
             visible = false
             scope.launch {
@@ -137,18 +159,20 @@ fun MediaViewerDialog(
         }
     }
 
-    LaunchedEffect(content) {
+    LaunchedEffect(items) {
         visible = true
     }
 
-    val title = when (content) {
-        is MediaViewerContent.Image -> content.title
-        is MediaViewerContent.Video -> content.title
+    val activeItem = items[pagerState.currentPage]
+    val title = when (activeItem) {
+        is MediaViewerContent.Image -> activeItem.title
+        is MediaViewerContent.Video -> activeItem.title
     }
-    val subtitle = when (content) {
-        is MediaViewerContent.Image -> content.subtitle
-        is MediaViewerContent.Video -> content.subtitle
+    val subtitle = when (activeItem) {
+        is MediaViewerContent.Image -> activeItem.subtitle
+        is MediaViewerContent.Video -> activeItem.subtitle
     }
+    val pageCounter = if (items.size > 1) "${pagerState.currentPage + 1} / ${items.size}" else null
 
     Dialog(
         onDismissRequest = dismissNow,
@@ -157,7 +181,6 @@ fun MediaViewerDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        // Configure true transparent immersive window (just like WhatsApp/Telegram)
         val view = LocalView.current
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
         DisposableEffect(dialogWindow) {
@@ -184,7 +207,6 @@ fun MediaViewerDialog(
             }
         }
 
-        // Hide/show system status + navigation bars in sync with chromeVisible
         LaunchedEffect(dialogWindow, chromeVisible) {
             if (dialogWindow != null) {
                 val controller = WindowCompat.getInsetsController(dialogWindow, view)
@@ -220,32 +242,43 @@ fun MediaViewerDialog(
                         if (canSwipeToDismiss.value && !isDismissing) {
                             val tracker = VelocityTracker()
                             detectVerticalDragGestures(
-                                onDragStart = { tracker.resetTracking() },
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    crossedDismissDetent = false
+                                },
                                 onVerticalDrag = { change, dragAmount ->
                                     tracker.addPosition(change.uptimeMillis, change.position)
-                                    scope.launch {
-                                        swipeOffsetY.snapTo(swipeOffsetY.value + dragAmount)
+                                    val nextY = swipeOffsetY.value + dragAmount
+                                    if (!crossedDismissDetent && abs(nextY) >= dismissThresholdPx) {
+                                        crossedDismissDetent = true
+                                        haptics.detent()
+                                    } else if (crossedDismissDetent && abs(nextY) < dismissThresholdPx * 0.85f) {
+                                        crossedDismissDetent = false
                                     }
+                                    scope.launch { swipeOffsetY.snapTo(nextY) }
                                 },
                                 onDragEnd = {
+                                    crossedDismissDetent = false
                                     val velocityY = tracker.calculateVelocity().y
                                     val cur = swipeOffsetY.value
                                     if (abs(cur) >= dismissThresholdPx || abs(velocityY) >= 750f) {
+                                        haptics.tap()
                                         flingDismiss(if (abs(cur) > 12f) cur else velocityY)
                                     } else {
                                         scope.launch {
                                             swipeOffsetY.animateTo(
                                                 0f,
-                                                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                                                spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
                                             )
                                         }
                                     }
                                 },
                                 onDragCancel = {
+                                    crossedDismissDetent = false
                                     scope.launch {
                                         swipeOffsetY.animateTo(
                                             0f,
-                                            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                                            spring<Float>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
                                         )
                                     }
                                 }
@@ -264,20 +297,30 @@ fun MediaViewerDialog(
                         .clip(RoundedCornerShape(cornerRadiusDp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    when (content) {
-                        is MediaViewerContent.Image -> FullscreenImage(
-                            bytes = content.bytes,
-                            title = content.title,
-                            modifier = Modifier.fillMaxSize(),
-                            onSingleTap = { chromeVisible = !chromeVisible },
-                            onSwipeEnabledChange = { canSwipeToDismiss.value = it }
-                        )
-                        is MediaViewerContent.Video -> FullscreenVideo(
-                            bytes = content.bytes,
-                            controlsVisible = chromeVisible && dragDistance < 12f,
-                            onControlsVisibilityChange = { chromeVisible = it },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = canSwipeToDismiss.value && !isDismissing,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (val pageItem = items[page]) {
+                            is MediaViewerContent.Image -> FullscreenImage(
+                                bytes = pageItem.bytes,
+                                title = pageItem.title,
+                                modifier = Modifier.fillMaxSize(),
+                                onSingleTap = {
+                                    haptics.tick()
+                                    chromeVisible = !chromeVisible
+                                },
+                                onSwipeEnabledChange = { canSwipeToDismiss.value = it }
+                            )
+                            is MediaViewerContent.Video -> FullscreenVideo(
+                                bytes = pageItem.bytes,
+                                isActivePage = page == pagerState.currentPage,
+                                controlsVisible = chromeVisible && dragDistance < 12f,
+                                onControlsVisibilityChange = { chromeVisible = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
 
@@ -290,8 +333,38 @@ fun MediaViewerDialog(
                     MediaViewerTopBar(
                         title = title,
                         subtitle = subtitle,
+                        pageCounter = pageCounter,
                         onDismiss = dismissNow
                     )
+                }
+
+                if (activeItem is MediaViewerContent.Image) {
+                    AnimatedVisibility(
+                        visible = chromeVisible && dragDistance < 12f && !isDismissing && !subtitle.isNullOrBlank(),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(150))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                                    )
+                                )
+                                .navigationBarsPadding()
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                        ) {
+                            Text(
+                                text = subtitle.orEmpty(),
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -302,6 +375,7 @@ fun MediaViewerDialog(
 private fun MediaViewerTopBar(
     title: String,
     subtitle: String?,
+    pageCounter: String?,
     onDismiss: () -> Unit
 ) {
     Box(
@@ -350,6 +424,19 @@ private fun MediaViewerTopBar(
                     )
                 }
             }
+            if (!pageCounter.isNullOrBlank()) {
+                MaterialSurface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White.copy(alpha = 0.16f)
+                ) {
+                    Text(
+                        text = pageCounter,
+                        color = Color.White,
+                        style = TabularMonoStyle.copy(fontSize = 11.5.sp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -364,13 +451,24 @@ private fun FullscreenImage(
 ) {
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
-    val bitmap = remember(bytes) { decodeViewerBitmap(bytes) }
+    val bitmapState by produceState<Pair<Boolean, Bitmap?>>(initialValue = false to null, bytes) {
+        val decoded = withContext(Dispatchers.Default) { decodeViewerBitmap(bytes) }
+        value = true to decoded
+    }
+    val (decodedDone, bitmap) = bitmapState
+
     val scope = rememberCoroutineScope()
     val scaleAnim = remember(bytes) { Animatable(1f) }
     val offsetXAnim = remember(bytes) { Animatable(0f) }
     val offsetYAnim = remember(bytes) { Animatable(0f) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
+    if (!decodedDone) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+        }
+        return
+    }
     if (bitmap == null) {
         Text(
             text = strings.mediaViewerImageError,
@@ -400,49 +498,34 @@ private fun FullscreenImage(
         modifier = modifier
             .onSizeChanged { containerSize = it }
             .pointerInput(bytes) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        val canceled = event.changes.any { it.isConsumed }
-                        if (!canceled) {
-                            val activePointers = event.changes.count { it.pressed }
-                            val isMultiTouch = activePointers > 1
-                            val isZoomed = scaleAnim.value > 1.02f
-                            if (isMultiTouch || isZoomed) {
-                                val zoom = event.calculateZoom()
-                                val pan = event.calculatePan()
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                val curScale = scaleAnim.value
-                                val nextScale = (curScale * zoom).coerceIn(1f, 5f)
-                                onSwipeEnabledChange(nextScale <= 1.02f)
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val curScale = scaleAnim.value
+                    val nextScale = (curScale * zoom).coerceIn(1f, 5f)
+                    if (curScale > 1.02f && nextScale <= 1.02f) {
+                        haptics.scrubTick()
+                    }
+                    onSwipeEnabledChange(nextScale <= 1.02f)
 
-                                val center = Offset(size.width / 2f, size.height / 2f)
-                                val zoomRatio = if (curScale > 0f) nextScale / curScale else 1f
-                                val focusShift = (centroid - center) * (1f - zoomRatio)
-                                val target = clampOffset(
-                                    offsetXAnim.value * zoomRatio + focusShift.x + pan.x,
-                                    offsetYAnim.value * zoomRatio + focusShift.y + pan.y,
-                                    nextScale
-                                )
-                                scope.launch {
-                                    scaleAnim.snapTo(nextScale)
-                                    offsetXAnim.snapTo(target.x)
-                                    offsetYAnim.snapTo(target.y)
-                                }
-                                if (zoom != 1f || pan != Offset.Zero) {
-                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                }
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val zoomRatio = if (curScale > 0f) nextScale / curScale else 1f
+                    val focusShift = (centroid - center) * (1f - zoomRatio)
+                    val target = clampOffset(
+                        offsetXAnim.value * zoomRatio + focusShift.x + pan.x,
+                        offsetYAnim.value * zoomRatio + focusShift.y + pan.y,
+                        nextScale
+                    )
+                    scope.launch {
+                        scaleAnim.snapTo(nextScale)
+                        offsetXAnim.snapTo(target.x)
+                        offsetYAnim.snapTo(target.y)
+                    }
                 }
             }
             .pointerInput(bytes) {
                 detectTapGestures(
                     onTap = { onSingleTap() },
                     onDoubleTap = { tapOffset ->
-                        haptics.tap()
+                        haptics.confirm()
                         scope.launch {
                             val spec = tween<Float>(250, easing = FastOutSlowInEasing)
                             if (scaleAnim.value > 1.05f) {
@@ -479,6 +562,7 @@ private fun FullscreenImage(
 @Composable
 private fun FullscreenVideo(
     bytes: ByteArray,
+    isActivePage: Boolean,
     controlsVisible: Boolean,
     onControlsVisibilityChange: (Boolean) -> Unit,
     modifier: Modifier
@@ -496,25 +580,20 @@ private fun FullscreenVideo(
     var positionMs by remember(bytes) { mutableLongStateOf(0L) }
     var videoWidth by remember(bytes) { mutableIntStateOf(0) }
     var videoHeight by remember(bytes) { mutableIntStateOf(0) }
-    var seekBadgeSec by remember(bytes) { mutableIntStateOf(0) }
-    var seekBadgeKey by remember(bytes) { mutableIntStateOf(0) }
+    var seekFlashText by remember(bytes) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(seekBadgeKey) {
-        if (seekBadgeKey > 0) {
-            delay(650L)
-            seekBadgeSec = 0
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage && isPlaying) {
+            runCatching { player?.pause() }
+            isPlaying = false
         }
     }
 
-    fun seekByDelta(deltaMs: Long) {
-        if (durationMs <= 0L) return
-        val current = player?.currentPosition?.toLong()?.coerceAtLeast(0L) ?: positionMs
-        val target = (current + deltaMs).coerceIn(0L, durationMs)
-        positionMs = target
-        player?.let { runCatching { it.seekTo(target.toInt()) } }
-        haptics.tick()
-        seekBadgeSec = (deltaMs / 1000L).toInt()
-        seekBadgeKey++
+    LaunchedEffect(seekFlashText) {
+        if (seekFlashText != null) {
+            delay(650L)
+            seekFlashText = null
+        }
     }
 
     DisposableEffect(bytes) {
@@ -528,9 +607,11 @@ private fun FullscreenVideo(
             videoSurface?.let { surface -> runCatching { mp.setSurface(surface) } }
             val vol = if (isMuted) 0f else 1f
             runCatching { mp.setVolume(vol, vol) }
-            runCatching {
-                mp.start()
-                isPlaying = true
+            if (isActivePage) {
+                runCatching {
+                    mp.start()
+                    isPlaying = true
+                }
             }
         }
         mediaPlayer.setOnVideoSizeChangedListener { _, width, height ->
@@ -581,6 +662,7 @@ private fun FullscreenVideo(
 
     fun togglePlayPause() {
         val currentPlayer = player ?: return
+        haptics.tap()
         if (isPlaying) {
             runCatching { currentPlayer.pause() }
             isPlaying = false
@@ -591,6 +673,7 @@ private fun FullscreenVideo(
     }
 
     fun toggleMute() {
+        haptics.tick()
         val next = !isMuted
         isMuted = next
         val vol = if (next) 0f else 1f
@@ -600,13 +683,20 @@ private fun FullscreenVideo(
     BoxWithConstraints(
         modifier = modifier.pointerInput(bytes, durationMs) {
             detectTapGestures(
-                onTap = { onControlsVisibilityChange(!controlsVisible) },
-                onDoubleTap = { tapOffset ->
-                    when {
-                        tapOffset.x < size.width * 0.40f -> seekByDelta(-10_000L)
-                        tapOffset.x > size.width * 0.60f -> seekByDelta(10_000L)
-                        else -> togglePlayPause()
-                    }
+                onTap = {
+                    haptics.tick()
+                    onControlsVisibilityChange(!controlsVisible)
+                },
+                onDoubleTap = { offset ->
+                    val curPlayer = player ?: return@detectTapGestures
+                    if (!isReady || durationMs <= 0L) return@detectTapGestures
+                    val forward = offset.x > size.width / 2f
+                    val deltaMs = if (forward) 5_000L else -5_000L
+                    val target = (positionMs + deltaMs).coerceIn(0L, durationMs)
+                    haptics.confirm()
+                    positionMs = target
+                    runCatching { curPlayer.seekTo(target.toInt()) }
+                    seekFlashText = if (forward) "+5s" else "-5s"
                 }
             )
         },
@@ -662,6 +752,25 @@ private fun FullscreenVideo(
             modifier = Modifier.size(surfaceWidth, surfaceHeight)
         )
 
+        androidx.compose.animation.AnimatedVisibility(
+            visible = seekFlashText != null,
+            enter = scaleIn(initialScale = 0.7f) + fadeIn(tween(120)),
+            exit = fadeOut(tween(160))
+        ) {
+            MaterialSurface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.Black.copy(alpha = 0.68f)
+            ) {
+                Text(
+                    text = seekFlashText.orEmpty(),
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
+
         when {
             hasError -> Text(strings.mediaViewerVideoError, color = Color.White)
             !isReady -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -669,85 +778,28 @@ private fun FullscreenVideo(
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(strings.mediaViewerLoading, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
             }
-            else -> androidx.compose.animation.AnimatedVisibility(
-                visible = controlsVisible || !isPlaying,
+            else -> AnimatedVisibility(
+                visible = (controlsVisible || !isPlaying) && seekFlashText == null,
                 enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(150)),
                 exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.85f, animationSpec = tween(150))
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                MaterialSurface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.48f),
+                    modifier = Modifier.size(64.dp)
                 ) {
-                    MaterialSurface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clickable(enabled = durationMs > 0L) { seekByDelta(-10_000L) }
+                    IconButton(
+                        onClick = ::togglePlayPause,
+                        enabled = videoSurface != null,
+                        modifier = Modifier.fillMaxSize()
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("-10s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Icon(
+                            imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) strings.mediaViewerPause else strings.mediaViewerPlay,
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
                     }
-
-                    MaterialSurface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.52f),
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                togglePlayPause()
-                            },
-                            enabled = videoSurface != null,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) strings.mediaViewerPause else strings.mediaViewerPlay,
-                                tint = Color.White,
-                                modifier = Modifier.size(34.dp)
-                            )
-                        }
-                    }
-
-                    MaterialSurface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.45f),
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clickable(enabled = durationMs > 0L) { seekByDelta(10_000L) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text("+10s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        androidx.compose.animation.AnimatedVisibility(
-            visible = seekBadgeSec != 0,
-            enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.78f, animationSpec = GhostSprings.Bouncy),
-            exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f),
-            modifier = Modifier
-                .align(if (seekBadgeSec < 0) Alignment.CenterStart else Alignment.CenterEnd)
-                .padding(horizontal = 36.dp)
-        ) {
-            MaterialSurface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.62f),
-                modifier = Modifier.size(68.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (seekBadgeSec > 0) "+${seekBadgeSec}s" else "${seekBadgeSec}s",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
             }
         }
@@ -760,71 +812,71 @@ private fun FullscreenVideo(
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(150))
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Black.copy(alpha = 0.82f)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.82f)
+                                )
                             )
                         )
-                    )
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
                 ) {
-                    IconButton(
-                        onClick = ::togglePlayPause,
-                        modifier = Modifier.size(36.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) strings.mediaViewerPause else strings.mediaViewerPlay,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                        IconButton(
+                            onClick = ::togglePlayPause,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) strings.mediaViewerPause else strings.mediaViewerPlay,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Text(
+                            text = formatMediaTime(positionMs),
+                            color = Color.White,
+                            style = TabularMonoStyle.copy(fontSize = 12.sp)
                         )
-                    }
-                    Text(
-                        text = formatMediaTime(positionMs),
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    ThinVideoScrubber(
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        isScrubbing = isScrubbing,
-                        seekDescription = strings.mediaViewerSeek,
-                        onScrubbingChange = { isScrubbing = it },
-                        onSeek = { targetMs ->
-                            positionMs = targetMs
-                            player?.let { runCatching { it.seekTo(targetMs.toInt()) } }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = formatMediaTime(durationMs),
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    IconButton(
-                        onClick = ::toggleMute,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isMuted) AppIcons.VolumeOff else AppIcons.VolumeUp,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                        ThinVideoScrubber(
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            isScrubbing = isScrubbing,
+                            seekDescription = strings.mediaViewerSeek,
+                            onScrubbingChange = { isScrubbing = it },
+                            onSeek = { targetMs ->
+                                positionMs = targetMs
+                                player?.let { runCatching { it.seekTo(targetMs.toInt()) } }
+                            },
+                            modifier = Modifier.weight(1f)
                         )
+                        Text(
+                            text = formatMediaTime(durationMs),
+                            color = Color.White.copy(alpha = 0.8f),
+                            style = TabularMonoStyle.copy(fontSize = 12.sp)
+                        )
+                        IconButton(
+                            onClick = ::toggleMute,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isMuted) AppIcons.VolumeOff else AppIcons.VolumeUp,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -842,11 +894,20 @@ private fun ThinVideoScrubber(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = rememberGhostHaptics()
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    var lastBucket by remember(durationMs) { mutableIntStateOf(-1) }
 
-    fun updateFromX(x: Float, widthPx: Int) {
+    fun updateFromX(x: Float, widthPx: Int, withHaptic: Boolean = false) {
         if (widthPx <= 0 || durationMs <= 0L) return
         val fraction = (x / widthPx.toFloat()).coerceIn(0f, 1f)
+        if (withHaptic) {
+            val bucket = (fraction * 20).toInt()
+            if (bucket != lastBucket) {
+                lastBucket = bucket
+                haptics.scrubTick()
+            }
+        }
         onSeek((durationMs * fraction).toLong())
     }
 
@@ -856,6 +917,7 @@ private fun ThinVideoScrubber(
             .semantics { contentDescription = seekDescription }
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
+                    haptics.scrubTick()
                     updateFromX(offset.x, size.width)
                 }
             }
@@ -863,10 +925,11 @@ private fun ThinVideoScrubber(
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         onScrubbingChange(true)
-                        updateFromX(offset.x, size.width)
+                        haptics.scrubTick()
+                        updateFromX(offset.x, size.width, withHaptic = true)
                     },
                     onHorizontalDrag = { change, _ ->
-                        updateFromX(change.position.x, size.width)
+                        updateFromX(change.position.x, size.width, withHaptic = true)
                     },
                     onDragEnd = { onScrubbingChange(false) },
                     onDragCancel = { onScrubbingChange(false) }
@@ -918,7 +981,9 @@ private fun decodeViewerBitmap(bytes: ByteArray): Bitmap? {
     )
 }
 
-private fun formatMediaTime(milliseconds: Long): String {
-    val totalSeconds = (milliseconds / 1_000L).coerceAtLeast(0L)
-    return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
+private fun formatMediaTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60L
+    val sec = totalSec % 60L
+    return String.format(Locale.US, "%d:%02d", min, sec)
 }

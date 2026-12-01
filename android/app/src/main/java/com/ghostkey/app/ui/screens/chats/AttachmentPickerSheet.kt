@@ -29,6 +29,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -40,6 +41,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -55,17 +57,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.compose.foundation.border
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.ghostShimmer
 import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.theme.GhostRadii
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +95,7 @@ private data class GalleryAsset(
 @Composable
 fun AttachmentPickerSheet(
     onDismiss: () -> Unit,
-    onSendMedia: (List<Uri>) -> Unit,
+    onSendMedia: (List<Uri>, String) -> Unit,
     canShareContacts: Boolean,
     canCreatePoll: Boolean = true,
     onOpenFiles: () -> Unit,
@@ -101,9 +106,11 @@ fun AttachmentPickerSheet(
     val context = LocalContext.current
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     var hasMediaAccess by remember { mutableStateOf(hasMediaAccess(context)) }
     var assets by remember { mutableStateOf<List<GalleryAsset>>(emptyList()) }
     var selectedUris by remember { mutableStateOf(emptyList<Uri>()) }
+    var captionText by remember { mutableStateOf("") }
     var selectedAlbum by remember { mutableStateOf(strings.attachmentAllMedia) }
     var albumMenuExpanded by remember { mutableStateOf(false) }
     var sheetMode by remember { mutableStateOf(AttachmentSheetMode.GALLERY) }
@@ -155,7 +162,9 @@ fun AttachmentPickerSheet(
             onDismiss()
         },
         sheetState = sheetState,
-        containerColor = palette.surface,
+        shape = RoundedCornerShape(topStart = GhostRadii.sheet, topEnd = GhostRadii.sheet),
+        containerColor = palette.surfaceElevated,
+        scrimColor = palette.scrim,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 color = palette.textTertiary.copy(alpha = 0.6f)
@@ -180,13 +189,14 @@ fun AttachmentPickerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.82f)
+                    .fillMaxHeight(0.84f)
                     .navigationBarsPadding()
+                    .imePadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (sheetMode == AttachmentSheetMode.FILES) {
@@ -198,49 +208,89 @@ fun AttachmentPickerSheet(
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     } else {
-                        Box {
-                            TextButton(onClick = { albumMenuExpanded = true }) {
-                                Text(
-                                    selectedAlbum,
-                                    color = palette.textPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = palette.textSecondary
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = albumMenuExpanded,
-                                onDismissRequest = { albumMenuExpanded = false },
-                                modifier = Modifier.background(palette.surface)
-                            ) {
-                                val albumOptions = remember(assets, strings.attachmentAllMedia) {
-                                    listOf(strings.attachmentAllMedia, strings.attachmentPhotos, strings.attachmentVideos) +
-                                        assets.map { it.album }.filter(String::isNotBlank).distinct().sorted()
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (albumMenuExpanded) 180f else 0f,
+                            animationSpec = GhostSprings.Snappy,
+                            label = "AlbumChevron"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptics.tap()
+                                    albumMenuExpanded = !albumMenuExpanded
                                 }
-                                albumOptions.distinct().forEach { album ->
-                                    DropdownMenuItem(
-                                        text = { Text(album, color = palette.textPrimary) },
-                                        onClick = {
-                                            selectedAlbum = album
-                                            albumMenuExpanded = false
-                                        }
-                                    )
-                                }
-                            }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                selectedAlbum,
+                                color = palette.textPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                            )
                         }
                     }
                     Spacer(Modifier.weight(1f))
                     if (selectedUris.isNotEmpty()) {
-                        Text(
-                            "${selectedUris.size} ${strings.attachmentSelectedSuffix}",
-                            color = palette.textSecondary,
-                            fontSize = 13.sp
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.accentSoft
+                        ) {
+                            Text(
+                                "${selectedUris.size} ${strings.attachmentSelectedSuffix}",
+                                color = palette.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Inline animated album chip strip
+                AnimatedVisibility(
+                    visible = albumMenuExpanded && sheetMode == AttachmentSheetMode.GALLERY,
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+                ) {
+                    val albumOptions = remember(assets, strings.attachmentAllMedia) {
+                        listOf(strings.attachmentAllMedia, strings.attachmentPhotos, strings.attachmentVideos) +
+                            assets.map { it.album }.filter(String::isNotBlank).distinct().sorted()
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(albumOptions.distinct()) { _, album ->
+                            val active = album == selectedAlbum
+                            Surface(
+                                onClick = {
+                                    haptics.tick()
+                                    selectedAlbum = album
+                                    albumMenuExpanded = false
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (active) palette.accent else palette.surfaceVariant
+                            ) {
+                                Text(
+                                    text = album,
+                                    color = if (active) palette.accentText else palette.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -250,27 +300,6 @@ fun AttachmentPickerSheet(
                         color = palette.error,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = selectedUris.isNotEmpty(),
-                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
-                    exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
-                ) {
-                    SelectedMediaStrip(
-                        uris = selectedUris,
-                        onMove = { from, to ->
-                            if (to in selectedUris.indices) {
-                                selectedUris = selectedUris.toMutableList().apply {
-                                    add(to, removeAt(from))
-                                }
-                            }
-                        },
-                        onRemove = { uri ->
-                            deleteTemporaryCameraMedia(uri)
-                            selectedUris = selectedUris - uri
-                        }
                     )
                 }
 
@@ -301,6 +330,7 @@ fun AttachmentPickerSheet(
                                     selectedUris = selectedUris + uri
                                     showSelectionLimit = false
                                 } else {
+                                    haptics.reject()
                                     showSelectionLimit = true
                                 }
                             },
@@ -323,6 +353,7 @@ fun AttachmentPickerSheet(
                             Spacer(Modifier.height(12.dp))
                             TextButton(
                                 onClick = {
+                                    haptics.tap()
                                     MainActivity.isExternalPickerActive = true
                                     photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 }
@@ -348,6 +379,7 @@ fun AttachmentPickerSheet(
                             item(key = "camera-tile") {
                                 CameraTile(
                                     onClick = {
+                                        haptics.tap()
                                         cameraError = false
                                         if (ContextCompat.checkSelfPermission(
                                                 context,
@@ -373,6 +405,7 @@ fun AttachmentPickerSheet(
                                             selectedUris = selectedUris + asset.uri
                                             showSelectionLimit = false
                                         } else {
+                                            haptics.reject()
                                             showSelectionLimit = true
                                         }
                                     }
@@ -391,46 +424,138 @@ fun AttachmentPickerSheet(
                     )
                 }
 
+                // Thumb-zone: Selected strip + Caption & Send OR Attachment Action Bar
                 AnimatedVisibility(
                     visible = selectedUris.isNotEmpty(),
                     enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(180)),
                     exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(150)) + fadeOut(tween(120))
                 ) {
-                    val haptics = rememberGhostHaptics()
-                    Button(
-                        onClick = {
-                            haptics.confirm()
-                            val uris = selectedUris
-                            selectedUris = emptyList()
-                            onSendMedia(uris)
-                            onDismiss()
-                        },
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.accentText
-                        )
+                            .background(palette.surface)
                     ) {
-                        Text("${strings.attachmentSend} (${selectedUris.size})", fontWeight = FontWeight.SemiBold)
+                        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+                        SelectedMediaStrip(
+                            uris = selectedUris,
+                            onMove = { from, to ->
+                                if (to in selectedUris.indices) {
+                                    haptics.tick()
+                                    selectedUris = selectedUris.toMutableList().apply {
+                                        add(to, removeAt(from))
+                                    }
+                                }
+                            },
+                            onRemove = { uri ->
+                                haptics.tick()
+                                deleteTemporaryCameraMedia(uri)
+                                selectedUris = selectedUris - uri
+                            }
+                        )
                     }
                 }
 
-                AttachmentActionRow(
-                    activeMode = sheetMode,
-                    onGallery = {
-                        sheetMode = AttachmentSheetMode.GALLERY
-                        selectedAlbum = strings.attachmentAllMedia
+                AnimatedContent(
+                    targetState = selectedUris.isNotEmpty(),
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + expandVertically(expandFrom = Alignment.Bottom)) togetherWith
+                            (fadeOut(tween(140)) + shrinkVertically(shrinkTowards = Alignment.Bottom))
                     },
-                    onFiles = { sheetMode = AttachmentSheetMode.FILES },
-                    onContacts = onOpenContacts,
-                    canShareContacts = canShareContacts,
-                    canCreatePoll = canCreatePoll,
-                    onVoice = onOpenVoice,
-                    onPoll = onOpenPoll
-                )
+                    label = "BottomAttachmentOrSend"
+                ) { hasSelection ->
+                    if (hasSelection) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.surface)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = captionText,
+                                onValueChange = { captionText = it },
+                                placeholder = {
+                                    Text(
+                                        strings.captionPlaceholder,
+                                        color = palette.textTertiary,
+                                        fontSize = 14.sp,
+                                        style = TextStyle(textDirection = TextDirection.Content)
+                                    )
+                                },
+                                textStyle = TextStyle(fontSize = 14.5.sp, textDirection = TextDirection.Content),
+                                maxLines = 3,
+                                shape = RoundedCornerShape(22.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = palette.surfaceVariant.copy(alpha = 0.55f),
+                                    unfocusedContainerColor = palette.surfaceVariant.copy(alpha = 0.55f),
+                                    focusedBorderColor = Color.Transparent,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedTextColor = palette.textPrimary,
+                                    unfocusedTextColor = palette.textPrimary
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                val sendInteraction = remember { MutableInteractionSource() }
+                                IconButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        val uris = selectedUris
+                                        val cap = captionText
+                                        selectedUris = emptyList()
+                                        captionText = ""
+                                        onSendMedia(uris, cap)
+                                        onDismiss()
+                                    },
+                                    interactionSource = sendInteraction,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .pressBounce(sendInteraction, pressedScale = 0.88f)
+                                        .clip(CircleShape)
+                                        .background(palette.accent)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Send,
+                                        contentDescription = strings.attachmentSend,
+                                        tint = palette.accentText,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.connected)
+                                        .border(1.dp, palette.surface, CircleShape)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = selectedUris.size.toString(),
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        AttachmentActionRow(
+                            activeMode = sheetMode,
+                            onGallery = {
+                                sheetMode = AttachmentSheetMode.GALLERY
+                                selectedAlbum = strings.attachmentAllMedia
+                            },
+                            onFiles = { sheetMode = AttachmentSheetMode.FILES },
+                            onContacts = onOpenContacts,
+                            canShareContacts = canShareContacts,
+                            canCreatePoll = canCreatePoll,
+                            onVoice = onOpenVoice,
+                            onPoll = onOpenPoll
+                        )
+                    }
+                }
             }
         }
     }
@@ -533,13 +658,15 @@ private fun AttachmentAction(
 @Composable
 private fun CameraTile(onClick: () -> Unit) {
     val palette = GhostTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
+            .pressBounce(interaction, pressedScale = 0.94f)
             .clip(RoundedCornerShape(6.dp))
             .background(palette.surfaceVariant)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -547,7 +674,7 @@ private fun CameraTile(onClick: () -> Unit) {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.14f)),
+                    .background(palette.accentSoft),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(AppIcons.CameraAlt, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
@@ -627,7 +754,7 @@ private fun MediaGridTile(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = isSelected,
                 enter = scaleIn(initialScale = 0.3f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(120)),
                 exit = scaleOut(targetScale = 0.3f) + fadeOut(tween(100))
@@ -649,16 +776,16 @@ private fun SelectedMediaStrip(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .height(84.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp)
+            .height(82.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(uris, key = { _, uri -> uri.toString() }) { index, uri ->
             Box(
                 modifier = Modifier
-                    .width(72.dp)
+                    .width(70.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
             ) {
                 MediaThumbnail(uri, isVideoUri(uri), Modifier.fillMaxSize())
                 Row(
@@ -675,7 +802,7 @@ private fun SelectedMediaStrip(
                         contentDescription = GhostTheme.strings.attachmentMoveEarlier,
                         tint = if (index > 0) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(20.dp)
                             .clickable(enabled = index > 0) { onMove(index, index - 1) }
                     )
                     Icon(
@@ -683,7 +810,7 @@ private fun SelectedMediaStrip(
                         contentDescription = GhostTheme.strings.attachmentMoveLater,
                         tint = if (index < uris.lastIndex) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier
-                            .size(18.dp)
+                            .size(20.dp)
                             .clickable(enabled = index < uris.lastIndex) { onMove(index, index + 1) }
                     )
                 }
@@ -705,7 +832,6 @@ private fun SelectedMediaStrip(
 @Composable
 private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val palette = GhostTheme.colors
     val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
         value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, isVideo) }
     }
@@ -717,9 +843,9 @@ private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modi
             modifier = modifier
         )
     } else {
-        Box(modifier.background(palette.surfaceVariant), contentAlignment = Alignment.Center) {
+        Box(modifier.ghostShimmer(), contentAlignment = Alignment.Center) {
             if (isVideo) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
             }
         }
     }

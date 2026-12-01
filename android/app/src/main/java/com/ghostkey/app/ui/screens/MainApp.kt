@@ -1,6 +1,5 @@
 package com.ghostkey.app.ui.screens
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -18,12 +17,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import com.ghostkey.app.AppNavScreen
 import com.ghostkey.app.MainViewModel
 import com.ghostkey.app.crypto.StandalonePgpEngine
+import com.ghostkey.app.net.RelayStatus
+import com.ghostkey.app.ui.components.GhostToastHost
 import com.ghostkey.app.ui.components.NavigationIsland
+import com.ghostkey.app.ui.components.rememberGhostToastState
 import com.ghostkey.app.ui.dialogs.*
+import com.ghostkey.app.ui.motion.GhostBitmapCache
+import com.ghostkey.app.ui.motion.rtlSlideSign
 import com.ghostkey.app.ui.screens.chats.ChatViewScreen
 import com.ghostkey.app.ui.screens.chats.ChatsListScreen
 import com.ghostkey.app.ui.screens.profile.ProfileScreen
@@ -31,8 +34,8 @@ import com.ghostkey.app.ui.screens.settings.SettingsScreen
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
- * Root authenticated UI shell hosting Chats, Chat View, Settings, Profile,
- * floating NavigationIsland, and modal security dialogs.
+ * Root authenticated UI shell hosting Chats, Chat View, Profile, Settings,
+ * frosted NavigationIsland, GhostToastHost, and modal security sheets/dialogs.
  */
 @Composable
 internal fun MainApp(
@@ -40,19 +43,27 @@ internal fun MainApp(
     onMicClick: () -> Unit,
     onEmergencyPanic: () -> Unit
 ) {
-    val context = LocalContext.current
     val strings = GhostTheme.strings
     val state by viewModel.uiState.collectAsState()
     val summaries by viewModel.chatSummaries.collectAsState()
     val activeMessages by viewModel.activeChatMessages.collectAsState()
     val allMessages by viewModel.messages.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
+    val toastState = rememberGhostToastState()
+    val slideSign = rtlSlideSign()
 
     var showAddDirectChatDialog by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var showSafetyCodeDialog by remember { mutableStateOf(false) }
     var showNewIdentityConfirm by remember { mutableStateOf(false) }
     var showOfflineShareDialog by remember { mutableStateOf(false) }
+
+    val unreadChatsCount = remember(summaries) {
+        summaries.filterNot { it.isArchived || it.isMuted }.sumOf { it.unreadCount }
+    }
+    val torAlertDot = state.relayStatus == RelayStatus.ORBOT_NOT_RUNNING ||
+        state.relayStatus == RelayStatus.TIMED_OUT ||
+        state.relayStatus == RelayStatus.AUTH_FAILED
 
     BackHandler(enabled = state.navScreen != AppNavScreen.CHATS_LIST) {
         viewModel.navigateTo(AppNavScreen.CHATS_LIST)
@@ -64,12 +75,12 @@ internal fun MainApp(
             transitionSpec = {
                 when {
                     targetState == AppNavScreen.CHAT_VIEW && initialState != AppNavScreen.CHAT_VIEW -> {
-                        (slideInHorizontally(tween(260)) { it } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(260)) { -it / 4 } + fadeOut(tween(180)))
+                        (slideInHorizontally(tween(260)) { slideSign * it } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(260)) { -slideSign * (it / 4) } + fadeOut(tween(180)))
                     }
                     initialState == AppNavScreen.CHAT_VIEW && targetState != AppNavScreen.CHAT_VIEW -> {
-                        (slideInHorizontally(tween(260)) { -it / 4 } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(260)) { it } + fadeOut(tween(180)))
+                        (slideInHorizontally(tween(260)) { -slideSign * (it / 4) } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(260)) { slideSign * it } + fadeOut(tween(180)))
                     }
                     else -> {
                         (fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(200))) togetherWith
@@ -105,7 +116,11 @@ internal fun MainApp(
                     val activeGroup = state.activeChatGroup
                     val activeContact = state.activeChatContact
                     val activeChatId = activeGroup?.id ?: activeContact?.dropId ?: ""
-                    val title = activeGroup?.name ?: activeContact?.alias ?: strings.encryptedChatDefaultTitle
+                    val title = if (activeContact?.isSelfChat == true) {
+                        strings.savedMessagesTitle
+                    } else {
+                        activeGroup?.name ?: activeContact?.alias ?: strings.encryptedChatDefaultTitle
+                    }
                     val subtitle = if (activeGroup != null) {
                         "${activeGroup.members.size} ${strings.membersSuffix} · ${strings.groupSessionSubtitle}"
                     } else if (activeContact?.isSelfChat == true) {
@@ -128,6 +143,9 @@ internal fun MainApp(
                         avatarBase64 = activeContact?.avatarBase64,
                         isGroup = activeGroup != null,
                         isSelfChat = activeContact?.isSelfChat == true,
+                        isVerified = activeContact?.isVerified == true,
+                        peerDropId = activeContact?.dropId.orEmpty(),
+                        peerFingerprint = activeContact?.fingerprint.orEmpty(),
                         isMessageRequest = state.activeChatIsRequest,
                         canReplyToMessageRequest = state.allowUnverifiedMessages,
                         isOutgoingRequestPending = activeContact?.outgoingRequestPending == true,
@@ -154,7 +172,10 @@ internal fun MainApp(
                         },
                         onOpenSafetyCode = { showSafetyCodeDialog = true },
                         onAcceptMessageRequest = { activeContact?.dropId?.let(viewModel::acceptContactRequest) },
-                        onDeclineMessageRequest = { activeContact?.dropId?.let(viewModel::declineContactRequest); viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
+                        onDeclineMessageRequest = {
+                            activeContact?.dropId?.let(viewModel::declineContactRequest)
+                            viewModel.navigateTo(AppNavScreen.CHATS_LIST)
+                        },
                         onDismissKeyWarning = {
                             activeContact?.dropId?.let(viewModel::dismissKeyChangedWarning)
                         },
@@ -163,6 +184,9 @@ internal fun MainApp(
                             activeContact?.let { current -> viewModel.sendContactIntroduction(current, target) }
                         },
                         onAcceptIntroduction = viewModel::addIntroducedContact,
+                        onDeleteMessage = viewModel::deleteMessage,
+                        onCopyText = viewModel::copyToClipboard,
+                        onShowToast = { msg -> toastState.show(msg) },
                         onClearHistory = {
                             if (activeChatId.isNotBlank()) viewModel.clearChatHistory(activeChatId)
                         },
@@ -190,6 +214,7 @@ internal fun MainApp(
                         offlineWifiDirectEnabled = state.offlineWifiDirectEnabled,
                         allowContactRequests = state.allowContactRequests,
                         allowUnverifiedMessages = state.allowUnverifiedMessages,
+                        scrambleKeypad = state.scrambleKeypad,
                         contactRequests = state.contactRequests,
                         requestMessages = allMessages.filter { it.isUnverifiedRequest },
                         language = state.language,
@@ -200,13 +225,19 @@ internal fun MainApp(
                         onThemeModeChange = viewModel::setThemeMode,
                         onToggleAllowContactRequests = viewModel::setAllowContactRequests,
                         onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
+                        onToggleScrambleKeypad = viewModel::setScrambleKeypad,
                         onOpenContactRequest = viewModel::selectContactRequest,
+                        onOpenSecurityDiagnostics = { viewModel.setShowSecurityDiagnostics(true) },
+                        onShowToast = { msg, isErr -> toastState.show(msg, isErr) },
                         onSaveSettings = viewModel::saveAllSettings,
                         onAutoSave = viewModel::onAutoSaveSettings,
                         onSetAppPin = viewModel::setAppPin,
                         onSetDuressPin = viewModel::setDuressPin,
                         onCopyKey = {
-                            state.myPgpKeys?.let { viewModel.copyToClipboard("Public Key", it.publicKeyArmored) }
+                            state.myPgpKeys?.let {
+                                viewModel.copyToClipboard("Public Key", it.publicKeyArmored)
+                                toastState.show(strings.copiedNotice)
+                            }
                         },
                         onGenerateNewKey = { showNewIdentityConfirm = true },
                         onExportBackup = viewModel::exportEncryptedBackup,
@@ -223,13 +254,31 @@ internal fun MainApp(
                         myPgpKeys = state.myPgpKeys,
                         onSaveAlias = { newAlias -> viewModel.onAutoSaveSettings(state.relayServerUrl, newAlias) },
                         onPickAvatarUri = viewModel::setProfilePictureFromUri,
-                        onCopyDropId = { state.myPgpKeys?.dropId?.let { viewModel.copyToClipboard("Drop ID", it) } },
-                        onCopyFingerprint = { state.myPgpKeys?.fingerprint?.let { viewModel.copyToClipboard("Fingerprint", it) } },
-                        onCopyPublicKey = { state.myPgpKeys?.publicKeyArmored?.let { viewModel.copyToClipboard("Public Key", it) } },
+                        onCopyDropId = {
+                            state.myPgpKeys?.dropId?.let {
+                                viewModel.copyToClipboard("Drop ID", it)
+                                toastState.show(strings.copiedNotice)
+                            }
+                        },
+                        onCopyFingerprint = {
+                            state.myPgpKeys?.fingerprint?.let {
+                                viewModel.copyToClipboard("Fingerprint", it)
+                                toastState.show(strings.copiedNotice)
+                            }
+                        },
+                        onCopyPublicKey = {
+                            state.myPgpKeys?.publicKeyArmored?.let {
+                                viewModel.copyToClipboard("Public Key", it)
+                                toastState.show(strings.copiedNotice)
+                            }
+                        },
                         onShowMyQr = { viewModel.setShowMyQrDialog(true) },
                         onPairContactQr = { viewModel.setShowPairContactDialog(true) },
                         onOpenOfflineShare = { showOfflineShareDialog = true },
-                        onEmergencyPanic = onEmergencyPanic
+                        onEmergencyPanic = {
+                            GhostBitmapCache.clear()
+                            onEmergencyPanic()
+                        }
                     )
                 }
             }
@@ -243,9 +292,16 @@ internal fun MainApp(
         ) {
             NavigationIsland(
                 currentScreen = state.navScreen,
-                onSelect = viewModel::navigateTo
+                onSelect = viewModel::navigateTo,
+                unreadChatsCount = unreadChatsCount,
+                torAlertDot = torAlertDot
             )
         }
+
+        GhostToastHost(
+            state = toastState,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
     }
 
     if (showAddDirectChatDialog) {
@@ -336,7 +392,7 @@ internal fun MainApp(
                 viewModel.setShowPairContactDialog(false)
                 viewModel.sendContactRequestTo(contact)
                 viewModel.addOrOpenContact(contact)
-                Toast.makeText(context, "Contact verified: ${contact.alias}", Toast.LENGTH_SHORT).show()
+                toastState.show("${strings.peerDetectedTitle}: ${contact.alias}")
             }
         )
     }
@@ -349,7 +405,10 @@ internal fun MainApp(
             onGenerateInvite = viewModel::generateRendezvousInvite,
             onRedeemInput = viewModel::redeemRendezvousInput,
             onConfirmPreview = viewModel::confirmRendezvousPreview,
-            onCopyText = viewModel::copyToClipboard,
+            onCopyText = { label, value ->
+                viewModel.copyToClipboard(label, value)
+                toastState.show(strings.copiedNotice)
+            },
             onDismiss = viewModel::closeQuickPairDialog
         )
     }

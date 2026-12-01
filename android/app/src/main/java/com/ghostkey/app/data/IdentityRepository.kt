@@ -31,7 +31,8 @@ internal data class AppPreferencesSnapshot(
     val languageCode: String = "en",
     val themeMode: String = "light",
     val allowContactRequests: Boolean = true,
-    val allowUnverifiedMessages: Boolean = false
+    val allowUnverifiedMessages: Boolean = false,
+    val scrambleKeypad: Boolean = false
 )
 
 /**
@@ -71,7 +72,8 @@ internal class IdentityRepository(context: Context) {
         languageCode = prefs.getString("ui_language", "en") ?: "en",
         themeMode = prefs.getString("ui_theme_mode", "light") ?: "light",
         allowContactRequests = prefs.getBoolean("allow_contact_requests", true),
-        allowUnverifiedMessages = prefs.getBoolean("allow_unverified_messages", false)
+        allowUnverifiedMessages = prefs.getBoolean("allow_unverified_messages", false),
+        scrambleKeypad = prefs.getBoolean("scramble_keypad", false)
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -167,6 +169,10 @@ internal class IdentityRepository(context: Context) {
 
     fun saveAllowUnverifiedMessages(allowed: Boolean) {
         prefs.edit().putBoolean("allow_unverified_messages", allowed).apply()
+    }
+
+    fun saveScrambleKeypad(enabled: Boolean) {
+        prefs.edit().putBoolean("scramble_keypad", enabled).apply()
     }
 
     fun saveOnboardingCompletion(

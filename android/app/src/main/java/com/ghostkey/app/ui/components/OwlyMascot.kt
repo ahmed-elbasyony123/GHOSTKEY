@@ -41,13 +41,15 @@ enum class OwlyMood {
     WAVING,
     CURIOUS,
     SHY_PIN,
-    KEYGEN
+    KEYGEN,
+    VERIFIED,
+    LOCKED
 }
 
 /**
- * GhostKey's animated nocturnal owl mascot ("Owly"), drawn natively in Compose Canvas
- * with sleek modern geometric proportions, gradient plumage, sweeping ear tufts,
- * sculpted brow mask, and articulated feathered wings.
+ * GhostKey's animated cartoon Owl mascot ("Owly"), drawn natively in Compose Canvas
+ * with multi-layered gradient shading, expressive brows, secondary ear-tuft follow-through,
+ * twinkling 4-point star sparkles, stealth visor glint, and F-Droid purity (0 binary assets).
  */
 @Composable
 fun OwlyMascot(
@@ -65,45 +67,62 @@ fun OwlyMascot(
     val floatPhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "OwlyFloat"
     )
     val wavePhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
         label = "OwlyWave"
+    )
+    val glintPhase by infinite.animateFloat(
+        initialValue = -0.3f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "OwlyVisorGlint"
     )
 
     var isBlinking by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(3400L)
+            delay(3100L)
             isBlinking = true
-            delay(120L)
+            delay(115L)
             isBlinking = false
+            // Occasional playful double-blink
+            if ((System.currentTimeMillis() % 3L) == 0L) {
+                delay(140L)
+                isBlinking = true
+                delay(100L)
+                isBlinking = false
+            }
         }
     }
 
     val hopOffset = remember { Animatable(0f) }
     val hopScale = remember { Animatable(1f) }
     LaunchedEffect(hopTrigger) {
-        hopScale.animateTo(1.09f, tween(110, easing = FastOutSlowInEasing))
-        hopOffset.animateTo(-12f, tween(150, easing = FastOutSlowInEasing))
+        hopScale.animateTo(1.13f, tween(105, easing = FastOutSlowInEasing))
+        hopOffset.animateTo(-15f, tween(145, easing = FastOutSlowInEasing))
         hopOffset.animateTo(0f, GhostSprings.Bouncy)
         hopScale.animateTo(1f, GhostSprings.Bouncy)
     }
 
     val headShake = remember { Animatable(0f) }
+    val errorDrop = remember { Animatable(0f) }
     LaunchedEffect(errorTrigger) {
         if (errorTrigger == null || errorTrigger == 0 || errorTrigger == false) return@LaunchedEffect
-        for (deg in listOf(-10f, 10f, -7f, 7f, -3f, 0f)) {
-            headShake.animateTo(deg, tween(45, easing = FastOutSlowInEasing))
+        errorDrop.snapTo(1f)
+        for (deg in listOf(-12f, 12f, -8f, 8f, -4f, 0f)) {
+            headShake.animateTo(deg, tween(46, easing = FastOutSlowInEasing))
         }
+        errorDrop.animateTo(0f, GhostSprings.Gentle)
     }
 
+    val shouldCoverEyes = (mood == OwlyMood.SHY_PIN || mood == OwlyMood.LOCKED) && hideEyes
     val eyeCoverFraction by animateFloatAsState(
-        targetValue = if (mood == OwlyMood.SHY_PIN && hideEyes) 1f else 0f,
+        targetValue = if (shouldCoverEyes) 1f - (errorDrop.value * 0.45f) else 0f,
         animationSpec = GhostSprings.Bouncy,
         label = "OwlyCoverEyes"
     )
@@ -113,8 +132,9 @@ fun OwlyMascot(
         label = "OwlyStealth"
     )
     val tiltTarget = when (mood) {
-        OwlyMood.CURIOUS -> -5f
-        OwlyMood.KEYGEN -> 3f
+        OwlyMood.CURIOUS -> -6.5f
+        OwlyMood.KEYGEN -> 4.5f
+        OwlyMood.VERIFIED -> -3.5f
         else -> 0f
     }
     val animatedTilt by animateFloatAsState(
@@ -122,17 +142,33 @@ fun OwlyMascot(
         animationSpec = GhostSprings.Gentle,
         label = "OwlyTilt"
     )
+    val curiousBrowTarget by animateFloatAsState(
+        targetValue = if (mood == OwlyMood.CURIOUS) 1f else 0f,
+        animationSpec = GhostSprings.Snappy,
+        label = "OwlyCuriousBrow"
+    )
 
-    val idleBobDp = sin(floatPhase) * if (mood == OwlyMood.KEYGEN) 4.5f else 2.5f
+    val idleBobDp = sin(floatPhase) * when (mood) {
+        OwlyMood.KEYGEN -> 5f
+        OwlyMood.VERIFIED -> 4f
+        else -> 3f
+    }
+    val earSwayDeg = sin(floatPhase - 0.6f) * 5.5f + (hopOffset.value * 0.55f)
+    val breathScale = 1f + sin(floatPhase) * 0.018f
+    val shadowScale = (1f + hopOffset.value / 38f).coerceIn(0.65f, 1.04f)
+
     val accentColor = palette.accent
-    val bodyTop = if (palette.isDark) Color(0xFF284D76) else Color(0xFF1F4E78)
-    val bodyBottom = if (palette.isDark) Color(0xFF172E49) else Color(0xFF163757)
-    val wingPrimary = if (palette.isDark) Color(0xFF12263C) else Color(0xFF112D48)
-    val browColor = if (palette.isDark) Color(0xFF3A6A9B) else Color(0xFF2E6DA4)
-    val faceDisc = if (palette.isDark) Color(0xFFDDE8F3) else Color(0xFFF3F7FB)
-    val chestHighlight = if (palette.isDark) Color(0xFFCADAE9) else Color(0xFFE4EDF6)
-    val irisGold = Color(0xFFF5A623)
-    val beakGold = Color(0xFFE59220)
+    val bodyDark = if (palette.isDark) Color(0xFF215282) else Color(0xFF1F6DA6)
+    val bodyLight = if (palette.isDark) Color(0xFF3E83C4) else Color(0xFF47A7EE)
+    val crownHighlight = if (palette.isDark) Color(0xFF4D94D6) else Color(0xFF69BCFA)
+    val bellyTop = if (palette.isDark) Color(0xFFF2F7FC) else Color(0xFFFFFFFF)
+    val bellyBottom = if (palette.isDark) Color(0xFFD5E2F0) else Color(0xFFE8F1FA)
+    val wingDark = if (palette.isDark) Color(0xFF173D61) else Color(0xFF15578B)
+    val wingLight = if (palette.isDark) Color(0xFF2D6599) else Color(0xFF2B84C7)
+    val beakMain = Color(0xFFFFA726)
+    val beakHighlight = Color(0xFFFFCC80)
+    val footColor = Color(0xFFFF9800)
+    val blushColor = Color(0xFFFF8A80).copy(alpha = if (palette.isDark) 0.30f else 0.36f)
 
     Canvas(
         modifier = modifier
@@ -151,227 +187,376 @@ fun OwlyMascot(
         val cx = w / 2f
         val cy = h * 0.54f
 
-        // Crisp subtle ambient shadow
+        // Ground shadow reacts physically to Owly's hop height
+        val shadowW = w * 0.56f * shadowScale
         drawOval(
-            color = accentColor.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
-            topLeft = Offset(cx - w * 0.24f, h * 0.89f),
-            size = Size(w * 0.48f, h * 0.06f)
+            color = accentColor.copy(alpha = (if (palette.isDark) 0.18f else 0.13f) * shadowScale),
+            topLeft = Offset(cx - shadowW / 2f, h * 0.875f - (hopOffset.value * 0.3f).dp.toPx()),
+            size = Size(shadowW, h * 0.075f * shadowScale)
         )
 
-        // Tail plumage tip behind body
-        val tailPath = Path().apply {
-            moveTo(cx - w * 0.09f, h * 0.78f)
-            lineTo(cx, h * 0.90f)
-            lineTo(cx + w * 0.09f, h * 0.78f)
-            close()
-        }
-        drawPath(tailPath, color = wingPrimary)
+        // Cute orange feet
+        drawOwlFeet(cx = cx, footY = h * 0.84f, unit = w * 0.045f, color = footColor)
 
-        // Swept horned-owl ear plumes (sleek curved silhouettes)
-        drawSleekEarPlume(cx, h * 0.24f, w, h, isLeft = true, color = wingPrimary)
-        drawSleekEarPlume(cx, h * 0.24f, w, h, isLeft = false, color = wingPrimary)
-
-        // Tapered sculpted body silhouette
-        val bodyPath = Path().apply {
-            moveTo(cx, h * 0.16f)
-            cubicTo(cx + w * 0.30f, h * 0.16f, cx + w * 0.34f, h * 0.42f, cx + w * 0.28f, h * 0.68f)
-            cubicTo(cx + w * 0.23f, h * 0.82f, cx + w * 0.12f, h * 0.86f, cx, h * 0.86f)
-            cubicTo(cx - w * 0.12f, h * 0.86f, cx - w * 0.23f, h * 0.82f, cx - w * 0.28f, h * 0.68f)
-            cubicTo(cx - w * 0.34f, h * 0.42f, cx - w * 0.30f, h * 0.16f, cx, h * 0.16f)
-            close()
+        // Articulated ear tufts with follow-through sway
+        val leftTuftBase = Offset(cx - w * 0.21f, cy - h * 0.29f)
+        rotate(degrees = -earSwayDeg, pivot = leftTuftBase) {
+            drawEarTuft(leftTuftBase.x, leftTuftBase.y, w * 0.125f, h * 0.145f, isLeft = true, wingDark)
         }
-        drawPath(
-            path = bodyPath,
-            brush = Brush.verticalGradient(listOf(bodyTop, bodyBottom), startY = h * 0.16f, endY = h * 0.86f)
+        val rightTuftBase = Offset(cx + w * 0.21f, cy - h * 0.29f)
+        rotate(degrees = earSwayDeg, pivot = rightTuftBase) {
+            drawEarTuft(rightTuftBase.x, rightTuftBase.y, w * 0.125f, h * 0.145f, isLeft = false, wingDark)
+        }
+
+        // Chubby rounded cartoon body with layered gradient depth
+        val bodyW = w * 0.64f
+        val bodyH = h * 0.64f
+        drawOval(
+            color = bodyDark,
+            topLeft = Offset(cx - bodyW / 2f, cy - bodyH * 0.52f),
+            size = Size(bodyW, bodyH)
+        )
+        drawOval(
+            brush = Brush.verticalGradient(
+                colors = listOf(bodyLight, bodyDark),
+                startY = cy - bodyH * 0.49f,
+                endY = cy + bodyH * 0.42f
+            ),
+            topLeft = Offset(cx - bodyW * 0.45f, cy - bodyH * 0.49f),
+            size = Size(bodyW * 0.90f, bodyH * 0.88f)
         )
 
-        // Sculpted belly V-crest
-        val crestPath = Path().apply {
-            moveTo(cx, h * 0.44f)
-            cubicTo(cx + w * 0.18f, h * 0.46f, cx + w * 0.20f, h * 0.68f, cx, h * 0.83f)
-            cubicTo(cx - w * 0.20f, h * 0.68f, cx - w * 0.18f, h * 0.46f, cx, h * 0.44f)
-            close()
-        }
-        drawPath(
-            path = crestPath,
-            brush = Brush.verticalGradient(listOf(faceDisc, chestHighlight), startY = h * 0.44f, endY = h * 0.83f)
+        // Subtle heart-shaped facial disc framing the eyes
+        val eyeY = cy - h * 0.14f
+        val eyeOffset = w * 0.145f
+        val eyeOuterR = w * 0.148f
+        drawCircle(
+            color = crownHighlight.copy(alpha = 0.28f),
+            radius = eyeOuterR * 1.18f,
+            center = Offset(cx - eyeOffset, eyeY)
+        )
+        drawCircle(
+            color = crownHighlight.copy(alpha = 0.28f),
+            radius = eyeOuterR * 1.18f,
+            center = Offset(cx + eyeOffset, eyeY)
         )
 
-        // Heart-shaped owl facial mask + sculpted brow bridge
-        val eyeY = h * 0.38f
-        val eyeOffset = w * 0.125f
-        val eyeRadius = w * 0.118f
-        val maskPath = Path().apply {
-            moveTo(cx, h * 0.30f)
-            cubicTo(cx + w * 0.08f, h * 0.22f, cx + w * 0.26f, h * 0.24f, cx + w * 0.26f, h * 0.38f)
-            cubicTo(cx + w * 0.26f, h * 0.48f, cx + w * 0.10f, h * 0.51f, cx, h * 0.50f)
-            cubicTo(cx - w * 0.10f, h * 0.51f, cx - w * 0.26f, h * 0.48f, cx - w * 0.26f, h * 0.38f)
-            cubicTo(cx - w * 0.26f, h * 0.24f, cx - w * 0.08f, h * 0.22f, cx, h * 0.30f)
-            close()
-        }
-        drawPath(maskPath, color = faceDisc)
-
-        // Focused brow V-ridge for sharp, confident expression
-        val browPath = Path().apply {
-            moveTo(cx - w * 0.22f, h * 0.28f)
-            lineTo(cx, h * 0.35f)
-            lineTo(cx + w * 0.22f, h * 0.28f)
-        }
-        drawPath(
-            path = browPath,
-            color = browColor,
-            style = Stroke(width = w * 0.028f, cap = StrokeCap.Round)
+        // Cozy creamy breathing chest + feather arcs
+        val bellyW = bodyW * 0.62f * breathScale
+        val bellyH = bodyH * 0.50f * breathScale
+        drawOval(
+            brush = Brush.verticalGradient(
+                colors = listOf(bellyTop, bellyBottom),
+                startY = cy - bodyH * 0.05f,
+                endY = cy + bellyH * 0.95f
+            ),
+            topLeft = Offset(cx - bellyW / 2f, cy - bodyH * 0.05f),
+            size = Size(bellyW, bellyH)
         )
-
-        // Expressive almond-framed nocturnal eyes (golden iris + crisp dark pupil + sharp glint)
-        val lookX = if (mood == OwlyMood.CURIOUS) w * 0.015f else 0f
-        val lookY = if (mood == OwlyMood.KEYGEN) -h * 0.01f else 0f
-        for (side in listOf(-1f, 1f)) {
-            val ex = cx + side * eyeOffset
-            if (isBlinking) {
-                drawLine(
-                    color = Color(0xFF14212E),
-                    start = Offset(ex - eyeRadius * 0.65f, eyeY),
-                    end = Offset(ex + eyeRadius * 0.65f, eyeY),
-                    strokeWidth = w * 0.022f,
-                    cap = StrokeCap.Round
-                )
-            } else {
-                drawCircle(color = irisGold, radius = eyeRadius * 0.72f, center = Offset(ex, eyeY))
-                drawCircle(color = Color(0xFF0E1722), radius = eyeRadius * 0.46f, center = Offset(ex + lookX, eyeY + lookY))
-                drawCircle(
-                    color = Color.White,
-                    radius = eyeRadius * 0.18f,
-                    center = Offset(ex + lookX - eyeRadius * 0.18f, eyeY + lookY - eyeRadius * 0.18f)
-                )
-            }
-        }
-
-        // Sleek cyber-privacy visor when Ephemeral Mode is active
-        if (stealthFraction > 0.02f) {
-            val visorW = eyeRadius * 2.15f
-            val visorH = eyeRadius * 1.18f
-            val lensFill = Color(0xFF0D151F).copy(alpha = 0.92f * stealthFraction)
-            val rim = accentColor.copy(alpha = 0.9f * stealthFraction)
-            for (side in listOf(-1f, 1f)) {
-                val vx = cx + side * eyeOffset
-                drawRoundRect(
-                    color = lensFill,
-                    topLeft = Offset(vx - visorW / 2f, eyeY - visorH / 2f),
-                    size = Size(visorW, visorH),
-                    cornerRadius = CornerRadius(visorH * 0.30f, visorH * 0.30f)
-                )
-                drawRoundRect(
-                    color = rim,
-                    topLeft = Offset(vx - visorW / 2f, eyeY - visorH / 2f),
-                    size = Size(visorW, visorH),
-                    cornerRadius = CornerRadius(visorH * 0.30f, visorH * 0.30f),
-                    style = Stroke(width = w * 0.015f)
-                )
-            }
-            drawLine(
-                color = rim,
-                start = Offset(cx - eyeOffset + visorW * 0.48f, eyeY - visorH * 0.1f),
-                end = Offset(cx + eyeOffset - visorW * 0.48f, eyeY - visorH * 0.1f),
-                strokeWidth = w * 0.022f
+        val featherStroke = Stroke(width = w * 0.018f, cap = StrokeCap.Round)
+        for (fx in listOf(-0.07f, 0f, 0.07f)) {
+            val arcCenter = Offset(cx + w * fx, cy + h * 0.12f)
+            drawArc(
+                color = bodyLight.copy(alpha = 0.28f),
+                startAngle = 20f,
+                sweepAngle = 140f,
+                useCenter = false,
+                topLeft = Offset(arcCenter.x - w * 0.032f, arcCenter.y),
+                size = Size(w * 0.064f, h * 0.03f),
+                style = featherStroke
             )
         }
 
-        // Sculpted diamond beak
+        // Left & Right facial eye discs
+        drawCircle(color = Color.White, radius = eyeOuterR, center = Offset(cx - eyeOffset, eyeY))
+        drawCircle(color = Color.White, radius = eyeOuterR, center = Offset(cx + eyeOffset, eyeY))
+
+        drawCircle(
+            color = bodyDark.copy(alpha = 0.25f),
+            radius = eyeOuterR,
+            center = Offset(cx - eyeOffset, eyeY),
+            style = Stroke(width = w * 0.012f)
+        )
+        drawCircle(
+            color = bodyDark.copy(alpha = 0.25f),
+            radius = eyeOuterR,
+            center = Offset(cx + eyeOffset, eyeY),
+            style = Stroke(width = w * 0.012f)
+        )
+
+        // Expressive eyebrow feather arcs
+        val browStroke = Stroke(width = w * 0.022f, cap = StrokeCap.Round)
+        val leftBrowLift = if (mood == OwlyMood.VERIFIED) -h * 0.022f else 0f
+        val rightBrowLift = -curiousBrowTarget * h * 0.028f + leftBrowLift
+        drawArc(
+            color = wingDark,
+            startAngle = 205f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(cx - eyeOffset - eyeOuterR * 0.8f, eyeY - eyeOuterR * 1.18f + leftBrowLift),
+            size = Size(eyeOuterR * 1.6f, eyeOuterR * 0.65f),
+            style = browStroke
+        )
+        drawArc(
+            color = wingDark,
+            startAngle = 225f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(cx + eyeOffset - eyeOuterR * 0.8f, eyeY - eyeOuterR * 1.18f + rightBrowLift),
+            size = Size(eyeOuterR * 1.6f, eyeOuterR * 0.65f),
+            style = browStroke
+        )
+
+        // Rosy cheek blush ovals
+        drawOval(
+            color = blushColor,
+            topLeft = Offset(cx - eyeOffset - w * 0.105f, eyeY + eyeOuterR * 0.78f),
+            size = Size(w * 0.105f, h * 0.050f)
+        )
+        drawOval(
+            color = blushColor,
+            topLeft = Offset(cx + eyeOffset, eyeY + eyeOuterR * 0.78f),
+            size = Size(w * 0.105f, h * 0.050f)
+        )
+
+        // Pupils & sparkles OR happy crescent (VERIFIED) OR natural blink
+        val pupilR = eyeOuterR * 0.56f
+        val lookShiftX = when (mood) {
+            OwlyMood.CURIOUS -> w * 0.020f
+            OwlyMood.WAVING -> sin(floatPhase * 0.5f) * w * 0.012f
+            else -> 0f
+        }
+        val lookShiftY = if (mood == OwlyMood.KEYGEN) -h * 0.018f else 0f
+        for (side in listOf(-1f, 1f)) {
+            val ex = cx + side * eyeOffset
+            when {
+                mood == OwlyMood.VERIFIED -> {
+                    drawArc(
+                        color = Color(0xFF14212E),
+                        startAngle = 195f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(ex - pupilR, eyeY - pupilR * 0.35f),
+                        size = Size(pupilR * 2f, pupilR * 1.1f),
+                        style = Stroke(width = w * 0.030f, cap = StrokeCap.Round)
+                    )
+                }
+                isBlinking -> {
+                    drawArc(
+                        color = Color(0xFF14212E),
+                        startAngle = 15f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(ex - pupilR, eyeY - pupilR * 0.45f),
+                        size = Size(pupilR * 2f, pupilR * 0.9f),
+                        style = Stroke(width = w * 0.025f, cap = StrokeCap.Round)
+                    )
+                }
+                else -> {
+                    val px = ex + lookShiftX
+                    val py = eyeY + lookShiftY
+                    drawCircle(color = Color(0xFF14212E), radius = pupilR, center = Offset(px, py))
+                    drawCircle(
+                        color = Color.White,
+                        radius = pupilR * 0.35f,
+                        center = Offset(px - pupilR * 0.30f, py - pupilR * 0.30f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.78f),
+                        radius = pupilR * 0.16f,
+                        center = Offset(px + pupilR * 0.28f, py + pupilR * 0.25f)
+                    )
+                }
+            }
+        }
+
+        // Stealth privacy sunglasses visor with animated specular glint
+        if (stealthFraction > 0.02f) {
+            val lensW = eyeOuterR * 1.95f
+            val lensH = eyeOuterR * 1.25f
+            val glassColor = Color(0xFF0F1923).copy(alpha = 0.92f * stealthFraction)
+            val frameColor = accentColor.copy(alpha = stealthFraction)
+            val glintBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.28f * stealthFraction),
+                    Color.Transparent
+                ),
+                start = Offset(cx - w * 0.35f + glintPhase * w * 0.7f, eyeY - lensH),
+                end = Offset(cx - w * 0.15f + glintPhase * w * 0.7f, eyeY + lensH)
+            )
+            for (side in listOf(-1f, 1f)) {
+                val topLeft = Offset(cx + side * eyeOffset - lensW / 2f, eyeY - lensH / 2f)
+                drawRoundRect(
+                    color = glassColor,
+                    topLeft = topLeft,
+                    size = Size(lensW, lensH),
+                    cornerRadius = CornerRadius(lensH * 0.35f, lensH * 0.35f)
+                )
+                drawRoundRect(
+                    brush = glintBrush,
+                    topLeft = topLeft,
+                    size = Size(lensW, lensH),
+                    cornerRadius = CornerRadius(lensH * 0.35f, lensH * 0.35f)
+                )
+            }
+            drawLine(
+                color = frameColor,
+                start = Offset(cx - eyeOffset + lensW * 0.48f, eyeY - lensH * 0.15f),
+                end = Offset(cx + eyeOffset - lensW * 0.48f, eyeY - lensH * 0.15f),
+                strokeWidth = w * 0.026f
+            )
+        }
+
+        // Dimensional golden diamond-rounded beak
+        val beakTop = eyeY + h * 0.03f
         val beakPath = Path().apply {
-            moveTo(cx, h * 0.39f)
-            lineTo(cx + w * 0.044f, h * 0.44f)
-            lineTo(cx, h * 0.50f)
-            lineTo(cx - w * 0.044f, h * 0.44f)
+            moveTo(cx - w * 0.056f, beakTop)
+            lineTo(cx + w * 0.056f, beakTop)
+            lineTo(cx, beakTop + h * 0.088f)
             close()
         }
-        drawPath(beakPath, color = beakGold)
+        drawPath(beakPath, color = beakMain)
+        val beakSheen = Path().apply {
+            moveTo(cx - w * 0.042f, beakTop + h * 0.008f)
+            lineTo(cx, beakTop + h * 0.008f)
+            lineTo(cx - w * 0.01f, beakTop + h * 0.052f)
+            close()
+        }
+        drawPath(beakSheen, color = beakHighlight.copy(alpha = 0.65f))
 
-        // Subtle perched talons at base
-        for (side in listOf(-1f, 1f)) {
-            val fx = cx + side * w * 0.095f
-            drawLine(beakGold, Offset(fx - w * 0.025f, h * 0.855f), Offset(fx + w * 0.025f, h * 0.855f), strokeWidth = w * 0.024f, cap = StrokeCap.Round)
+        // Padlock chest emblem in LOCKED mood
+        if (mood == OwlyMood.LOCKED) {
+            val lockW = w * 0.135f
+            val lockH = h * 0.105f
+            val lockX = cx - lockW / 2f
+            val lockY = cy + h * 0.10f
+            drawArc(
+                color = palette.accent,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(cx - lockW * 0.32f, lockY - lockH * 0.55f),
+                size = Size(lockW * 0.64f, lockH * 0.85f),
+                style = Stroke(width = w * 0.022f, cap = StrokeCap.Round)
+            )
+            drawRoundRect(
+                color = palette.accent,
+                topLeft = Offset(lockX, lockY),
+                size = Size(lockW, lockH),
+                cornerRadius = CornerRadius(w * 0.025f, w * 0.025f)
+            )
         }
 
-        // Articulated sculpted wings with tapered feather silhouette
+        // Articulated Cartoon Wings with gradient shading
         val waveAngle = when (mood) {
-            OwlyMood.WAVING -> -34f + sin(wavePhase) * 16f
-            OwlyMood.KEYGEN -> -16f + sin(wavePhase) * 9f
+            OwlyMood.WAVING -> -32f + sin(wavePhase) * 19f
+            OwlyMood.VERIFIED -> -40f + sin(wavePhase * 1.35f) * 14f
+            OwlyMood.KEYGEN -> -14f + sin(wavePhase) * 11f
             OwlyMood.CURIOUS -> -6f
-            OwlyMood.SHY_PIN -> 0f
+            OwlyMood.SHY_PIN, OwlyMood.LOCKED -> 0f
+        }
+        val leftIdleAngle = when (mood) {
+            OwlyMood.WAVING -> 14f + sin(wavePhase + 1.2f) * 5f
+            OwlyMood.VERIFIED -> 26f + sin(wavePhase * 1.35f) * 10f
+            else -> 14f
         }
 
-        // Left wing
-        val leftPivotX = cx - w * 0.28f + eyeCoverFraction * w * 0.145f
-        val leftPivotY = cy - h * 0.02f - eyeCoverFraction * h * 0.16f
-        rotate(degrees = 10f - eyeCoverFraction * 48f, pivot = Offset(leftPivotX, leftPivotY)) {
-            drawSculptedWing(leftPivotX, leftPivotY, w, h, isLeft = true, wingPrimary)
+        val leftPivotX = cx - bodyW * 0.47f + (eyeCoverFraction * (bodyW * 0.24f))
+        val leftPivotY = cy + h * 0.04f - (eyeCoverFraction * (h * 0.19f))
+        rotate(degrees = leftIdleAngle - eyeCoverFraction * 52f, pivot = Offset(leftPivotX, leftPivotY)) {
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(wingLight, wingDark),
+                    startY = leftPivotY - h * 0.12f,
+                    endY = leftPivotY + h * 0.16f
+                ),
+                topLeft = Offset(leftPivotX - w * 0.08f, leftPivotY - h * 0.12f),
+                size = Size(w * 0.18f, h * 0.28f)
+            )
         }
 
-        // Right wing
-        val rightPivotX = cx + w * 0.28f - eyeCoverFraction * w * 0.145f
-        val rightPivotY = cy - h * 0.02f - eyeCoverFraction * h * 0.16f
-        val rightDeg = if (eyeCoverFraction > 0.05f) -10f + eyeCoverFraction * 48f else -10f + waveAngle
-        rotate(degrees = rightDeg, pivot = Offset(rightPivotX, rightPivotY)) {
-            drawSculptedWing(rightPivotX, rightPivotY, w, h, isLeft = false, wingPrimary)
+        val rightPivotX = cx + bodyW * 0.47f - (eyeCoverFraction * (bodyW * 0.24f))
+        val rightPivotY = cy + h * 0.04f - (eyeCoverFraction * (h * 0.19f))
+        val rightAngle = if (eyeCoverFraction > 0.05f) {
+            -14f + eyeCoverFraction * 52f
+        } else {
+            -14f + waveAngle
+        }
+        rotate(degrees = rightAngle, pivot = Offset(rightPivotX, rightPivotY)) {
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(wingLight, wingDark),
+                    startY = rightPivotY - h * 0.12f,
+                    endY = rightPivotY + h * 0.16f
+                ),
+                topLeft = Offset(rightPivotX - w * 0.10f, rightPivotY - h * 0.12f),
+                size = Size(w * 0.18f, h * 0.28f)
+            )
         }
 
-        // Crisp accent crypto sparks during Keygen
-        if (mood == OwlyMood.KEYGEN) {
+        // Orbiting 4-pointed twinkling stars during Keygen or Verified mode
+        if (mood == OwlyMood.KEYGEN || mood == OwlyMood.VERIFIED) {
+            val sparkleColor = if (mood == OwlyMood.VERIFIED) palette.connected else Color(0xFFFFD54F)
             for (k in 0..2) {
                 val angle = floatPhase + k * 2.094f
-                val sx = cx + cos(angle) * w * 0.42f
-                val sy = cy - h * 0.08f + sin(angle) * h * 0.30f
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.85f),
-                    radius = w * 0.020f,
-                    center = Offset(sx, sy)
+                val twinkle = 0.72f + 0.36f * sin(wavePhase + k * 1.7f)
+                val sx = cx + cos(angle) * w * 0.44f
+                val sy = cy - h * 0.08f + sin(angle) * h * 0.34f
+                drawSparkleStar(
+                    center = Offset(sx, sy),
+                    radius = w * 0.036f * twinkle,
+                    color = sparkleColor.copy(alpha = 0.90f)
                 )
             }
         }
     }
 }
 
-private fun DrawScope.drawSleekEarPlume(
-    cx: Float,
-    baseY: Float,
-    w: Float,
-    h: Float,
-    isLeft: Boolean,
+private fun DrawScope.drawSparkleStar(
+    center: Offset,
+    radius: Float,
     color: Color
 ) {
-    val s = if (isLeft) -1f else 1f
+    val inner = radius * 0.34f
     val path = Path().apply {
-        moveTo(cx + s * w * 0.14f, baseY)
-        quadraticBezierTo(cx + s * w * 0.26f, baseY - h * 0.11f, cx + s * w * 0.31f, baseY - h * 0.12f)
-        quadraticBezierTo(cx + s * w * 0.28f, baseY - h * 0.02f, cx + s * w * 0.22f, baseY + h * 0.06f)
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - inner, center.y - inner)
         close()
     }
     drawPath(path, color = color)
 }
 
-private fun DrawScope.drawSculptedWing(
-    pivotX: Float,
-    pivotY: Float,
-    w: Float,
-    h: Float,
+private fun DrawScope.drawEarTuft(
+    baseX: Float,
+    baseY: Float,
+    width: Float,
+    height: Float,
     isLeft: Boolean,
     color: Color
 ) {
-    val s = if (isLeft) -1f else 1f
+    val dir = if (isLeft) -1f else 1f
     val path = Path().apply {
-        moveTo(pivotX, pivotY - h * 0.08f)
-        cubicTo(
-            pivotX + s * w * 0.12f, pivotY - h * 0.02f,
-            pivotX + s * w * 0.12f, pivotY + h * 0.18f,
-            pivotX + s * w * 0.03f, pivotY + h * 0.25f
-        )
-        cubicTo(
-            pivotX - s * w * 0.04f, pivotY + h * 0.20f,
-            pivotX - s * w * 0.04f, pivotY + h * 0.04f,
-            pivotX, pivotY - h * 0.08f
-        )
+        moveTo(baseX, baseY + height * 0.55f)
+        lineTo(baseX + dir * width * 0.85f, baseY - height * 0.35f)
+        lineTo(baseX + dir * width * 0.15f, baseY + height * 0.15f)
         close()
     }
     drawPath(path, color = color)
+}
+
+private fun DrawScope.drawOwlFeet(cx: Float, footY: Float, unit: Float, color: Color) {
+    val stroke = Stroke(width = unit * 0.85f, cap = StrokeCap.Round)
+    for (side in listOf(-1f, 1f)) {
+        val fx = cx + side * unit * 2.8f
+        drawLine(color, Offset(fx, footY - unit), Offset(fx - unit * 0.7f, footY + unit * 0.4f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        drawLine(color, Offset(fx, footY - unit), Offset(fx, footY + unit * 0.55f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        drawLine(color, Offset(fx, footY - unit), Offset(fx + unit * 0.7f, footY + unit * 0.4f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+    }
 }

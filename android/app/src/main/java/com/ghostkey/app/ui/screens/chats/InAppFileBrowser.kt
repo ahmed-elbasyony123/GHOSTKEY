@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,17 +13,22 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,7 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import kotlinx.coroutines.Dispatchers
@@ -58,11 +64,14 @@ internal data class BrowsableFileItem(
     val fileObj: File? = null
 )
 
+private enum class FileTypeFilter { ALL, DOCS, ARCHIVES, AUDIO }
+
 /**
  * Telegram-style in-app file browser inside [AttachmentPickerSheet]:
- * - Top quick shortcuts: Internal Storage, GhostKey App Folder, Gallery, plus optional Android fallback
- * - Recent Files list directly below (via MediaStore.Files + accessible directories) with multi-select
- * - Full subfolder navigation without leaving GhostKey
+ * - Clickable horizontal breadcrumbs for subfolder navigation
+ * - File-type filter chips (All, Docs, Archives, Audio)
+ * - Top quick shortcuts: Internal Storage, GhostKey App Folder, Gallery, plus System picker
+ * - Recent Files list with multi-select and full haptics
  */
 @Composable
 internal fun InAppFileBrowser(
@@ -77,8 +86,10 @@ internal fun InAppFileBrowser(
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
 
+    var currentRoot by remember { mutableStateOf<File?>(null) }
     var currentDir by remember { mutableStateOf<File?>(null) }
-    var currentDirLabel by remember { mutableStateOf<String?>(null) }
+    var rootLabel by remember { mutableStateOf<String?>(null) }
+    var activeFilter by remember { mutableStateOf(FileTypeFilter.ALL) }
 
     val recentFiles by produceState<List<BrowsableFileItem>>(initialValue = emptyList()) {
         value = withContext(Dispatchers.IO) { loadRecentDocuments(context) }
@@ -90,47 +101,99 @@ internal fun InAppFileBrowser(
         else withContext(Dispatchers.IO) { listDirectoryContents(dir) }
     }
 
+    val breadcrumbs = remember(currentRoot, currentDir, rootLabel) {
+        val root = currentRoot
+        val dir = currentDir
+        if (root == null || dir == null) emptyList()
+        else buildList {
+            var cursor: File? = dir
+            val segments = mutableListOf<Pair<String, File>>()
+            while (cursor != null && cursor.absolutePath.startsWith(root.absolutePath)) {
+                val label = if (cursor == root) (rootLabel ?: root.name) else cursor.name
+                segments.add(label to cursor)
+                if (cursor == root) break
+                cursor = cursor.parentFile
+            }
+            addAll(segments.reversed())
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         if (currentDir != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = {
                     haptics.tap()
                     val parent = currentDir?.parentFile
-                    val rootStorage = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
-                    if (parent != null && rootStorage != null && parent.absolutePath.startsWith(rootStorage.absolutePath) && currentDir != rootStorage) {
+                    val root = currentRoot
+                    if (parent != null && root != null && parent.absolutePath.startsWith(root.absolutePath) && currentDir != root) {
                         currentDir = parent
-                        currentDirLabel = parent.name.ifBlank { strings.fileBrowserInternalStorage }
                     } else {
                         currentDir = null
-                        currentDirLabel = null
+                        currentRoot = null
+                        rootLabel = null
                     }
                 }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
                 }
-                Text(
-                    text = currentDirLabel ?: currentDir?.name.orEmpty(),
-                    color = palette.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    contentPadding = PaddingValues(end = 10.dp)
+                ) {
+                    itemsIndexed(breadcrumbs) { idx, (label, folder) ->
+                        val isLast = idx == breadcrumbs.lastIndex
+                        Text(
+                            text = label,
+                            color = if (isLast) palette.textPrimary else palette.accent,
+                            fontSize = 14.sp,
+                            fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !isLast) {
+                                    haptics.tap()
+                                    currentDir = folder
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                        if (!isLast) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = palette.textTertiary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
+            FileFilterChipsRow(
+                selected = activeFilter,
+                onSelect = {
+                    haptics.tick()
+                    activeFilter = it
+                }
+            )
             HorizontalDivider(color = palette.divider)
 
-            if (folderEntries.isEmpty()) {
+            val filteredFolder = remember(folderEntries, activeFilter) {
+                folderEntries.filter { it.isDirectory || matchesFileFilter(it, activeFilter) }
+            }
+
+            if (filteredFolder.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(strings.fileBrowserNoFiles, color = palette.textSecondary, fontSize = 14.sp)
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(folderEntries, key = { it.fileObj?.absolutePath ?: it.uri.toString() }) { entry ->
+                    items(filteredFolder, key = { it.fileObj?.absolutePath ?: it.uri.toString() }) { entry ->
                         FileItemRow(
                             item = entry,
                             selectedIndex = selectedUris.indexOf(entry.uri),
@@ -138,7 +201,6 @@ internal fun InAppFileBrowser(
                                 if (entry.isDirectory && entry.fileObj != null) {
                                     haptics.tap()
                                     currentDir = entry.fileObj
-                                    currentDirLabel = entry.name
                                 } else {
                                     haptics.tick()
                                     onToggleSelectUri(entry.uri)
@@ -149,6 +211,10 @@ internal fun InAppFileBrowser(
                 }
             }
         } else {
+            val filteredRecent = remember(recentFiles, activeFilter) {
+                recentFiles.filter { matchesFileFilter(it, activeFilter) }
+            }
+
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item(key = "shortcut-internal") {
                     FileShortcutRow(
@@ -160,8 +226,9 @@ internal fun InAppFileBrowser(
                             haptics.tap()
                             val extRoot = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
                             if (extRoot != null && extRoot.exists()) {
+                                currentRoot = extRoot
                                 currentDir = extRoot
-                                currentDirLabel = strings.fileBrowserInternalStorage
+                                rootLabel = strings.fileBrowserInternalStorage
                             }
                         }
                     )
@@ -175,8 +242,9 @@ internal fun InAppFileBrowser(
                         onClick = {
                             haptics.tap()
                             val appRoot = context.getExternalFilesDir(null) ?: context.filesDir
+                            currentRoot = appRoot
                             currentDir = appRoot
-                            currentDirLabel = strings.fileBrowserAppFolder
+                            rootLabel = strings.fileBrowserAppFolder
                         }
                     )
                 }
@@ -210,18 +278,25 @@ internal fun InAppFileBrowser(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(palette.surfaceVariant.copy(alpha = 0.45f))
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = strings.fileBrowserRecentFiles,
                             color = palette.accent,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+                        )
+                        FileFilterChipsRow(
+                            selected = activeFilter,
+                            onSelect = {
+                                haptics.tick()
+                                activeFilter = it
+                            }
                         )
                     }
                 }
 
-                if (recentFiles.isEmpty()) {
+                if (filteredRecent.isEmpty()) {
                     item(key = "recent-empty") {
                         Box(
                             modifier = Modifier
@@ -233,7 +308,7 @@ internal fun InAppFileBrowser(
                         }
                     }
                 } else {
-                    items(recentFiles, key = { it.uri.toString() }) { entry ->
+                    items(filteredRecent, key = { it.uri.toString() }) { entry ->
                         FileItemRow(
                             item = entry,
                             selectedIndex = selectedUris.indexOf(entry.uri),
@@ -250,6 +325,42 @@ internal fun InAppFileBrowser(
 }
 
 @Composable
+private fun FileFilterChipsRow(
+    selected: FileTypeFilter,
+    onSelect: (FileTypeFilter) -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val filters = listOf(
+        FileTypeFilter.ALL to strings.fileFilterAll,
+        FileTypeFilter.DOCS to strings.fileFilterDocs,
+        FileTypeFilter.ARCHIVES to strings.fileFilterArchives,
+        FileTypeFilter.AUDIO to strings.fileFilterAudio
+    )
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(filters) { (filter, label) ->
+            val isSelected = filter == selected
+            Surface(
+                onClick = { onSelect(filter) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isSelected) palette.accent else palette.surfaceVariant
+            ) {
+                Text(
+                    text = label,
+                    color = if (isSelected) palette.accentText else palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FileShortcutRow(
     title: String,
     subtitle: String,
@@ -258,10 +369,12 @@ private fun FileShortcutRow(
     onClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .pressBounce(interaction, pressedScale = 0.98f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -279,6 +392,11 @@ private fun FileShortcutRow(
             Text(title, color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = palette.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textTertiary
+        )
     }
 }
 
@@ -289,11 +407,12 @@ private fun FileItemRow(
     onClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
     val isSelected = selectedIndex >= 0
     val ext = item.name.substringAfterLast('.', "").uppercase(Locale.US).take(4)
     val badgeColor = when {
         item.isDirectory -> Color(0xFF4BA3E3)
-        ext in setOf("PDF") -> Color(0xFFE05A47)
+        ext == "PDF" -> Color(0xFFE05A47)
         ext in setOf("ZIP", "RAR", "7Z", "GZ", "TAR") -> Color(0xFFE09F3E)
         ext in setOf("DOC", "DOCX", "TXT", "MD") -> Color(0xFF3E8EDE)
         ext in setOf("MP3", "OGG", "WAV", "M4A", "FLAC") -> Color(0xFF8E74D6)
@@ -316,10 +435,10 @@ private fun FileItemRow(
             contentAlignment = Alignment.Center
         ) {
             if (item.isDirectory) {
-                Icon(AppIcons.Save, contentDescription = null, tint = badgeColor, modifier = Modifier.size(20.dp))
+                Icon(ExtraIcons.Folder, contentDescription = null, tint = badgeColor, modifier = Modifier.size(22.dp))
             } else {
                 Text(
-                    text = ext.ifBlank { "FILE" },
+                    text = ext.ifBlank { "•" },
                     color = badgeColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -339,7 +458,7 @@ private fun FileItemRow(
                 overflow = TextOverflow.Ellipsis
             )
             val detail = if (item.isDirectory) {
-                "Folder"
+                strings.folderLabel
             } else {
                 "${formatBytes(item.sizeBytes)} · ${formatShortDate(item.modifiedSec)}"
             }
@@ -351,7 +470,13 @@ private fun FileItemRow(
             )
         }
 
-        if (!item.isDirectory) {
+        if (item.isDirectory) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textTertiary
+            )
+        } else {
             Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
@@ -370,6 +495,17 @@ private fun FileItemRow(
                 }
             }
         }
+    }
+}
+
+private fun matchesFileFilter(item: BrowsableFileItem, filter: FileTypeFilter): Boolean {
+    if (filter == FileTypeFilter.ALL) return true
+    val ext = item.name.substringAfterLast('.', "").lowercase(Locale.US)
+    return when (filter) {
+        FileTypeFilter.ALL -> true
+        FileTypeFilter.DOCS -> ext in setOf("pdf", "doc", "docx", "txt", "md", "rtf", "csv", "xls", "xlsx", "ppt", "pptx")
+        FileTypeFilter.ARCHIVES -> ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "apk")
+        FileTypeFilter.AUDIO -> ext in setOf("mp3", "ogg", "wav", "m4a", "flac", "aac", "opus") || item.mimeType.startsWith("audio/")
     }
 }
 

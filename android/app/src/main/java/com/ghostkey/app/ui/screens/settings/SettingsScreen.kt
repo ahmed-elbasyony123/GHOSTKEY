@@ -4,15 +4,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
@@ -22,11 +25,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.AppLanguage
@@ -44,6 +49,8 @@ import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.statusColor
+import com.ghostkey.app.ui.theme.statusLabel
 import com.ghostkey.app.util.GhostKeyUtils
 import java.util.Date
 
@@ -62,6 +69,7 @@ fun SettingsScreen(
     offlineWifiDirectEnabled: Boolean,
     allowContactRequests: Boolean = true,
     allowUnverifiedMessages: Boolean = false,
+    scrambleKeypad: Boolean = false,
     contactRequests: List<ContactRequest> = emptyList(),
     requestMessages: List<ChatMessage> = emptyList(),
     language: AppLanguage,
@@ -72,7 +80,10 @@ fun SettingsScreen(
     onThemeModeChange: (AppThemeMode) -> Unit,
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
+    onToggleScrambleKeypad: (Boolean) -> Unit = {},
     onOpenContactRequest: (String) -> Unit = {},
+    onOpenSecurityDiagnostics: () -> Unit = {},
+    onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onSaveSettings: (
         relayUrl: String,
         useTorSocks: Boolean,
@@ -95,6 +106,7 @@ fun SettingsScreen(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
 
     var relayUrl by remember { mutableStateOf(initialRelayUrl) }
     var useTorSocks by remember { mutableStateOf(initialUseTorSocks) }
@@ -110,10 +122,11 @@ fun SettingsScreen(
     LaunchedEffect(initialKeepAlive) { keepAlive = initialKeepAlive }
     LaunchedEffect(initialLockEnabled) { lockEnabled = initialLockEnabled }
 
-    var showAppPinDialog by remember { mutableStateOf(false) }
-    var showDuressPinDialog by remember { mutableStateOf(false) }
-    var showExportBackupDialog by remember { mutableStateOf(false) }
-    var showImportBackupDialog by remember { mutableStateOf(false) }
+    var showAppPinSheet by remember { mutableStateOf(false) }
+    var showDuressPinSheet by remember { mutableStateOf(false) }
+    var showExportBackupSheet by remember { mutableStateOf(false) }
+    var showImportBackupSheet by remember { mutableStateOf(false) }
+    var showStealthSheet by remember { mutableStateOf(false) }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -121,7 +134,7 @@ fun SettingsScreen(
         if (grants.values.all { it }) {
             onToggleBleMesh(true)
         } else {
-            Toast.makeText(context, "Bluetooth permissions required for BLE Mesh", Toast.LENGTH_SHORT).show()
+            onShowToast(strings.bleMeshSubtitle, true)
         }
     }
 
@@ -131,15 +144,15 @@ fun SettingsScreen(
         if (grants.values.all { it }) {
             onToggleWifiDirect(true)
         } else {
-            Toast.makeText(context, "Nearby Wi-Fi permission required for Wi-Fi Direct", Toast.LENGTH_SHORT).show()
+            onShowToast(strings.wifiDirectSubtitle, true)
         }
     }
 
-    fun commitSettings(showToast: Boolean) {
+    fun commitSettings(showFeedback: Boolean) {
         val effectiveTor = useTorSocks || relayUrl.contains(".onion", ignoreCase = true)
         onSaveSettings(relayUrl, effectiveTor, keepAlive, ephemeralMode, lockEnabled, alias)
-        if (showToast) {
-            Toast.makeText(context, strings.saveAndConnectBtn, Toast.LENGTH_SHORT).show()
+        if (showFeedback) {
+            onShowToast(strings.saveAndConnectBtn, false)
         }
     }
 
@@ -150,20 +163,71 @@ fun SettingsScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 104.dp),
+            .padding(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
             text = strings.settingsTitle,
             color = palette.textPrimary,
-            fontSize = 32.sp,
+            fontSize = 28.sp,
             fontWeight = FontWeight.Bold
         )
+
+        // Live Tor & Security Health Summary Banner
+        val statusColor = relayStatus.statusColor(palette)
+        Surface(
+            onClick = {
+                haptics.tap()
+                onOpenSecurityDiagnostics()
+            },
+            shape = RoundedCornerShape(18.dp),
+            color = palette.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .staggeredEntrance(0)
+                .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(statusColor.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(AppIcons.Public, contentDescription = null, tint = statusColor, modifier = Modifier.size(21.dp))
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = relayStatus.statusLabel(strings),
+                        color = statusColor,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = relayUrl.ifBlank { strings.securityHealthTitle },
+                        color = palette.textSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = palette.textTertiary
+                )
+            }
+        }
 
         // Appearance & Language
         SettingsSectionCard(
             title = strings.appearanceSection,
-            modifier = Modifier.staggeredEntrance(0)
+            modifier = Modifier.staggeredEntrance(1)
         ) {
             Text(strings.languageTitle, color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
             SegmentedPillToggle(
@@ -188,7 +252,7 @@ fun SettingsScreen(
         // Tor Network & Relay
         SettingsSectionCard(
             title = strings.networkSection,
-            modifier = Modifier.staggeredEntrance(1)
+            modifier = Modifier.staggeredEntrance(2)
         ) {
             Spacer(modifier = Modifier.height(4.dp))
             Row(
@@ -209,10 +273,11 @@ fun SettingsScreen(
                     trailingIcon = {
                         if (relayUrl.isNotEmpty()) {
                             IconButton(onClick = {
+                                haptics.tick()
                                 relayUrl = ""
                                 onAutoSave("", alias)
                             }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = palette.textSecondary)
+                                Icon(Icons.Default.Clear, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
                             }
                         }
                     },
@@ -224,17 +289,18 @@ fun SettingsScreen(
                     onClick = {
                         val pasted = GhostKeyUtils.readClipboardText(context)?.trim().orEmpty()
                         if (pasted.isNotBlank()) {
+                            haptics.confirm()
                             relayUrl = pasted
                             if (relayUrl.contains(".onion", ignoreCase = true)) useTorSocks = true
                             onAutoSave(relayUrl, alias)
-                            Toast.makeText(context, "Pasted", Toast.LENGTH_SHORT).show()
+                            onShowToast(strings.copiedNotice, false)
                         }
                     },
                     modifier = Modifier
                         .size(50.dp)
                         .background(palette.surfaceVariant, RoundedCornerShape(12.dp))
                 ) {
-                    Icon(AppIcons.ContentPaste, contentDescription = "Paste", tint = palette.accent)
+                    Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
                 }
             }
 
@@ -250,15 +316,16 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(10.dp))
             PrimaryActionButton(
                 text = strings.saveAndConnectBtn,
-                onClick = { commitSettings(showToast = true) }
+                onClick = { commitSettings(showFeedback = true) }
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
+                    haptics.confirm()
                     val diag = buildDiagnosticsReport(relayUrl, relayStatus, relayErrorDetail, useTorSocks, ephemeralMode)
                     val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clip.setPrimaryClip(ClipData.newPlainText("GhostKey Diagnostics", diag))
-                    Toast.makeText(context, "Copied diagnostics report", Toast.LENGTH_SHORT).show()
+                    onShowToast(strings.copiedNotice, false)
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -273,7 +340,7 @@ fun SettingsScreen(
         // Background & Stealth
         SettingsSectionCard(
             title = strings.notificationsSection,
-            modifier = Modifier.staggeredEntrance(2)
+            modifier = Modifier.staggeredEntrance(3)
         ) {
             SettingsToggleRow(
                 icon = Icons.Default.Notifications,
@@ -282,7 +349,7 @@ fun SettingsScreen(
                 checked = keepAlive,
                 onCheckedChange = {
                     keepAlive = it
-                    commitSettings(showToast = false)
+                    commitSettings(showFeedback = false)
                 },
                 iconTint = palette.accent
             )
@@ -291,14 +358,15 @@ fun SettingsScreen(
                 icon = AppIcons.VisibilityOff,
                 title = strings.lockScreenStealthTitle,
                 subtitle = strings.lockScreenStealthSubtitle,
-                onClick = {}
+                onClick = { showStealthSheet = true },
+                iconTint = palette.accent
             )
         }
 
         // Privacy & Lock
         SettingsSectionCard(
             title = strings.privacySection,
-            modifier = Modifier.staggeredEntrance(3)
+            modifier = Modifier.staggeredEntrance(4)
         ) {
             SettingsToggleRow(
                 icon = AppIcons.Fingerprint,
@@ -307,9 +375,18 @@ fun SettingsScreen(
                 checked = lockEnabled,
                 onCheckedChange = {
                     lockEnabled = it
-                    commitSettings(showToast = false)
+                    commitSettings(showFeedback = false)
                 },
                 iconTint = palette.connected
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = ExtraIcons.Tune,
+                title = strings.scrambleKeypadTitle,
+                subtitle = strings.scrambleKeypadSubtitle,
+                checked = scrambleKeypad,
+                onCheckedChange = onToggleScrambleKeypad,
+                iconTint = palette.accent
             )
             SettingsDivider()
             SettingsToggleRow(
@@ -337,7 +414,7 @@ fun SettingsScreen(
                 checked = ephemeralMode,
                 onCheckedChange = {
                     ephemeralMode = it
-                    commitSettings(showToast = false)
+                    commitSettings(showFeedback = false)
                 }
             )
             SettingsDivider()
@@ -345,7 +422,7 @@ fun SettingsScreen(
                 icon = Icons.Default.Lock,
                 title = strings.appPinTitle,
                 subtitle = if (appPinConfigured) strings.appPinActiveSubtitle else strings.appPinDisabledSubtitle,
-                onClick = { showAppPinDialog = true },
+                onClick = { showAppPinSheet = true },
                 iconTint = if (appPinConfigured) palette.connected else palette.textPrimary
             )
             SettingsDivider()
@@ -353,23 +430,16 @@ fun SettingsScreen(
                 icon = Icons.Default.Warning,
                 title = strings.duressPinTitle,
                 subtitle = if (duressPinConfigured) strings.duressPinActiveSubtitle else strings.duressPinDisabledSubtitle,
-                onClick = { showDuressPinDialog = true },
+                onClick = { showDuressPinSheet = true },
                 iconTint = palette.error
             )
         }
 
-        SettingsSectionCard(
-            title = "${strings.messageRequestsTitle} (${contactRequests.size})",
-            modifier = Modifier.staggeredEntrance(4)
-        ) {
-            if (contactRequests.isEmpty()) {
-                Text(
-                    text = strings.noMessageRequests,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            } else {
+        if (contactRequests.isNotEmpty()) {
+            SettingsSectionCard(
+                title = "${strings.messageRequestsTitle} (${contactRequests.size})",
+                modifier = Modifier.staggeredEntrance(5)
+            ) {
                 contactRequests.forEachIndexed { index, request ->
                     val latest = requestMessages.lastOrNull { it.chatId == request.dropId }
                     SettingsActionRow(
@@ -400,7 +470,7 @@ fun SettingsScreen(
                 icon = ExtraIcons.Upload,
                 title = strings.exportBackupTitle,
                 subtitle = strings.exportBackupSubtitle,
-                onClick = { showExportBackupDialog = true },
+                onClick = { showExportBackupSheet = true },
                 iconTint = palette.accent
             )
             SettingsDivider()
@@ -408,7 +478,7 @@ fun SettingsScreen(
                 icon = ExtraIcons.Download,
                 title = strings.importBackupTitle,
                 subtitle = strings.importBackupSubtitle,
-                onClick = { showImportBackupDialog = true }
+                onClick = { showImportBackupSheet = true }
             )
             SettingsDivider()
             SettingsActionRow(
@@ -429,8 +499,8 @@ fun SettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .background(palette.surfaceVariant, RoundedCornerShape(10.dp))
+                    .padding(vertical = 6.dp)
+                    .background(palette.surfaceVariant, RoundedCornerShape(12.dp))
                     .padding(10.dp)
             ) {
                 Text(
@@ -484,56 +554,116 @@ fun SettingsScreen(
         }
     }
 
-    if (showAppPinDialog) {
-        KeypadPinSetupDialog(
+    if (showStealthSheet) {
+        StealthSecuritySheet(
+            scrambleKeypad = scrambleKeypad,
+            onToggleScrambleKeypad = onToggleScrambleKeypad,
+            onDismiss = { showStealthSheet = false }
+        )
+    }
+
+    if (showAppPinSheet) {
+        KeypadPinSetupSheet(
             title = strings.appPinTitle,
             isConfigured = appPinConfigured,
             onSavePin = { pin ->
                 onSetAppPin(pin)
-                showAppPinDialog = false
+                showAppPinSheet = false
             },
             onDisablePin = {
                 onSetAppPin(null)
-                showAppPinDialog = false
+                showAppPinSheet = false
             },
-            onDismiss = { showAppPinDialog = false }
+            onDismiss = { showAppPinSheet = false }
         )
     }
 
-    if (showDuressPinDialog) {
-        KeypadPinSetupDialog(
+    if (showDuressPinSheet) {
+        KeypadPinSetupSheet(
             title = strings.duressPinTitle,
             isConfigured = duressPinConfigured,
             isDestructive = true,
             onSavePin = { pin ->
                 onSetDuressPin(pin)
-                showDuressPinDialog = false
+                showDuressPinSheet = false
             },
             onDisablePin = {
                 onSetDuressPin(null)
-                showDuressPinDialog = false
+                showDuressPinSheet = false
             },
-            onDismiss = { showDuressPinDialog = false }
+            onDismiss = { showDuressPinSheet = false }
         )
     }
 
-    if (showExportBackupDialog) {
-        BackupExportDialog(
+    if (showExportBackupSheet) {
+        BackupExportSheet(
             onExport = onExportBackup,
-            onDismiss = { showExportBackupDialog = false }
+            onCopied = { onShowToast(strings.copiedNotice, false) },
+            onDismiss = { showExportBackupSheet = false }
         )
     }
 
-    if (showImportBackupDialog) {
-        BackupImportDialog(
+    if (showImportBackupSheet) {
+        BackupImportSheet(
             onImport = onImportBackup,
-            onDismiss = { showImportBackupDialog = false }
+            onRestored = { onShowToast(strings.identityRestoredNotice, false) },
+            onDismiss = { showImportBackupSheet = false }
         )
     }
 }
 
 @Composable
-private fun KeypadPinSetupDialog(
+private fun StealthSecuritySheet(
+    scrambleKeypad: Boolean,
+    onToggleScrambleKeypad: (Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.lockScreenStealthTitle,
+        subtitle = strings.lockScreenStealthSubtitle,
+        headerIcon = AppIcons.VisibilityOff,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surface)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(AppIcons.Shield, contentDescription = null, tint = palette.connected, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(strings.flagSecureStatusTitle, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(strings.flagSecureStatusSubtitle, color = palette.connected, fontSize = 12.sp)
+                }
+            }
+            Text(
+                text = strings.stealthSheetBody,
+                color = palette.textSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp
+            )
+            HorizontalDivider(color = palette.divider)
+            SettingsToggleRow(
+                icon = ExtraIcons.Tune,
+                title = strings.scrambleKeypadTitle,
+                subtitle = strings.scrambleKeypadSubtitle,
+                checked = scrambleKeypad,
+                onCheckedChange = onToggleScrambleKeypad,
+                iconTint = palette.accent
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeypadPinSetupSheet(
     title: String,
     isConfigured: Boolean,
     isDestructive: Boolean = false,
@@ -550,203 +680,225 @@ private fun KeypadPinSetupDialog(
     var errorCount by remember { mutableIntStateOf(0) }
     var isSubmitted by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = {
-            Text(
-                text = if (firstPin == null) title else strings.pinConfirmTitle,
-                color = if (isDestructive) palette.error else palette.textPrimary,
-                fontWeight = FontWeight.Bold
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = if (firstPin == null) title else strings.pinConfirmTitle,
+        subtitle = if (firstPin == null) strings.pinSubtitle else strings.pinConfirmSubtitle,
+        headerIcon = Icons.Default.Lock,
+        headerIconTint = if (isDestructive) palette.error else palette.accent
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            OwlyMascot(
+                mood = OwlyMood.SHY_PIN,
+                hideEyes = pin.isNotEmpty(),
+                hopTrigger = firstPin != null,
+                errorTrigger = errorCount,
+                size = 74.dp
             )
-        },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PinCodeBoxes(pinLength = 6, enteredLength = pin.length, isError = isError, errorKey = errorCount)
-                if (isError) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(strings.pinMismatchError, color = palette.error, fontSize = 12.sp)
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                InAppNumericKeypad(
-                    keySize = 54.dp,
-                    onDigit = { d ->
-                        if (!isSubmitted && pin.length < 6) {
-                            isError = false
-                            val next = pin + d
-                            pin = next
-                            if (next.length == 6) {
-                                val first = firstPin
-                                if (first == null) {
-                                    haptics.confirm()
-                                    firstPin = next
-                                    pin = ""
-                                } else if (first == next) {
-                                    haptics.confirm()
-                                    isSubmitted = true
-                                    onSavePin(next)
-                                } else {
-                                    haptics.reject()
-                                    isError = true
-                                    errorCount++
-                                    firstPin = null
-                                    pin = ""
-                                }
+            Spacer(modifier = Modifier.height(10.dp))
+            PinCodeBoxes(pinLength = 6, enteredLength = pin.length, isError = isError, errorKey = errorCount)
+            if (isError) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(strings.pinMismatchError, color = palette.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            InAppNumericKeypad(
+                keySize = 60.dp,
+                onDigit = { d ->
+                    if (!isSubmitted && pin.length < 6) {
+                        isError = false
+                        val next = pin + d
+                        pin = next
+                        if (next.length == 6) {
+                            val first = firstPin
+                            if (first == null) {
+                                haptics.confirm()
+                                firstPin = next
+                                pin = ""
+                            } else if (first == next) {
+                                haptics.confirm()
+                                isSubmitted = true
+                                onSavePin(next)
+                            } else {
+                                haptics.reject()
+                                isError = true
+                                errorCount++
+                                firstPin = null
+                                pin = ""
                             }
                         }
-                    },
-                    onBackspace = { if (pin.isNotEmpty()) pin = pin.dropLast(1) },
-                    onClear = { pin = ""; isError = false }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn, color = palette.textSecondary)
-            }
-        },
-        dismissButton = {
+                    }
+                },
+                onBackspace = { if (pin.isNotEmpty()) pin = pin.dropLast(1) },
+                onClear = { pin = ""; isError = false }
+            )
             if (isConfigured) {
-                TextButton(onClick = onDisablePin) {
-                    Text("Disable", color = palette.error)
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(onClick = {
+                    haptics.heavy()
+                    onDisablePin()
+                }) {
+                    Text(strings.disableBtn, color = palette.error, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-    )
+    }
 }
 
 @Composable
-private fun BackupExportDialog(
+private fun BackupExportSheet(
     onExport: (String) -> Result<String>,
+    onCopied: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
     var passphrase by remember { mutableStateOf("") }
     var exportedJson by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = { Text(strings.exportBackupTitle, color = palette.textPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (exportedJson == null) {
-                    OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it; error = null },
-                        label = { Text("Backup Passphrase") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (error != null) Text(error!!, color = palette.error, fontSize = 12.sp)
-                } else {
-                    Text(
-                        text = exportedJson!!.take(220) + "...",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        },
-        confirmButton = {
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.exportBackupTitle,
+        subtitle = strings.exportBackupSubtitle,
+        headerIcon = ExtraIcons.Upload,
+        headerIconTint = palette.accent
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (exportedJson == null) {
-                Button(
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it; error = null },
+                    label = { Text(strings.backupPassphraseLabel) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error != null) Text(error!!, color = palette.error, fontSize = 12.sp)
+                PrimaryActionButton(
+                    text = strings.encryptBtn,
                     onClick = {
                         if (passphrase.length < 6) {
-                            error = "Use at least 6 characters"
+                            haptics.reject()
+                            error = strings.backupPassphraseMinError
                         } else {
                             onExport(passphrase)
-                                .onSuccess { exportedJson = it }
-                                .onFailure { error = it.message ?: "Export failed" }
+                                .onSuccess {
+                                    haptics.confirm()
+                                    exportedJson = it
+                                }
+                                .onFailure {
+                                    haptics.reject()
+                                    error = it.message ?: strings.connectionFailedPrefix
+                                }
                         }
                     }
-                ) { Text("Encrypt") }
+                )
             } else {
-                Button(
+                Text(
+                    text = exportedJson!!.take(220) + "...",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface)
+                        .padding(12.dp)
+                )
+                PrimaryActionButton(
+                    text = strings.copyBtn,
                     onClick = {
+                        haptics.confirm()
                         val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clip.setPrimaryClip(ClipData.newPlainText("GhostKey Encrypted Backup", exportedJson))
-                        Toast.makeText(context, "Backup copied", Toast.LENGTH_SHORT).show()
+                        onCopied()
                         onDismiss()
                     }
-                ) { Text("Copy") }
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(strings.cancelBtn, color = palette.textSecondary) }
         }
-    )
+    }
 }
 
 @Composable
-private fun BackupImportDialog(
+private fun BackupImportSheet(
     onImport: (String, String) -> Result<Unit>,
+    onRestored: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
     var backupJson by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = { Text(strings.importBackupTitle, color = palette.textPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = backupJson,
-                    onValueChange = { backupJson = it; error = null },
-                    label = { Text("Encrypted Backup JSON") },
-                    minLines = 3,
-                    maxLines = 5,
-                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    onClick = {
-                        GhostKeyUtils.readClipboardText(context)?.let { backupJson = it }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(AppIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Paste Backup")
-                }
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it; error = null },
-                    label = { Text("Backup Passphrase") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (error != null) Text(error!!, color = palette.error, fontSize = 12.sp)
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.importBackupTitle,
+        subtitle = strings.importBackupSubtitle,
+        headerIcon = ExtraIcons.Download,
+        headerIconTint = palette.accent
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = backupJson,
+                onValueChange = { backupJson = it; error = null },
+                label = { Text(strings.encryptedBackupJsonLabel) },
+                minLines = 3,
+                maxLines = 5,
+                shape = RoundedCornerShape(14.dp),
+                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = {
+                    haptics.tap()
+                    GhostKeyUtils.readClipboardText(context)?.let { backupJson = it }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(AppIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.pasteBackupBtn)
             }
-        },
-        confirmButton = {
-            Button(
+            OutlinedTextField(
+                value = passphrase,
+                onValueChange = { passphrase = it; error = null },
+                label = { Text(strings.backupPassphraseLabel) },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (error != null) Text(error!!, color = palette.error, fontSize = 12.sp)
+            PrimaryActionButton(
+                text = strings.restoreBtn,
+                enabled = backupJson.isNotBlank() && passphrase.isNotBlank(),
                 onClick = {
                     onImport(backupJson, passphrase)
                         .onSuccess {
-                            Toast.makeText(context, "Identity restored", Toast.LENGTH_SHORT).show()
+                            haptics.confirm()
+                            onRestored()
                             onDismiss()
                         }
-                        .onFailure { error = it.message ?: "Restore failed" }
+                        .onFailure {
+                            haptics.reject()
+                            error = it.message ?: strings.connectionFailedPrefix
+                        }
                 }
-            ) { Text("Restore") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(strings.cancelBtn, color = palette.textSecondary) }
+            )
         }
-    )
+    }
 }
 
 private fun buildDiagnosticsReport(

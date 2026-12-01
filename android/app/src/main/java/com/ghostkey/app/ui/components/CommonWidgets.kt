@@ -1,6 +1,7 @@
 package com.ghostkey.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -8,31 +9,48 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.theme.GhostRadii
 import com.ghostkey.app.ui.theme.GhostTheme
+import kotlinx.coroutines.delay
 
 /**
  * Telegram-style full-width rounded Continue button with spring press bounce,
@@ -99,13 +117,15 @@ fun PrimaryActionButton(
 }
 
 /**
- * Animated sliding segmented pill selector with haptic ticks (Private/Groups, Theme, Language).
+ * Animated sliding segmented pill selector with haptic ticks, optional unread badges,
+ * and elevated active thumb.
  */
 @Composable
 fun <T> SegmentedPillToggle(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
+    badgeCounts: Map<T, Int> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
@@ -116,28 +136,26 @@ fun <T> SegmentedPillToggle(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(palette.surface)
+            .background(palette.surfaceVariant)
             .padding(4.dp)
     ) {
         val count = options.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * selectedIndex,
-            animationSpec = androidx.compose.animation.core.spring(
-                dampingRatio = 0.76f,
-                stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
-            ),
+            animationSpec = GhostSprings.snappy(),
             label = "SegmentOffset"
         )
 
-        Box(
+        Surface(
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
-                .height(34.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(palette.background)
-        )
+                .height(34.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = palette.surfaceElevated,
+            shadowElevation = 2.dp
+        ) {}
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -145,7 +163,8 @@ fun <T> SegmentedPillToggle(
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
-                Box(
+                val badge = badgeCounts[value] ?: 0
+                Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(34.dp)
@@ -155,15 +174,36 @@ fun <T> SegmentedPillToggle(
                                 haptics.tick()
                                 onSelect(value)
                             }
-                        },
-                    contentAlignment = Alignment.Center
+                        }
+                        .padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = label,
                         color = if (isSelected) palette.textPrimary else palette.textSecondary,
                         fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1
                     )
+                    if (badge > 0) {
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) palette.accent else palette.textTertiary.copy(alpha = 0.55f))
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (badge > 99) "99+" else badge.toString(),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -187,9 +227,11 @@ fun SettingsSectionCard(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         )
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(GhostRadii.md),
             color = palette.surface,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(GhostRadii.md))
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 content()
@@ -231,7 +273,12 @@ fun SettingsToggleRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTint ?: palette.textPrimary,
-                modifier = Modifier.size((20 * iconScale).dp)
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -338,4 +385,307 @@ fun SettingsDivider() {
         color = GhostTheme.colors.divider,
         modifier = Modifier.padding(start = 48.dp, top = 2.dp, bottom = 2.dp)
     )
+}
+
+/**
+ * Shared Telegram-style Modal Bottom Sheet container replacing unstyled stock AlertDialogs.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GhostModalSheet(
+    onDismiss: () -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
+    headerIcon: ImageVector? = null,
+    headerIconTint: Color? = null,
+    skipPartiallyExpanded: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = GhostTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = GhostRadii.sheet, topEnd = GhostRadii.sheet),
+        containerColor = palette.surfaceElevated,
+        scrimColor = palette.scrim,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = palette.textTertiary.copy(alpha = 0.55f)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+        ) {
+            if (!title.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (headerIcon != null) {
+                        val iconColor = headerIconTint ?: palette.accent
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(iconColor.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = headerIcon,
+                                contentDescription = null,
+                                tint = iconColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            color = palette.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = subtitle,
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+            content()
+        }
+    }
+}
+
+/**
+ * Centered spring-animated confirmation card for high-impact destructive actions
+ * (Panic Wipe, Clear for Both, Replace Identity) where accidental swipe-dismiss should be avoided.
+ */
+@Composable
+fun GhostDialogCard(
+    onDismiss: () -> Unit,
+    title: String,
+    body: String,
+    confirmText: String,
+    cancelText: String,
+    onConfirm: () -> Unit,
+    icon: ImageVector = Icons.Default.Warning,
+    isDestructive: Boolean = true
+) {
+    val palette = GhostTheme.colors
+    val haptics = rememberGhostHaptics()
+    val tint = if (isDestructive) palette.error else palette.accent
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .padding(horizontal = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = visible,
+                enter = scaleIn(initialScale = 0.88f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(160)),
+                exit = scaleOut(targetScale = 0.90f) + fadeOut(tween(120))
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.surfaceElevated,
+                    shadowElevation = 18.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 380.dp)
+                        .border(0.75.dp, palette.divider, RoundedCornerShape(24.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(tint.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = title,
+                            color = if (isDestructive) palette.error else palette.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = body,
+                            color = palette.textSecondary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.tick()
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                            ) {
+                                Text(cancelText, color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = {
+                                    if (isDestructive) haptics.heavy() else haptics.confirm()
+                                    onConfirm()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tint,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                            ) {
+                                Text(confirmText, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+data class GhostToastData(
+    val id: Long,
+    val message: String,
+    val isError: Boolean = false
+)
+
+@Stable
+class GhostToastState {
+    var current by mutableStateOf<GhostToastData?>(null)
+        private set
+
+    fun show(message: String, isError: Boolean = false) {
+        current = GhostToastData(System.nanoTime(), message, isError)
+    }
+
+    fun dismiss() {
+        current = null
+    }
+}
+
+@Composable
+fun rememberGhostToastState(): GhostToastState = remember { GhostToastState() }
+
+/**
+ * Floating Telegram-style translucent pill toast replacing jarring stock OS Toasts.
+ */
+@Composable
+fun GhostToastHost(
+    state: GhostToastState,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    val toast = state.current
+
+    LaunchedEffect(toast?.id) {
+        if (toast != null) {
+            delay(2300L)
+            state.dismiss()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        AnimatedVisibility(
+            visible = toast != null,
+            enter = slideInVertically(GhostSprings.snappy()) { -it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(140))
+        ) {
+            toast?.let { data ->
+                val accentTint = if (data.isError) palette.error else palette.connected
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.frostedBar,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .border(1.dp, palette.navIslandBorder, RoundedCornerShape(24.dp))
+                        .clickable { state.dismiss() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (data.isError) Icons.Default.Warning else Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = accentTint,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = data.message,
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

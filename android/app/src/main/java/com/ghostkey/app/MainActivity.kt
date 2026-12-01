@@ -95,7 +95,8 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     viewModel.verifyPin(pin)
                                 }
-                            }
+                            },
+                            scrambleKeypad = state.scrambleKeypad
                         )
                     }
                     else -> {

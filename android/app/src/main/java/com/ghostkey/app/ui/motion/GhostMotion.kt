@@ -1,10 +1,12 @@
 package com.ghostkey.app.ui.motion
 
 import android.os.Build
+import android.util.LruCache
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
@@ -14,6 +16,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -23,9 +26,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.ghostkey.app.ui.theme.GhostTheme
 
 object GhostSprings {
     val Bouncy = spring<Float>(
@@ -60,6 +69,26 @@ class GhostHaptics(private val view: View) {
 
     fun tick() {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /** Subtle tactile detent when crossing swipe/drag commit thresholds. */
+    fun detent() {
+        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.GESTURE_START
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        view.performHapticFeedback(flag)
+    }
+
+    /** Ultra-light tick for media scrubbing and zoom boundary snaps. */
+    fun scrubTick() {
+        val flag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        view.performHapticFeedback(flag)
     }
 
     fun heavy() {
@@ -174,4 +203,53 @@ fun rememberPulseProgress(
         label = label
     )
     return value
+}
+
+/** Returns +1 in LTR and -1 in RTL so horizontal push/pop animations match reading direction. */
+@Composable
+fun rtlSlideSign(): Int = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+
+/**
+ * Pure-Compose shimmer placeholder brush (zero external dependencies) for thumbnails & loading cards.
+ */
+fun Modifier.ghostShimmer(): Modifier = composed {
+    val palette = GhostTheme.colors
+    val infinite = rememberInfiniteTransition(label = "GhostShimmer")
+    val shift by infinite.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "GhostShimmerShift"
+    )
+    val brush = Brush.linearGradient(
+        colors = listOf(
+            palette.surfaceVariant,
+            palette.surfaceElevated,
+            palette.surfaceVariant
+        ),
+        start = Offset(shift, shift * 0.4f),
+        end = Offset(shift + 320f, shift * 0.4f + 160f)
+    )
+    background(brush)
+}
+
+/**
+ * Bounded volatile in-memory cache for decoded chat thumbnails & avatars so LazyColumn scrolling
+ * stays 60/120fps without blocking composition. Cleared explicitly on Panic Wipe / Lock.
+ */
+object GhostBitmapCache {
+    private val cache = LruCache<String, ImageBitmap>(64)
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache.put(key, bitmap)
+    }
+
+    fun clear() {
+        cache.evictAll()
+    }
 }

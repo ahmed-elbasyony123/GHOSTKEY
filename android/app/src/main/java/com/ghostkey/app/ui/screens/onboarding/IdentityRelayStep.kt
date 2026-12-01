@@ -8,16 +8,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -25,7 +21,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -35,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.RelayTestState
 import com.ghostkey.app.ui.AppIcons
-import com.ghostkey.app.ui.components.OwlyMascot
-import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
@@ -55,7 +48,6 @@ internal fun IdentityRelayStep(
     onEphemeralChange: (Boolean) -> Unit,
     relayTestState: RelayTestState,
     onTestRelay: () -> Unit,
-    onBack: () -> Unit,
     onContinue: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -79,43 +71,16 @@ internal fun IdentityRelayStep(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .padding(horizontal = 24.dp, vertical = 12.dp)
     ) {
-        IconButton(
-            onClick = {
-                haptics.tap()
-                onBack()
-            },
-            modifier = Modifier.align(Alignment.Start)
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = strings.backBtn,
-                tint = palette.textPrimary
-            )
-        }
-
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(4.dp))
-
-            OwlyMascot(
-                mood = OwlyMood.CURIOUS,
-                isStealth = ephemeralMode,
-                hopTrigger = ephemeralMode to (relayTestState is RelayTestState.Success),
-                errorTrigger = if (relayTestState is RelayTestState.Failed) relayTestState else null,
-                size = 86.dp,
-                modifier = Modifier.staggeredEntrance(0)
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             Column(
-                modifier = Modifier.staggeredEntrance(1),
+                modifier = Modifier.staggeredEntrance(0),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -136,9 +101,9 @@ internal fun IdentityRelayStep(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            Column(modifier = Modifier.staggeredEntrance(2)) {
+            Column(modifier = Modifier.staggeredEntrance(1)) {
                 OutlinedTextField(
                     value = alias,
                     onValueChange = onAliasChange,
@@ -173,7 +138,7 @@ internal fun IdentityRelayStep(
                                 onRelayUrlChange(it)
                             }
                         }) {
-                            Icon(AppIcons.ContentPaste, contentDescription = "Paste", tint = palette.accent)
+                            Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -194,7 +159,7 @@ internal fun IdentityRelayStep(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(3),
+                    .staggeredEntrance(2),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -268,7 +233,7 @@ internal fun IdentityRelayStep(
                 border = BorderStroke(1.dp, ephemeralBorderColor),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .staggeredEntrance(4)
+                    .staggeredEntrance(3)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -311,7 +276,10 @@ internal fun IdentityRelayStep(
         PrimaryActionButton(
             text = strings.continueBtn,
             enabled = alias.isNotBlank(),
-            onClick = onContinue
+            onClick = {
+                haptics.confirm()
+                onContinue()
+            }
         )
 
         Spacer(modifier = Modifier.height(8.dp))

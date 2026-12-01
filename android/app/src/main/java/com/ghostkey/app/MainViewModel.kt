@@ -102,6 +102,7 @@ internal data class MainUiState(
     val isOnboarding: Boolean = false,
     val appPinConfigured: Boolean = false,
     val duressPinConfigured: Boolean = false,
+    val scrambleKeypad: Boolean = false,
     val relayStatus: RelayStatus = RelayStatus.DISCONNECTED,
     val relayErrorDetail: String? = null,
     val relayTestState: RelayTestState = RelayTestState.Idle,
@@ -178,6 +179,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             isLocked = shouldLock,
             appPinConfigured = lockManager.hasAppPin,
             duressPinConfigured = lockManager.hasDuressPin,
+            scrambleKeypad = prefs.scrambleKeypad,
             offlineBleMeshEnabled = prefs.offlineBleMeshEnabled,
             offlineWifiDirectEnabled = prefs.offlineWifiDirectEnabled,
             allowContactRequests = prefs.allowContactRequests,
@@ -711,8 +713,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun sendMessageToActiveChat(text: String, replyToId: String? = null) =
         launchSendToActiveChat { t, k, a -> messagingService.sendText(t, text, k, a, replyToId) }
-    fun sendMediaToActiveChat(uris: List<Uri>) {
+    fun sendMediaToActiveChat(uris: List<Uri>, caption: String = "") {
         if (uris.isEmpty()) return
+        val cleanCaption = caption.trim()
         launchSendToActiveChat(
             onUnavailable = { uris.forEach(::deleteTemporaryCameraMedia) }
         ) { target, keys, alias ->
@@ -727,6 +730,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         onSuccess = { lastState = it },
                         onFailure = { if (firstFailure == null) firstFailure = it }
                     )
+                }
+                if (cleanCaption.isNotEmpty() && firstFailure == null) {
+                    messagingService.sendText(target, cleanCaption, keys, alias, replyToId = null)
                 }
             } finally {
                 uris.drop(nextUriIndex).forEach(::deleteTemporaryCameraMedia)
@@ -972,6 +978,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun clearChatHistory(chatId: String) = messagingService.clearChatMessages(chatId)
 
+    fun deleteMessage(messageId: String) = messagingService.deleteMessageById(messageId)
+
     fun clearChatForBoth(contact: Contact) {
         val st = _uiState.value
         val keys = st.myPgpKeys
@@ -1157,6 +1165,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setAllowContactRequests(allowed: Boolean) {
         _uiState.value = _uiState.value.copy(allowContactRequests = allowed)
         identityRepo.saveAllowContactRequests(allowed)
+    }
+
+    fun setScrambleKeypad(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(scrambleKeypad = enabled)
+        identityRepo.saveScrambleKeypad(enabled)
     }
 
     fun setAllowUnverifiedMessages(allowed: Boolean) {

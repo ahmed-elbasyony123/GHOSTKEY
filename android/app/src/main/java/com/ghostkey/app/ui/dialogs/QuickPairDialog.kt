@@ -1,7 +1,6 @@
 package com.ghostkey.app.ui.dialogs
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -26,9 +25,15 @@ import androidx.compose.ui.unit.sp
 import com.ghostkey.app.QuickPairUiState
 import com.ghostkey.app.crypto.InPersonPairing
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.components.SegmentedPillToggle
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 internal fun QuickPairDialog(
@@ -44,6 +49,7 @@ internal fun QuickPairDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
 
     var redeemInput by remember { mutableStateOf("") }
     var customAlias by remember(state.previewContact?.dropId) {
@@ -68,278 +74,271 @@ internal fun QuickPairDialog(
         } else null
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(
-                    imageVector = if (preview != null) AppIcons.VerifiedUser else AppIcons.Handshake,
-                    contentDescription = null,
-                    tint = palette.accent
-                )
-                Text(
-                    text = if (preview != null) strings.quickPairPreviewTitle else strings.quickPairTitle,
-                    color = palette.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (preview != null) {
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = if (preview != null) strings.quickPairPreviewTitle else strings.quickPairTitle,
+        subtitle = if (preview == null) strings.quickPairTabSwitchHint else null,
+        headerIcon = if (preview != null) AppIcons.VerifiedUser else AppIcons.Handshake,
+        headerIconTint = if (preview != null) palette.connected else palette.accent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (preview != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.surface)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.connected, modifier = Modifier.size(18.dp))
+                        Text(strings.quickPairPreviewTitle, color = palette.connected, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    }
+                    OutlinedTextField(
+                        value = customAlias,
+                        onValueChange = { customAlias = it },
+                        label = { Text(strings.displayNameLabel) },
+                        shape = RoundedCornerShape(14.dp),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "${strings.fingerprintLabel}: ${preview.fingerprint.chunked(4).take(5).joinToString(" ")}...",
+                        color = palette.textSecondary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "${strings.dropIdLabel}: ${preview.dropId.take(16)}...",
+                        color = palette.textSecondary,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                if (sasCode != null) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.surfaceVariant)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.connectedSoft)
+                            .border(1.dp, palette.connected.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.connected, modifier = Modifier.size(18.dp))
-                            Text(strings.quickPairPreviewTitle, color = palette.connected, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                        OutlinedTextField(
-                            value = customAlias,
-                            onValueChange = { customAlias = it },
-                            label = { Text(strings.displayNameLabel) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Text(strings.safetyCodeAction, color = palette.connected, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "FP: ${preview.fingerprint.chunked(4).take(5).joinToString(" ")}...",
-                            color = palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = "Drop ID: ${preview.dropId.take(16)}...",
-                            color = palette.textSecondary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
+                            text = sasCode,
+                            color = palette.textPrimary,
+                            style = TabularMonoStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                            textAlign = TextAlign.Center
                         )
                     }
+                }
 
-                    if (sasCode != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            haptics.reject()
+                            onConfirmPreview(false, "")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Text(strings.quickPairDeclineBtn, color = palette.error, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            onConfirmPreview(true, customAlias)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White),
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(50.dp)
+                    ) {
+                        Text(strings.quickPairAcceptBtn, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                SegmentedPillToggle(
+                    options = listOf(
+                        0 to strings.quickPairTabCreate,
+                        1 to strings.quickPairTabRedeem
+                    ),
+                    selected = state.activeTab,
+                    onSelect = onSelectTab
+                )
+
+                if (state.activeTab == 0) {
+                    PrimaryActionButton(
+                        text = strings.quickPairGenerateBtn,
+                        isLoading = state.isBusy,
+                        onClick = {
+                            haptics.confirm()
+                            onGenerateInvite()
+                        }
+                    )
+
+                    if (!state.generatedCode.isNullOrBlank()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.background)
-                                .border(1.dp, palette.connected.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                .padding(10.dp),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(strings.safetyCodeAction, color = palette.connected, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Text(
-                                text = sasCode,
+                                text = state.generatedCode,
                                 color = palette.textPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = TabularMonoStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                            )
+                            val mins = remainingSec / 60L
+                            val secs = remainingSec % 60L
+                            val progress = (remainingSec / 300f).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = if (remainingSec > 0) palette.connected else palette.error,
+                                trackColor = palette.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.7f)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                            )
+                            Text(
+                                text = if (remainingSec > 0) String.format(Locale.US, "%d:%02d · 1x", mins, secs) else strings.expiredLabel,
+                                color = if (remainingSec > 0) palette.connected else palette.error,
+                                style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            )
+                            val appUrl = state.generatedAppLink.orEmpty()
+                            val webUrl = state.generatedWebLink.orEmpty()
+                            val shareLink = webUrl.ifBlank { appUrl }
+                            Text(
+                                text = shareLink,
+                                color = palette.textSecondary,
+                                fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 textAlign = TextAlign.Center
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onCopyText("Invite Link", shareLink)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.quickPairCopyLink, fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.confirm()
+                                        onCopyText("Invite Code", state.generatedCode)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                ) {
+                                    Text(strings.quickPairCopyCode, fontSize = 11.5.sp)
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.tap()
+                                    val msg = buildString {
+                                        append("GhostKey 5-min Invite:\n")
+                                        if (webUrl.isNotBlank()) append("$webUrl\n")
+                                        if (appUrl.isNotBlank() && appUrl != webUrl) {
+                                            append("App Link: $appUrl\n")
+                                        }
+                                        append("Code: ${state.generatedCode}")
+                                    }
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, msg)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, strings.quickPairShareBtn))
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.quickPairShareBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 } else {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilterChip(
-                            selected = state.activeTab == 0,
-                            onClick = { onSelectTab(0) },
-                            label = { Text(strings.quickPairTabCreate, fontSize = 12.sp) },
+                        OutlinedTextField(
+                            value = redeemInput,
+                            onValueChange = { redeemInput = it },
+                            label = { Text("XXXXX-XXXXX / Link") },
+                            shape = RoundedCornerShape(14.dp),
+                            singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        FilterChip(
-                            selected = state.activeTab == 1,
-                            onClick = { onSelectTab(1) },
-                            label = { Text(strings.quickPairTabRedeem, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    if (state.activeTab == 0) {
-                        Button(
-                            onClick = onGenerateInvite,
-                            enabled = !state.isBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            if (state.isBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(strings.quickPairGenerateBtn, fontWeight = FontWeight.SemiBold)
-                        }
-
-                        if (!state.generatedCode.isNullOrBlank()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.background)
-                                    .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = state.generatedCode,
-                                    color = palette.textPrimary,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                                val mins = remainingSec / 60L
-                                val secs = remainingSec % 60L
-                                Text(
-                                    text = if (remainingSec > 0) String.format("%d:%02d · 1x", mins, secs) else "Expired",
-                                    color = if (remainingSec > 0) palette.connected else palette.error,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                // Canonical HTTPS App Link is primary (works in chat apps + verified Android App Links),
-                                // with ghostkey:// custom scheme included as fallback.
-                                val appUrl = state.generatedAppLink.orEmpty()
-                                val webUrl = state.generatedWebLink.orEmpty()
-                                val shareLink = webUrl.ifBlank { appUrl }
-                                Text(
-                                    text = shareLink,
-                                    color = palette.textSecondary,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    textAlign = TextAlign.Center
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { onCopyText("Invite Link", shareLink) },
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.quickPairCopyLink, fontSize = 11.sp)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onCopyText("Invite Code", state.generatedCode) },
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(strings.quickPairCopyCode, fontSize = 11.sp)
-                                    }
+                        IconButton(
+                            onClick = {
+                                val pasted = GhostKeyUtils.readClipboardText(context)?.trim().orEmpty()
+                                if (pasted.isNotBlank()) {
+                                    haptics.confirm()
+                                    redeemInput = pasted
+                                } else {
+                                    haptics.reject()
                                 }
-                                Button(
-                                    onClick = {
-                                        val msg = buildString {
-                                            append("GhostKey 5-min Invite:\n")
-                                            if (webUrl.isNotBlank()) append("$webUrl\n")
-                                            if (appUrl.isNotBlank() && appUrl != webUrl) {
-                                                append("App Link: $appUrl\n")
-                                            }
-                                            append("Code: ${state.generatedCode}")
-                                        }
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, msg)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, strings.quickPairShareBtn))
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.quickPairShareBtn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            },
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.surfaceVariant)
                         ) {
-                            OutlinedTextField(
-                                value = redeemInput,
-                                onValueChange = { redeemInput = it },
-                                label = { Text("XXXXX-XXXXX / Link") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = {
-                                    val pasted = GhostKeyUtils.readClipboardText(context)?.trim().orEmpty()
-                                    if (pasted.isNotBlank()) {
-                                        redeemInput = pasted
-                                    } else {
-                                        Toast.makeText(context, "Clipboard empty", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.surfaceVariant)
-                            ) {
-                                Icon(AppIcons.ContentPaste, contentDescription = "Paste", tint = palette.accent)
-                            }
-                        }
-                        Button(
-                            onClick = { onRedeemInput(redeemInput) },
-                            enabled = !state.isBusy && redeemInput.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            if (state.isBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(strings.quickPairRedeemBtn, fontWeight = FontWeight.SemiBold)
+                            Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
                         }
                     }
-                }
-
-                if (!state.error.isNullOrBlank()) {
-                    Text(
-                        text = state.error,
-                        color = palette.error,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                    PrimaryActionButton(
+                        text = strings.quickPairRedeemBtn,
+                        enabled = redeemInput.isNotBlank(),
+                        isLoading = state.isBusy,
+                        onClick = { onRedeemInput(redeemInput) }
                     )
                 }
             }
-        },
-        confirmButton = {
-            if (preview != null) {
-                Button(
-                    onClick = { onConfirmPreview(true, customAlias) },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White)
-                ) {
-                    Text(strings.quickPairAcceptBtn, fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        dismissButton = {
-            if (preview != null) {
-                TextButton(onClick = { onConfirmPreview(false, "") }) {
-                    Text(strings.quickPairDeclineBtn, color = palette.error)
-                }
-            } else {
-                TextButton(onClick = onDismiss) {
-                    Text(strings.cancelBtn, color = palette.textSecondary)
-                }
+
+            if (!state.error.isNullOrBlank()) {
+                Text(
+                    text = state.error,
+                    color = palette.error,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
-    )
+    }
 }

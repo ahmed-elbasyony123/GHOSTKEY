@@ -10,11 +10,11 @@
 
 > [!NOTE]
 > **Latest Highlights:**
-> - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker, in-app camera (photo/video with front/back flip & zero-overwrite temp shredding), and true immersive edge-to-edge fullscreen viewer with up/down swipe-to-dismiss, point-targeted double-tap zoom, and auto-playing video with thin scrubber & mute toggle.
+> - **Telegram-Grade UI/UX & Owly Mascot Stage:** Unified light/dark palette (`frostedBar`, soft semantic containers), persistent **Owly** stage across onboarding & lock screens (`WAVING`, `CURIOUS`, `VERIFIED`, `LOCKED`, `SHY_PIN`, `KEYGEN`), frosted sliding `NavigationIsland` (`Chats · Profile · Settings`) with unread badges, procedural `Canvas` vector chat wallpaper, grouped bubbles with curved tails & 2–4+ media collage albums, floating date pills, scroll-to-bottom FAB, Telegram-style long-press context menu, and full `GhostModalSheet` / `GhostDialogCard` modal architecture.
+> - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker with shimmer placeholders and caption composer, clickable-breadcrumb in-app File Browser with type filters, thumb-zone in-app Camera (flash, tap-to-focus ring, photo review & zero-overwrite temp shredding), and multi-media `HorizontalPager` fullscreen viewer with up/down swipe-to-dismiss, double-tap zoom, and `±5s` video seek.
 > - **In-Chat Polls & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`) across Android and Web, plus private local **Saved Messages** (Self Chat).
-> - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, Accept/Decline request banners with optional unverified message preview (`allowUnverifiedMessages`), and automatic signed group invite restoration.
-> - **Telegram-Authentic UX, Owly Mascot & Haptics:** Animated cartoon owl mascot (**Owly**) across onboarding & lock screens, calm sky/navy chat palette, natural-aspect-ratio edge-to-edge photo/video bubbles, in-app Telegram-style File Browser (Internal Storage, GhostKey folder, Gallery & Recent Files), interactive edge swipe-back, 1:1 swipe-to-reply, live voice waveforms, and zero-permission haptics (`GhostMotion`).
-> - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings (`fastlane/metadata/android/`) are prepared; until published on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
+> - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, compact Contact Requests review sheet with optional unverified message preview (`allowUnverifiedMessages`), Owly-branded QR Identity Pass, and optional scrambled Lock Screen keypad.
+> - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings are maintained in `fastlane/metadata/android/`; until listed on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
 ---
 
@@ -163,12 +163,12 @@ flowchart TD
 │   │   ├── service/                    # TorForegroundService
 │   │   ├── util/                       # GhostKeyUtils, MemoryMediaDataSource, TemporaryMedia
 │   │   └── ui/
-│   │       ├── motion/                 # GhostMotion: Spring physics, Haptic feedback, Error shake & Stagger
-│   │       ├── screens/                # Chats, Chat, AttachmentPicker, InAppFileBrowser, InAppCamera, MediaViewer, Settings, Profile, Lock, Onboarding
-│   │       ├── dialogs/                # QuickPairDialog, PollCreateDialog, PairingDialogs, GroupDialog, etc.
-│   │       ├── components/             # OwlyMascot, MessageBubble, AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad
-│   │       ├── theme/                  # Material 3 dark/light theme
-│   │       └── strings/Strings.kt      # Bilingual EN + AR strings
+│   │       ├── motion/                 # GhostMotion: Spring physics, GhostHaptics (tap/tick/detent/scrubTick), GhostBitmapCache & Shimmer
+│   │       ├── screens/                # Chats (swipe actions, speed-dial), Chat (wallpaper, context menu, date pills), AttachmentPicker, InAppFileBrowser, InAppCamera, MediaViewer, Settings, Profile, Lock, Onboarding
+│   │       ├── dialogs/                # GhostModalSheet & GhostDialogCard sheets: MyQrIdentity, PairContact, QuickPair, SecurityStatus, CreateGroup, OfflineShare, KeyDialogs
+│   │       ├── components/             # OwlyMascot, MessageBubble (tails & albums), AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad (LTR-locked + scramble)
+│   │       ├── theme/                  # Light/Dark GhostKeyPalette, frosted overlays, GhostSpacing & TabularMono
+│   │       └── strings/Strings.kt      # 100% bilingual EN + AR (RTL) strings
 │   ├── app/src/test/                   # 7 Kotlin test suites
 │   └── build.gradle.kts                # Release signing + CI versionCode injection
 │

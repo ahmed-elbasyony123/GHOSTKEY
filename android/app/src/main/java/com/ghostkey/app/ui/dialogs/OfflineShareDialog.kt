@@ -8,14 +8,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -26,10 +30,16 @@ import com.ghostkey.app.crypto.InPersonPairing
 import com.ghostkey.app.net.mesh.MeshPermissions
 import com.ghostkey.app.net.share.OfflineShareState
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
+import java.util.Locale
 
 /**
- * Briar-style Offline APK Share dialog: spins up an HTTP download server over local Wi-Fi / Wi-Fi Direct
+ * Briar-style Offline APK Share sheet: spins up an HTTP download server over local Wi-Fi / Wi-Fi Direct
  * and displays a scannable QR code so nearby devices can install GhostKey without internet.
  */
 @Composable
@@ -42,6 +52,7 @@ fun OfflineShareDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
     var useWifiDirectGroup by remember { mutableStateOf(true) }
 
     val wifiPermLauncher = rememberLauncherForActivityResult(
@@ -55,109 +66,120 @@ fun OfflineShareDialog(
             runCatching { InPersonPairing.generateQrBitmap(url, 380).asImageBitmap() }.getOrNull()
         }
     }
+    val qrHalo = rememberPulseProgress(enabled = state.isSharing, min = 0.97f, max = 1.03f, durationMs = 1500, label = "OfflineQrHalo")
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(AppIcons.Wifi, contentDescription = null, tint = palette.accent)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(strings.offlineShareTitle, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = strings.offlineShareSubtitle,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-
-                if (state.isSharing && qrBitmap != null) {
-                    Box(
-                        modifier = Modifier
-                            .background(Color.White, RoundedCornerShape(14.dp))
-                            .padding(12.dp)
-                    ) {
-                        Image(bitmap = qrBitmap, contentDescription = "APK Download QR", modifier = Modifier.size(200.dp))
-                    }
-                    state.shareUrl?.let { url ->
-                        Text(
-                            text = url,
-                            color = palette.accent,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.Center
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clip.setPrimaryClip(ClipData.newPlainText("GhostKey Share URL", url))
-                                Toast.makeText(context, "URL copied", Toast.LENGTH_SHORT).show()
-                            }
-                        ) {
-                            Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy Link")
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.offlineShareTitle,
+        subtitle = strings.offlineShareSubtitle,
+        headerIcon = AppIcons.Wifi,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (state.isSharing && qrBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = qrHalo
+                            scaleY = qrHalo
                         }
-                    }
-                    val sizeMb = String.format("%.1f MB", state.apkSizeBytes / (1024.0 * 1024.0))
+                        .background(Color.White, RoundedCornerShape(18.dp))
+                        .border(1.5.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .padding(14.dp)
+                ) {
+                    Image(bitmap = qrBitmap, contentDescription = strings.offlineShareTitle, modifier = Modifier.size(204.dp))
+                }
+                state.shareUrl?.let { url ->
                     Text(
-                        text = "APK Size: $sizeMb · Downloads: ${state.downloadsServed}",
-                        color = palette.textSecondary,
-                        fontSize = 12.sp
+                        text = url,
+                        color = palette.accent,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign = TextAlign.Center
                     )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    OutlinedButton(
+                        onClick = {
+                            haptics.confirm()
+                            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clip.setPrimaryClip(ClipData.newPlainText("GhostKey Share URL", url))
+                            Toast.makeText(context, strings.copiedNotice, Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Checkbox(
-                            checked = useWifiDirectGroup,
-                            onCheckedChange = { useWifiDirectGroup = it },
-                            colors = CheckboxDefaults.colors(checkedColor = palette.accent)
-                        )
-                        Text(
-                            text = "Create Wi-Fi Direct hotspot if offline",
-                            color = palette.textPrimary,
-                            fontSize = 13.sp
-                        )
-                    }
-                    if (!state.error.isNullOrBlank()) {
-                        Text(text = state.error, color = palette.error, fontSize = 12.sp)
+                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.copyLinkBtn)
                     }
                 }
-            }
-        },
-        confirmButton = {
-            if (state.isSharing) {
-                Button(
-                    onClick = onStopSharing,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.error, contentColor = Color.White)
-                ) { Text("Stop Sharing") }
+                val sizeMb = String.format(Locale.US, "%.1f MB", state.apkSizeBytes / (1024.0 * 1024.0))
+                Text(
+                    text = "$sizeMb · ${state.downloadsServed}",
+                    color = palette.textSecondary,
+                    style = TabularMonoStyle.copy(fontSize = 12.sp)
+                )
             } else {
-                Button(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surface)
+                        .clickable {
+                            haptics.tick()
+                            useWifiDirectGroup = !useWifiDirectGroup
+                        }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = useWifiDirectGroup,
+                        onCheckedChange = {
+                            haptics.tick()
+                            useWifiDirectGroup = it
+                        },
+                        colors = CheckboxDefaults.colors(checkedColor = palette.accent)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.offlineCreateHotspot,
+                        color = palette.textPrimary,
+                        fontSize = 13.5.sp
+                    )
+                }
+                if (!state.error.isNullOrBlank()) {
+                    Text(text = state.error, color = palette.error, fontSize = 12.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            if (state.isSharing) {
+                PrimaryActionButton(
+                    text = strings.stopSharingBtn,
+                    containerColor = palette.error,
+                    contentColor = Color.White,
                     onClick = {
+                        haptics.heavy()
+                        onStopSharing()
+                    }
+                )
+            } else {
+                PrimaryActionButton(
+                    text = strings.startServerBtn,
+                    onClick = {
+                        haptics.confirm()
                         if (useWifiDirectGroup && !MeshPermissions.hasWifiDirectPermissions(context)) {
                             wifiPermLauncher.launch(MeshPermissions.requiredWifiDirectPermissions().toTypedArray())
                         } else {
                             onStartSharing(useWifiDirectGroup)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.accentText)
-                ) { Text("Start Server") }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn, color = palette.textSecondary)
+                    }
+                )
             }
         }
-    )
+    }
 }
