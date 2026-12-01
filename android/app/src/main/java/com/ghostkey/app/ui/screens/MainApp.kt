@@ -2,6 +2,17 @@ package com.ghostkey.app.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -48,166 +59,191 @@ internal fun MainApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        when (state.navScreen) {
-            AppNavScreen.CHATS_LIST -> {
-                ChatsListScreen(
-                    chats = summaries,
-                    relayStatus = state.relayStatus,
-                    contactRequests = state.contactRequests,
-                    onSelectChat = { summary -> viewModel.selectChat(summary.chatId) },
-                    onNewDirectChat = { showAddDirectChatDialog = true },
-                    onQuickPairClick = { viewModel.openQuickPairDialog(0) },
-                    onPairContactQr = { viewModel.setShowPairContactDialog(true) },
-                    onNewGroupChat = { showCreateGroupDialog = true },
-                    onAcceptContactRequest = viewModel::acceptContactRequest,
-                    onDeclineContactRequest = viewModel::declineContactRequest,
-                    onOpenContactRequest = viewModel::selectContactRequest,
-                    onOpenSecurityDiagnostics = { viewModel.setShowSecurityDiagnostics(true) },
-                    onTogglePinChats = viewModel::togglePinChats,
-                    onToggleMuteChats = viewModel::toggleMuteChats,
-                    onToggleArchiveChats = viewModel::toggleArchiveChats,
-                    onClearChatsHistory = viewModel::clearChatsHistory,
-                    onDeleteChats = viewModel::deleteChats
-                )
-            }
-            AppNavScreen.CHAT_VIEW -> {
-                val activeGroup = state.activeChatGroup
-                val activeContact = state.activeChatContact
-                val activeChatId = activeGroup?.id ?: activeContact?.dropId ?: ""
-                val title = activeGroup?.name ?: activeContact?.alias ?: strings.encryptedChatDefaultTitle
-                val subtitle = if (activeGroup != null) {
-                    "${activeGroup.members.size} ${strings.membersSuffix} · ${strings.groupSessionSubtitle}"
-                } else if (activeContact?.isSelfChat == true) {
-                    strings.savedMessagesSubtitle
-                } else if (state.activeChatIsRequest) {
-                    strings.unverifiedRequestNotice
-                } else if (activeContact?.outgoingRequestPending == true) {
-                    strings.waitingForContactAcceptance
-                } else {
-                    "${(activeContact?.fingerprint ?: "").take(8)} · ${strings.directSessionSubtitle}"
-                }
-                val otherContacts = remember(state.contacts, activeContact) {
-                    state.contacts.filter { it.dropId != activeContact?.dropId && !it.isSelfChat }
-                }
-
-                ChatViewScreen(
-                    chatId = activeChatId,
-                    chatTitle = title,
-                    chatSubtitle = subtitle,
-                    avatarBase64 = activeContact?.avatarBase64,
-                    isGroup = activeGroup != null,
-                    isSelfChat = activeContact?.isSelfChat == true,
-                    isMessageRequest = state.activeChatIsRequest,
-                    canReplyToMessageRequest = state.allowUnverifiedMessages,
-                    isOutgoingRequestPending = activeContact?.outgoingRequestPending == true,
-                    canSendUnverified = activeContact?.remoteAllowsUnverifiedMessages == true,
-                    keyChangedWarning = activeContact?.keyChangedWarning == true,
-                    messages = activeMessages,
-                    playbackState = playbackState,
-                    isRecordingAudio = state.isRecordingAudio,
-                    recordElapsedMs = state.recordElapsedMs,
-                    disappearingTtlSeconds = activeContact?.disappearingTtlSeconds,
-                    availableContacts = otherContacts,
-                    onBack = { viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
-                    onSendMessage = viewModel::sendMessageToActiveChat,
-                    onSendMedia = viewModel::sendMediaToActiveChat,
-                    onSendPoll = viewModel::sendPollToActiveChat,
-                    onPollVote = viewModel::voteInActivePoll,
-                    onMicClick = onMicClick,
-                    onStopRecording = viewModel::onStopAudioRecording,
-                    onCancelRecording = viewModel::onCancelAudioRecording,
-                    onAudioPlayPause = viewModel::toggleAudioPlayback,
-                    onAudioSeek = viewModel::seekAudio,
-                    onManualDecrypt = { msg ->
-                        viewModel.decryptMessage(msg, msg.chatId.ifBlank { state.myPgpKeys?.dropId.orEmpty() })
-                    },
-                    onOpenSafetyCode = { showSafetyCodeDialog = true },
-                    onAcceptMessageRequest = { activeContact?.dropId?.let(viewModel::acceptContactRequest) },
-                    onDeclineMessageRequest = { activeContact?.dropId?.let(viewModel::declineContactRequest); viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
-                    onDismissKeyWarning = {
-                        activeContact?.dropId?.let(viewModel::dismissKeyChangedWarning)
-                    },
-                    onSetDisappearingTimer = viewModel::setDisappearingTimerForActiveContact,
-                    onIntroduceContact = { target ->
-                        activeContact?.let { current -> viewModel.sendContactIntroduction(current, target) }
-                    },
-                    onAcceptIntroduction = viewModel::addIntroducedContact,
-                    onClearHistory = {
-                        if (activeChatId.isNotBlank()) viewModel.clearChatHistory(activeChatId)
-                    },
-                    onClearForBoth = {
-                        activeContact?.let(viewModel::clearChatForBoth)
-                    },
-                    onDeleteOrLeaveChat = {
-                        if (activeGroup != null) viewModel.leaveAndDeleteGroup(activeGroup.id)
-                        else if (activeContact != null) viewModel.deleteContact(activeContact.dropId)
+        AnimatedContent(
+            targetState = state.navScreen,
+            transitionSpec = {
+                when {
+                    targetState == AppNavScreen.CHAT_VIEW && initialState != AppNavScreen.CHAT_VIEW -> {
+                        (slideInHorizontally(tween(260)) { it } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(260)) { -it / 4 } + fadeOut(tween(180)))
                     }
-                )
-            }
-            AppNavScreen.SETTINGS -> {
-                SettingsScreen(
-                    initialRelayUrl = state.relayServerUrl,
-                    initialUseTorSocks = state.useTorSocks,
-                    initialKeepAlive = state.keepAlive,
-                    initialEphemeralMode = state.ephemeralMode,
-                    initialLockEnabled = state.lockEnabled,
-                    userAlias = state.userAlias,
-                    myPgpKeys = state.myPgpKeys,
-                    appPinConfigured = state.appPinConfigured,
-                    duressPinConfigured = state.duressPinConfigured,
-                    offlineBleMeshEnabled = state.offlineBleMeshEnabled,
-                    offlineWifiDirectEnabled = state.offlineWifiDirectEnabled,
-                    allowContactRequests = state.allowContactRequests,
-                    allowUnverifiedMessages = state.allowUnverifiedMessages,
-                    contactRequests = state.contactRequests,
-                    requestMessages = allMessages.filter { it.isUnverifiedRequest },
-                    language = state.language,
-                    themeMode = state.themeMode,
-                    relayStatus = state.relayStatus,
-                    relayErrorDetail = state.relayErrorDetail,
-                    onLanguageChange = viewModel::setLanguage,
-                    onThemeModeChange = viewModel::setThemeMode,
-                    onToggleAllowContactRequests = viewModel::setAllowContactRequests,
-                    onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
-                    onOpenContactRequest = viewModel::selectContactRequest,
-                    onSaveSettings = viewModel::saveAllSettings,
-                    onAutoSave = viewModel::onAutoSaveSettings,
-                    onSetAppPin = viewModel::setAppPin,
-                    onSetDuressPin = viewModel::setDuressPin,
-                    onCopyKey = {
-                        state.myPgpKeys?.let { viewModel.copyToClipboard("Public Key", it.publicKeyArmored) }
-                    },
-                    onGenerateNewKey = { showNewIdentityConfirm = true },
-                    onExportBackup = viewModel::exportEncryptedBackup,
-                    onImportBackup = viewModel::importEncryptedBackup,
-                    onToggleBleMesh = viewModel::setOfflineBleMeshEnabled,
-                    onToggleWifiDirect = viewModel::setOfflineWifiDirectEnabled,
-                    onOpenOfflineShare = { showOfflineShareDialog = true }
-                )
-            }
-            AppNavScreen.PROFILE -> {
-                ProfileScreen(
-                    userAlias = state.userAlias,
-                    myAvatarBase64 = state.myAvatarBase64,
-                    myPgpKeys = state.myPgpKeys,
-                    onSaveAlias = { newAlias -> viewModel.onAutoSaveSettings(state.relayServerUrl, newAlias) },
-                    onPickAvatarUri = viewModel::setProfilePictureFromUri,
-                    onCopyDropId = { state.myPgpKeys?.dropId?.let { viewModel.copyToClipboard("Drop ID", it) } },
-                    onCopyFingerprint = { state.myPgpKeys?.fingerprint?.let { viewModel.copyToClipboard("Fingerprint", it) } },
-                    onCopyPublicKey = { state.myPgpKeys?.publicKeyArmored?.let { viewModel.copyToClipboard("Public Key", it) } },
-                    onShowMyQr = { viewModel.setShowMyQrDialog(true) },
-                    onPairContactQr = { viewModel.setShowPairContactDialog(true) },
-                    onOpenOfflineShare = { showOfflineShareDialog = true },
-                    onEmergencyPanic = onEmergencyPanic
-                )
+                    initialState == AppNavScreen.CHAT_VIEW && targetState != AppNavScreen.CHAT_VIEW -> {
+                        (slideInHorizontally(tween(260)) { -it / 4 } + fadeIn(tween(220))) togetherWith
+                            (slideOutHorizontally(tween(260)) { it } + fadeOut(tween(180)))
+                    }
+                    else -> {
+                        (fadeIn(tween(200)) + scaleIn(initialScale = 0.985f, animationSpec = tween(200))) togetherWith
+                            fadeOut(tween(150))
+                    }
+                }
+            },
+            label = "MainNavScreen"
+        ) { screen ->
+            when (screen) {
+                AppNavScreen.CHATS_LIST -> {
+                    ChatsListScreen(
+                        chats = summaries,
+                        relayStatus = state.relayStatus,
+                        contactRequests = state.contactRequests,
+                        onSelectChat = { summary -> viewModel.selectChat(summary.chatId) },
+                        onNewDirectChat = { showAddDirectChatDialog = true },
+                        onQuickPairClick = { viewModel.openQuickPairDialog(0) },
+                        onPairContactQr = { viewModel.setShowPairContactDialog(true) },
+                        onNewGroupChat = { showCreateGroupDialog = true },
+                        onAcceptContactRequest = viewModel::acceptContactRequest,
+                        onDeclineContactRequest = viewModel::declineContactRequest,
+                        onOpenContactRequest = viewModel::selectContactRequest,
+                        onOpenSecurityDiagnostics = { viewModel.setShowSecurityDiagnostics(true) },
+                        onTogglePinChats = viewModel::togglePinChats,
+                        onToggleMuteChats = viewModel::toggleMuteChats,
+                        onToggleArchiveChats = viewModel::toggleArchiveChats,
+                        onClearChatsHistory = viewModel::clearChatsHistory,
+                        onDeleteChats = viewModel::deleteChats
+                    )
+                }
+                AppNavScreen.CHAT_VIEW -> {
+                    val activeGroup = state.activeChatGroup
+                    val activeContact = state.activeChatContact
+                    val activeChatId = activeGroup?.id ?: activeContact?.dropId ?: ""
+                    val title = activeGroup?.name ?: activeContact?.alias ?: strings.encryptedChatDefaultTitle
+                    val subtitle = if (activeGroup != null) {
+                        "${activeGroup.members.size} ${strings.membersSuffix} · ${strings.groupSessionSubtitle}"
+                    } else if (activeContact?.isSelfChat == true) {
+                        strings.savedMessagesSubtitle
+                    } else if (state.activeChatIsRequest) {
+                        strings.unverifiedRequestNotice
+                    } else if (activeContact?.outgoingRequestPending == true) {
+                        strings.waitingForContactAcceptance
+                    } else {
+                        "${(activeContact?.fingerprint ?: "").take(8)} · ${strings.directSessionSubtitle}"
+                    }
+                    val otherContacts = remember(state.contacts, activeContact) {
+                        state.contacts.filter { it.dropId != activeContact?.dropId && !it.isSelfChat }
+                    }
+
+                    ChatViewScreen(
+                        chatId = activeChatId,
+                        chatTitle = title,
+                        chatSubtitle = subtitle,
+                        avatarBase64 = activeContact?.avatarBase64,
+                        isGroup = activeGroup != null,
+                        isSelfChat = activeContact?.isSelfChat == true,
+                        isMessageRequest = state.activeChatIsRequest,
+                        canReplyToMessageRequest = state.allowUnverifiedMessages,
+                        isOutgoingRequestPending = activeContact?.outgoingRequestPending == true,
+                        canSendUnverified = activeContact?.remoteAllowsUnverifiedMessages == true,
+                        keyChangedWarning = activeContact?.keyChangedWarning == true,
+                        messages = activeMessages,
+                        playbackState = playbackState,
+                        isRecordingAudio = state.isRecordingAudio,
+                        recordElapsedMs = state.recordElapsedMs,
+                        disappearingTtlSeconds = activeContact?.disappearingTtlSeconds,
+                        availableContacts = otherContacts,
+                        onBack = { viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
+                        onSendMessage = viewModel::sendMessageToActiveChat,
+                        onSendMedia = viewModel::sendMediaToActiveChat,
+                        onSendPoll = viewModel::sendPollToActiveChat,
+                        onPollVote = viewModel::voteInActivePoll,
+                        onMicClick = onMicClick,
+                        onStopRecording = viewModel::onStopAudioRecording,
+                        onCancelRecording = viewModel::onCancelAudioRecording,
+                        onAudioPlayPause = viewModel::toggleAudioPlayback,
+                        onAudioSeek = viewModel::seekAudio,
+                        onManualDecrypt = { msg ->
+                            viewModel.decryptMessage(msg, msg.chatId.ifBlank { state.myPgpKeys?.dropId.orEmpty() })
+                        },
+                        onOpenSafetyCode = { showSafetyCodeDialog = true },
+                        onAcceptMessageRequest = { activeContact?.dropId?.let(viewModel::acceptContactRequest) },
+                        onDeclineMessageRequest = { activeContact?.dropId?.let(viewModel::declineContactRequest); viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
+                        onDismissKeyWarning = {
+                            activeContact?.dropId?.let(viewModel::dismissKeyChangedWarning)
+                        },
+                        onSetDisappearingTimer = viewModel::setDisappearingTimerForActiveContact,
+                        onIntroduceContact = { target ->
+                            activeContact?.let { current -> viewModel.sendContactIntroduction(current, target) }
+                        },
+                        onAcceptIntroduction = viewModel::addIntroducedContact,
+                        onClearHistory = {
+                            if (activeChatId.isNotBlank()) viewModel.clearChatHistory(activeChatId)
+                        },
+                        onClearForBoth = {
+                            activeContact?.let(viewModel::clearChatForBoth)
+                        },
+                        onDeleteOrLeaveChat = {
+                            if (activeGroup != null) viewModel.leaveAndDeleteGroup(activeGroup.id)
+                            else if (activeContact != null) viewModel.deleteContact(activeContact.dropId)
+                        }
+                    )
+                }
+                AppNavScreen.SETTINGS -> {
+                    SettingsScreen(
+                        initialRelayUrl = state.relayServerUrl,
+                        initialUseTorSocks = state.useTorSocks,
+                        initialKeepAlive = state.keepAlive,
+                        initialEphemeralMode = state.ephemeralMode,
+                        initialLockEnabled = state.lockEnabled,
+                        userAlias = state.userAlias,
+                        myPgpKeys = state.myPgpKeys,
+                        appPinConfigured = state.appPinConfigured,
+                        duressPinConfigured = state.duressPinConfigured,
+                        offlineBleMeshEnabled = state.offlineBleMeshEnabled,
+                        offlineWifiDirectEnabled = state.offlineWifiDirectEnabled,
+                        allowContactRequests = state.allowContactRequests,
+                        allowUnverifiedMessages = state.allowUnverifiedMessages,
+                        contactRequests = state.contactRequests,
+                        requestMessages = allMessages.filter { it.isUnverifiedRequest },
+                        language = state.language,
+                        themeMode = state.themeMode,
+                        relayStatus = state.relayStatus,
+                        relayErrorDetail = state.relayErrorDetail,
+                        onLanguageChange = viewModel::setLanguage,
+                        onThemeModeChange = viewModel::setThemeMode,
+                        onToggleAllowContactRequests = viewModel::setAllowContactRequests,
+                        onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
+                        onOpenContactRequest = viewModel::selectContactRequest,
+                        onSaveSettings = viewModel::saveAllSettings,
+                        onAutoSave = viewModel::onAutoSaveSettings,
+                        onSetAppPin = viewModel::setAppPin,
+                        onSetDuressPin = viewModel::setDuressPin,
+                        onCopyKey = {
+                            state.myPgpKeys?.let { viewModel.copyToClipboard("Public Key", it.publicKeyArmored) }
+                        },
+                        onGenerateNewKey = { showNewIdentityConfirm = true },
+                        onExportBackup = viewModel::exportEncryptedBackup,
+                        onImportBackup = viewModel::importEncryptedBackup,
+                        onToggleBleMesh = viewModel::setOfflineBleMeshEnabled,
+                        onToggleWifiDirect = viewModel::setOfflineWifiDirectEnabled,
+                        onOpenOfflineShare = { showOfflineShareDialog = true }
+                    )
+                }
+                AppNavScreen.PROFILE -> {
+                    ProfileScreen(
+                        userAlias = state.userAlias,
+                        myAvatarBase64 = state.myAvatarBase64,
+                        myPgpKeys = state.myPgpKeys,
+                        onSaveAlias = { newAlias -> viewModel.onAutoSaveSettings(state.relayServerUrl, newAlias) },
+                        onPickAvatarUri = viewModel::setProfilePictureFromUri,
+                        onCopyDropId = { state.myPgpKeys?.dropId?.let { viewModel.copyToClipboard("Drop ID", it) } },
+                        onCopyFingerprint = { state.myPgpKeys?.fingerprint?.let { viewModel.copyToClipboard("Fingerprint", it) } },
+                        onCopyPublicKey = { state.myPgpKeys?.publicKeyArmored?.let { viewModel.copyToClipboard("Public Key", it) } },
+                        onShowMyQr = { viewModel.setShowMyQrDialog(true) },
+                        onPairContactQr = { viewModel.setShowPairContactDialog(true) },
+                        onOpenOfflineShare = { showOfflineShareDialog = true },
+                        onEmergencyPanic = onEmergencyPanic
+                    )
+                }
             }
         }
 
-        if (state.navScreen != AppNavScreen.CHAT_VIEW) {
+        AnimatedVisibility(
+            visible = state.navScreen != AppNavScreen.CHAT_VIEW,
+            enter = slideInVertically(tween(260)) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             NavigationIsland(
                 currentScreen = state.navScreen,
-                onSelect = viewModel::navigateTo,
-                modifier = Modifier.align(Alignment.BottomCenter)
+                onSelect = viewModel::navigateTo
             )
         }
     }

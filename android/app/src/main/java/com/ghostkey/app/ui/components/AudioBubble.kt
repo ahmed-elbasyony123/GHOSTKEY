@@ -1,8 +1,21 @@
 package com.ghostkey.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -11,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,9 +39,14 @@ import com.ghostkey.app.audio.PlaybackState
 import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 /**
  * Quiet waveform voice note bubble inspired by minimal Messenger UI (Play button + vertical waveform + timer).
@@ -42,8 +61,17 @@ fun AudioBubble(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val buttonInteraction = remember { MutableInteractionSource() }
     val isThisActive = playbackState.activeMessageId == message.id
     val isThisPlaying = isThisActive && playbackState.isPlaying
+    val infinite = rememberInfiniteTransition(label = "AudioWave")
+    val wavePhase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        label = "AudioWavePhase"
+    )
 
     val noteContent = message.content as? MessageContent.AudioNote
     val noteDurationMs = noteContent?.durationMs ?: 0L
@@ -76,18 +104,32 @@ fun AudioBubble(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            onClick = onPlayPause,
+            onClick = {
+                haptics.tap()
+                onPlayPause()
+            },
+            interactionSource = buttonInteraction,
             modifier = Modifier
                 .size(38.dp)
+                .pressBounce(buttonInteraction, pressedScale = 0.88f)
                 .clip(CircleShape)
                 .background(fgColor)
         ) {
-            Icon(
-                imageVector = if (isThisPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
-                contentDescription = if (isThisPlaying) "Pause" else "Play",
-                tint = if (isOutgoing) palette.bubbleOutgoing else palette.bubbleIncoming,
-                modifier = Modifier.size(20.dp)
-            )
+            AnimatedContent(
+                targetState = isThisPlaying,
+                transitionSpec = {
+                    (scaleIn(initialScale = 0.6f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(120))) togetherWith
+                        (scaleOut(targetScale = 0.6f) + fadeOut(tween(100)))
+                },
+                label = "AudioPlayPauseIcon"
+            ) { playing ->
+                Icon(
+                    imageVector = if (playing) AppIcons.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (playing) "Pause" else "Play",
+                    tint = if (isOutgoing) palette.bubbleOutgoing else palette.bubbleIncoming,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -100,6 +142,7 @@ fun AudioBubble(
                     .pointerInput(message.id) {
                         detectTapGestures { offset ->
                             if (size.width > 0) {
+                                haptics.tick()
                                 onSeek((offset.x / size.width).coerceIn(0f, 1f))
                             }
                         }
@@ -110,7 +153,10 @@ fun AudioBubble(
                 val barWidth = (slotWidth * 0.56f).coerceAtLeast(2.dp.toPx())
                 val activeCount = (progress * count).toInt()
                 bars.forEachIndexed { idx, amp ->
-                    val barHeight = (size.height * amp).coerceAtLeast(4.dp.toPx())
+                    val liveBoost = if (isThisPlaying && idx <= activeCount + 2) {
+                        0.86f + 0.16f * sin(wavePhase + idx * 0.65f)
+                    } else 1f
+                    val barHeight = (size.height * amp * liveBoost).coerceIn(4.dp.toPx(), size.height)
                     val x = idx * slotWidth + (slotWidth - barWidth) / 2f
                     val y = (size.height - barHeight) / 2f
                     drawRoundRect(

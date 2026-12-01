@@ -4,12 +4,26 @@ import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,18 +39,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.audio.PlaybackState
@@ -47,11 +65,16 @@ import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
+import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -77,11 +100,26 @@ fun MessageBubble(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val isOut = message.isOutgoing
     val align = if (isOut) Alignment.End else Alignment.Start
     val bubbleBg = if (isOut) palette.bubbleOutgoing else palette.bubbleIncoming
     val textColor = if (isOut) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val subColor = if (isOut) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
+
+    val maxPullPx = with(density) { 68.dp.toPx() }
+    val triggerPx = with(density) { 46.dp.toPx() }
+    val dragOffset = remember(message.id) { Animatable(0f) }
+    var triggeredSwipeHaptic by remember(message.id) { mutableStateOf(false) }
+
+    val enterProgress = remember(message.id) { Animatable(0f) }
+    LaunchedEffect(message.id) {
+        enterProgress.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+    }
+
+    val swipeProgress = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
 
     val bubbleShape = if (isOut) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
@@ -89,27 +127,100 @@ fun MessageBubble(
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 20.dp)
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-        horizontalAlignment = align
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(min = 84.dp, max = 304.dp)
-                .clip(bubbleShape)
-                .background(bubbleBg)
-                .combinedClickable(
-                    onClick = {
-                        if (!message.isDecrypted) onManualDecrypt()
-                    },
-                    onLongClick = {
-                        if (message.isDecrypted) onReplyToMessage(message)
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .graphicsLayer {
+                val p = enterProgress.value
+                alpha = p
+                val s = 0.96f + p * 0.04f
+                scaleX = s
+                scaleY = s
+                translationY = (1f - p) * 10.dp.toPx()
+            }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                enabled = message.isDecrypted,
+                state = rememberDraggableState { delta ->
+                    val candidate = if (isOut) {
+                        (dragOffset.value + delta * 0.65f).coerceIn(-maxPullPx, 0f)
+                    } else {
+                        (dragOffset.value + delta * 0.65f).coerceIn(0f, maxPullPx)
                     }
+                    if (!triggeredSwipeHaptic && abs(candidate) >= triggerPx) {
+                        triggeredSwipeHaptic = true
+                        haptics.confirm()
+                    } else if (triggeredSwipeHaptic && abs(candidate) < triggerPx * 0.85f) {
+                        triggeredSwipeHaptic = false
+                    }
+                    scope.launch { dragOffset.snapTo(candidate) }
+                },
+                onDragStopped = {
+                    val fireReply = abs(dragOffset.value) >= triggerPx
+                    triggeredSwipeHaptic = false
+                    scope.launch {
+                        if (fireReply && message.isDecrypted) {
+                            onReplyToMessage(message)
+                        }
+                        dragOffset.animateTo(0f, GhostSprings.Bouncy)
+                    }
+                }
+            )
+    ) {
+        if (swipeProgress > 0.05f) {
+            Box(
+                modifier = Modifier
+                    .align(if (isOut) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 4.dp)
+                    .size(30.dp)
+                    .graphicsLayer {
+                        alpha = swipeProgress
+                        val iconScale = 0.65f + swipeProgress * 0.35f
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+                    .clip(CircleShape)
+                    .background(palette.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ExtraIcons.Reply,
+                    contentDescription = "Reply",
+                    tint = if (swipeProgress >= 1f) palette.accent else palette.textSecondary,
+                    modifier = Modifier.size(16.dp)
                 )
-                .padding(horizontal = 14.dp, vertical = 9.dp)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(dragOffset.value.roundToInt(), 0) },
+            horizontalAlignment = align
         ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 84.dp, max = 304.dp)
+                    .animateContentSize(animationSpec = GhostSprings.Gentle)
+                    .clip(bubbleShape)
+                    .background(bubbleBg)
+                    .combinedClickable(
+                        onClick = {
+                            if (!message.isDecrypted) {
+                                haptics.tap()
+                                onManualDecrypt()
+                            }
+                        },
+                        onLongClick = {
+                            if (message.isDecrypted) {
+                                haptics.heavy()
+                                onReplyToMessage(message)
+                            }
+                        }
+                    )
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+            ) {
             Column {
                 if (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) {
                     val displayName = message.senderAlias ?: message.signerFingerprint?.take(8) ?: "Member"
@@ -173,6 +284,7 @@ fun MessageBubble(
                             }.getOrNull()
                         }
                         if (imageBitmap != null) {
+                            val imgInteraction = remember { MutableInteractionSource() }
                             Image(
                                 bitmap = imageBitmap,
                                 contentDescription = content.filename,
@@ -180,8 +292,12 @@ fun MessageBubble(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 240.dp)
+                                    .pressBounce(imgInteraction, pressedScale = 0.97f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onOpenImage(content.imageBytes, content.filename) }
+                                    .clickable(interactionSource = imgInteraction, indication = null) {
+                                        haptics.tap()
+                                        onOpenImage(content.imageBytes, content.filename)
+                                    }
                             )
                         } else {
                             FileAttachmentChip(content.filename, content.mimeType, isOut)
@@ -360,6 +476,7 @@ fun MessageBubble(
                 }
             }
         }
+        }
     }
 }
 
@@ -433,6 +550,7 @@ private fun PollBubble(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     val hasVoted = votedOptionId != null
     val showResults = hasVoted || result.totalVotes > 0
 
@@ -455,6 +573,11 @@ private fun PollBubble(
         options.forEach { option ->
             val count = result.countsByOption[option.id] ?: 0
             val fraction = if (result.totalVotes == 0) 0f else count.toFloat() / result.totalVotes
+            val animatedFraction by animateFloatAsState(
+                targetValue = if (showResults) fraction.coerceIn(0f, 1f) else 0f,
+                animationSpec = GhostSprings.Snappy,
+                label = "PollFraction"
+            )
             val percent = (fraction * 100f).roundToInt()
             val isMyChoice = votedOptionId == option.id
             val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
@@ -466,7 +589,10 @@ private fun PollBubble(
                         if (isMyChoice) palette.accent.copy(alpha = 0.14f)
                         else textColor.copy(alpha = 0.06f)
                     )
-                    .clickable(enabled = !hasVoted) { onVote(option.id) }
+                    .clickable(enabled = !hasVoted) {
+                        haptics.confirm()
+                        onVote(option.id)
+                    }
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 Row(
@@ -485,7 +611,11 @@ private fun PollBubble(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isMyChoice) {
+                        AnimatedVisibility(
+                            visible = isMyChoice,
+                            enter = scaleIn(initialScale = 0.3f, animationSpec = GhostSprings.Bouncy) + fadeIn(),
+                            exit = scaleOut() + fadeOut()
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
@@ -522,7 +652,7 @@ private fun PollBubble(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                                .fillMaxWidth(animatedFraction)
                                 .fillMaxHeight()
                                 .background(palette.accent)
                         )
@@ -563,6 +693,8 @@ private fun VideoAttachmentCard(
 ) {
     val palette = GhostTheme.colors
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
+    val haptics = rememberGhostHaptics()
+    val videoInteraction = remember { MutableInteractionSource() }
     var thumbnail by remember(bytes) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(bytes) {
@@ -575,8 +707,12 @@ private fun VideoAttachmentCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(190.dp)
+            .pressBounce(videoInteraction, pressedScale = 0.97f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, interactionSource = videoInteraction, indication = null) {
+                haptics.tap()
+                onClick()
+            }
             .background(Color.Black)
     ) {
         val currentThumbnail = thumbnail

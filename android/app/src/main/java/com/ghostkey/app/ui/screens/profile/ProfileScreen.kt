@@ -3,8 +3,14 @@ package com.ghostkey.app.ui.screens.profile
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +37,9 @@ import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.SettingsActionRow
 import com.ghostkey.app.ui.components.SettingsDivider
 import com.ghostkey.app.ui.components.SettingsSectionCard
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
@@ -53,6 +62,9 @@ fun ProfileScreen(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val avatarInteraction = remember { MutableInteractionSource() }
+    val panicInteraction = remember { MutableInteractionSource() }
 
     var editingAlias by remember(userAlias) { mutableStateOf(userAlias) }
     var isEditingName by remember { mutableStateOf(false) }
@@ -61,7 +73,10 @@ fun ProfileScreen(
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) onPickAvatarUri(uri)
+        if (uri != null) {
+            haptics.confirm()
+            onPickAvatarUri(uri)
+        }
     }
 
     Column(
@@ -89,10 +104,14 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         Box(
-            modifier = Modifier.clickable {
-                MainActivity.isExternalPickerActive = true
-                avatarPicker.launch("image/*")
-            }
+            modifier = Modifier
+                .staggeredEntrance(0)
+                .pressBounce(avatarInteraction, pressedScale = 0.92f)
+                .clickable(interactionSource = avatarInteraction, indication = null) {
+                    haptics.tap()
+                    MainActivity.isExternalPickerActive = true
+                    avatarPicker.launch("image/*")
+                }
         ) {
             AvatarView(
                 title = userAlias.ifBlank { "G" },
@@ -126,58 +145,76 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (isEditingName) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(0.85f)
-            ) {
-                OutlinedTextField(
-                    value = editingAlias,
-                    onValueChange = { editingAlias = it },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(
-                    onClick = {
-                        onSaveAlias(editingAlias)
-                        isEditingName = false
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(palette.accent)
+        AnimatedContent(
+            targetState = isEditingName,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+            modifier = Modifier.staggeredEntrance(1),
+            label = "ProfileAliasEdit"
+        ) { editing ->
+            if (editing) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(0.85f)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = Color.White)
+                    OutlinedTextField(
+                        value = editingAlias,
+                        onValueChange = { editingAlias = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = {
+                            haptics.confirm()
+                            onSaveAlias(editingAlias)
+                            isEditingName = false
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = Color.White)
+                    }
                 }
-            }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { isEditingName = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = userAlias.ifBlank { "Ghost" },
-                    color = palette.textPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(Icons.Default.Edit, contentDescription = "Edit alias", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptics.tap()
+                            isEditingName = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = userAlias.ifBlank { "Ghost" },
+                        color = palette.textPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.Default.Edit, contentDescription = "Edit alias", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        SettingsSectionCard(title = strings.fingerprintLabel.uppercase()) {
+        SettingsSectionCard(
+            title = strings.fingerprintLabel.uppercase(),
+            modifier = Modifier.staggeredEntrance(2)
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onCopyDropId() }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        haptics.confirm()
+                        onCopyDropId()
+                    }
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -199,7 +236,11 @@ fun ProfileScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onCopyFingerprint() }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        haptics.confirm()
+                        onCopyFingerprint()
+                    }
                     .padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -219,7 +260,10 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        SettingsSectionCard(title = strings.myQrButton.uppercase()) {
+        SettingsSectionCard(
+            title = strings.myQrButton.uppercase(),
+            modifier = Modifier.staggeredEntrance(3)
+        ) {
             SettingsActionRow(
                 icon = AppIcons.QrCode,
                 title = strings.myQrButton,
@@ -252,7 +296,11 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(22.dp))
 
         Button(
-            onClick = { showPanicConfirm = true },
+            onClick = {
+                haptics.heavy()
+                showPanicConfirm = true
+            },
+            interactionSource = panicInteraction,
             colors = ButtonDefaults.buttonColors(
                 containerColor = palette.error.copy(alpha = 0.14f),
                 contentColor = palette.error
@@ -261,6 +309,8 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
+                .staggeredEntrance(4)
+                .pressBounce(panicInteraction, pressedScale = 0.96f)
         ) {
             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -277,6 +327,7 @@ fun ProfileScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        haptics.heavy()
                         showPanicConfirm = false
                         onEmergencyPanic()
                     },

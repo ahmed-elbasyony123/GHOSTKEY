@@ -41,6 +41,8 @@ import com.ghostkey.app.net.mesh.MeshPermissions
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.*
 import com.ghostkey.app.ui.icons.ExtraIcons
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
 import java.util.Date
@@ -159,7 +161,10 @@ fun SettingsScreen(
         )
 
         // Appearance & Language
-        SettingsSectionCard(title = strings.appearanceSection) {
+        SettingsSectionCard(
+            title = strings.appearanceSection,
+            modifier = Modifier.staggeredEntrance(0)
+        ) {
             Text(strings.languageTitle, color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
             SegmentedPillToggle(
                 options = listOf(AppLanguage.EN to "English", AppLanguage.AR to "العربية"),
@@ -181,7 +186,10 @@ fun SettingsScreen(
         }
 
         // Tor Network & Relay
-        SettingsSectionCard(title = strings.networkSection) {
+        SettingsSectionCard(
+            title = strings.networkSection,
+            modifier = Modifier.staggeredEntrance(1)
+        ) {
             Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -263,7 +271,10 @@ fun SettingsScreen(
         }
 
         // Background & Stealth
-        SettingsSectionCard(title = strings.notificationsSection) {
+        SettingsSectionCard(
+            title = strings.notificationsSection,
+            modifier = Modifier.staggeredEntrance(2)
+        ) {
             SettingsToggleRow(
                 icon = Icons.Default.Notifications,
                 title = strings.keepTorAliveTitle,
@@ -285,7 +296,10 @@ fun SettingsScreen(
         }
 
         // Privacy & Lock
-        SettingsSectionCard(title = strings.privacySection) {
+        SettingsSectionCard(
+            title = strings.privacySection,
+            modifier = Modifier.staggeredEntrance(3)
+        ) {
             SettingsToggleRow(
                 icon = AppIcons.Fingerprint,
                 title = strings.deviceLockTitle,
@@ -344,7 +358,10 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSectionCard(title = "${strings.messageRequestsTitle} (${contactRequests.size})") {
+        SettingsSectionCard(
+            title = "${strings.messageRequestsTitle} (${contactRequests.size})",
+            modifier = Modifier.staggeredEntrance(4)
+        ) {
             if (contactRequests.isEmpty()) {
                 Text(
                     text = strings.noMessageRequests,
@@ -368,7 +385,10 @@ fun SettingsScreen(
         }
 
         // Cryptography & Backup
-        SettingsSectionCard(title = strings.cryptoBackupSection) {
+        SettingsSectionCard(
+            title = strings.cryptoBackupSection,
+            modifier = Modifier.staggeredEntrance(5)
+        ) {
             SettingsActionRow(
                 icon = AppIcons.Key,
                 title = strings.exportPublicKeyTitle,
@@ -402,7 +422,10 @@ fun SettingsScreen(
         }
 
         // Offline Mesh (Opt-in with runtime permission checks)
-        SettingsSectionCard(title = strings.offlineMeshSection) {
+        SettingsSectionCard(
+            title = strings.offlineMeshSection,
+            modifier = Modifier.staggeredEntrance(6)
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -520,9 +543,11 @@ private fun KeypadPinSetupDialog(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     var pin by remember { mutableStateOf("") }
     var firstPin by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var errorCount by remember { mutableIntStateOf(0) }
     var isSubmitted by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -537,7 +562,7 @@ private fun KeypadPinSetupDialog(
         },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PinCodeBoxes(pinLength = 6, enteredLength = pin.length, isError = isError)
+                PinCodeBoxes(pinLength = 6, enteredLength = pin.length, isError = isError, errorKey = errorCount)
                 if (isError) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(strings.pinMismatchError, color = palette.error, fontSize = 12.sp)
@@ -553,13 +578,17 @@ private fun KeypadPinSetupDialog(
                             if (next.length == 6) {
                                 val first = firstPin
                                 if (first == null) {
+                                    haptics.confirm()
                                     firstPin = next
                                     pin = ""
                                 } else if (first == next) {
+                                    haptics.confirm()
                                     isSubmitted = true
                                     onSavePin(next)
                                 } else {
+                                    haptics.reject()
                                     isError = true
+                                    errorCount++
                                     firstPin = null
                                     pin = ""
                                 }

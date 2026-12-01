@@ -1,12 +1,24 @@
 package com.ghostkey.app.ui.screens.chats
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +52,11 @@ import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.components.SegmentedPillToggle
 import com.ghostkey.app.ui.icons.ExtraIcons
+import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.rememberPulseProgress
+import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.statusColor
 import com.ghostkey.app.util.GhostKeyUtils
@@ -73,6 +91,8 @@ fun ChatsListScreen(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val fabInteraction = remember { MutableInteractionSource() }
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -126,17 +146,32 @@ fun ChatsListScreen(
     Scaffold(
         containerColor = palette.background,
         floatingActionButton = {
-            if (!inSelectionMode && !viewingArchived) {
+            AnimatedVisibility(
+                visible = !inSelectionMode && !viewingArchived,
+                enter = scaleIn(initialScale = 0.6f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(180)),
+                exit = scaleOut(targetScale = 0.6f) + fadeOut(tween(140))
+            ) {
+                val fabRotation by animateFloatAsState(
+                    targetValue = if (showFabMenu) 45f else 0f,
+                    animationSpec = GhostSprings.Bouncy,
+                    label = "FabRotation"
+                )
                 Box(modifier = Modifier.padding(bottom = 86.dp)) {
                     FloatingActionButton(
-                        onClick = { showFabMenu = !showFabMenu },
+                        onClick = {
+                            haptics.tap()
+                            showFabMenu = !showFabMenu
+                        },
+                        interactionSource = fabInteraction,
                         containerColor = palette.accent,
                         contentColor = palette.accentText,
-                        shape = CircleShape
+                        shape = CircleShape,
+                        modifier = Modifier.pressBounce(fabInteraction, pressedScale = 0.90f)
                     ) {
                         Icon(
-                            imageVector = if (showFabMenu) Icons.Default.Close else Icons.Default.Add,
-                            contentDescription = strings.addContactBtn
+                            imageVector = Icons.Default.Add,
+                            contentDescription = strings.addContactBtn,
+                            modifier = Modifier.graphicsLayer { rotationZ = fabRotation }
                         )
                     }
                     DropdownMenu(
@@ -186,49 +221,64 @@ fun ChatsListScreen(
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
         ) {
-            if (inSelectionMode) {
-                SelectionTopBar(
-                    selectedCount = selectedIds.size,
-                    showMenu = showSelectionMenu,
-                    onToggleMenu = { showSelectionMenu = it },
-                    onClearSelection = { selectedIds = emptySet() },
-                    onPin = {
-                        onTogglePinChats(selectedIds)
-                        selectedIds = emptySet()
-                    },
-                    onMute = {
-                        onToggleMuteChats(selectedIds)
-                        selectedIds = emptySet()
-                    },
-                    onArchive = {
-                        onToggleArchiveChats(selectedIds)
-                        selectedIds = emptySet()
-                    },
-                    onClearHistory = {
-                        onClearChatsHistory(selectedIds)
-                        selectedIds = emptySet()
-                    },
-                    onDelete = {
-                        onDeleteChats(selectedIds)
-                        selectedIds = emptySet()
-                    },
-                    onSelectAll = {
-                        selectedIds = visibleChats.map { it.chatId }.toSet()
-                    }
-                )
-            } else {
-                HomeTopBar(
-                    relayStatus = relayStatus,
-                    viewingArchived = viewingArchived,
-                    archivedCount = archivedChats.size,
-                    searchActive = searchActive,
-                    onBackFromArchive = { viewingArchived = false },
-                    onTitleClick = onOpenSecurityDiagnostics,
-                    onToggleSearch = {
-                        searchActive = !searchActive
-                        if (!searchActive) searchQuery = ""
-                    }
-                )
+            AnimatedContent(
+                targetState = inSelectionMode,
+                transitionSpec = {
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                },
+                label = "ChatsTopBar"
+            ) { selecting ->
+                if (selecting) {
+                    SelectionTopBar(
+                        selectedCount = selectedIds.size,
+                        showMenu = showSelectionMenu,
+                        onToggleMenu = { showSelectionMenu = it },
+                        onClearSelection = { haptics.tick(); selectedIds = emptySet() },
+                        onPin = {
+                            haptics.confirm()
+                            onTogglePinChats(selectedIds)
+                            selectedIds = emptySet()
+                        },
+                        onMute = {
+                            haptics.tick()
+                            onToggleMuteChats(selectedIds)
+                            selectedIds = emptySet()
+                        },
+                        onArchive = {
+                            haptics.tick()
+                            onToggleArchiveChats(selectedIds)
+                            selectedIds = emptySet()
+                        },
+                        onClearHistory = {
+                            haptics.heavy()
+                            onClearChatsHistory(selectedIds)
+                            selectedIds = emptySet()
+                        },
+                        onDelete = {
+                            haptics.heavy()
+                            onDeleteChats(selectedIds)
+                            selectedIds = emptySet()
+                        },
+                        onSelectAll = {
+                            haptics.tap()
+                            selectedIds = visibleChats.map { it.chatId }.toSet()
+                        }
+                    )
+                } else {
+                    HomeTopBar(
+                        relayStatus = relayStatus,
+                        viewingArchived = viewingArchived,
+                        archivedCount = archivedChats.size,
+                        searchActive = searchActive,
+                        onBackFromArchive = { haptics.tap(); viewingArchived = false },
+                        onTitleClick = { haptics.tap(); onOpenSecurityDiagnostics() },
+                        onToggleSearch = {
+                            haptics.tap()
+                            searchActive = !searchActive
+                            if (!searchActive) searchQuery = ""
+                        }
+                    )
+                }
             }
 
             AnimatedVisibility(visible = searchActive && !inSelectionMode) {
@@ -260,7 +310,11 @@ fun ChatsListScreen(
                 )
             }
 
-            if (showSegmentToggle && !inSelectionMode) {
+            AnimatedVisibility(
+                visible = showSegmentToggle && !inSelectionMode,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+            ) {
                 SegmentedPillToggle(
                     options = listOf(
                         ChatFilterTab.ALL to strings.segmentAll,
@@ -273,36 +327,49 @@ fun ChatsListScreen(
                 )
             }
 
-            if (!viewingArchived && archivedChats.isNotEmpty() && !inSelectionMode) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewingArchived = true }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+            AnimatedVisibility(
+                visible = !viewingArchived && archivedChats.isNotEmpty() && !inSelectionMode,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+            ) {
+                Column {
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(palette.surfaceVariant),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .clickable {
+                                haptics.tap()
+                                viewingArchived = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(ExtraIcons.Archive, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(20.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(palette.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(ExtraIcons.Archive, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "${strings.archivedHeader} (${archivedChats.size})",
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "${strings.archivedHeader} (${archivedChats.size})",
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 68.dp))
                 }
-                HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 68.dp))
             }
 
-            if (contactRequests.isNotEmpty() && !inSelectionMode && !viewingArchived) {
+            AnimatedVisibility(
+                visible = contactRequests.isNotEmpty() && !inSelectionMode && !viewingArchived,
+                enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+            ) {
                 ContactRequestsBanner(
                     requests = contactRequests,
                     onOpen = onOpenContactRequest,
@@ -325,12 +392,15 @@ fun ChatsListScreen(
                             isSelected = isSelected,
                             onClick = {
                                 if (inSelectionMode) {
+                                    haptics.tick()
                                     selectedIds = if (isSelected) selectedIds - chat.chatId else selectedIds + chat.chatId
                                 } else {
+                                    haptics.tap()
                                     onSelectChat(chat)
                                 }
                             },
                             onLongClick = {
+                                haptics.heavy()
                                 selectedIds = if (isSelected) selectedIds - chat.chatId else selectedIds + chat.chatId
                             }
                         )
@@ -357,7 +427,11 @@ private fun HomeTopBar(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
-    val titleColor = if (viewingArchived) palette.textPrimary else relayStatus.statusColor(palette)
+    val titleColor by animateColorAsState(
+        targetValue = if (viewingArchived) palette.textPrimary else relayStatus.statusColor(palette),
+        animationSpec = tween(300),
+        label = "RelayTitleColor"
+    )
 
     Row(
         modifier = Modifier
@@ -475,6 +549,11 @@ private fun ChatSummaryRow(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val rowBg by animateColorAsState(
+        targetValue = if (isSelected) palette.selectionHighlight else Color.Transparent,
+        animationSpec = tween(180),
+        label = "ChatRowSelectionBg"
+    )
     val chatTitle = if (chat.isSelfChat) strings.savedMessagesTitle else chat.title
     val preview = if (chat.isSelfChat && chat.lastMessageText == "Private notes") {
         strings.savedMessagesSubtitle
@@ -484,7 +563,7 @@ private fun ChatSummaryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) palette.selectionHighlight else Color.Transparent)
+            .background(rowBg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -497,11 +576,15 @@ private fun ChatSummaryRow(
                 isGroup = chat.isGroup,
                 size = 50.dp
             )
-            if (isSelected) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isSelected,
+                enter = scaleIn(initialScale = 0.3f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(140)),
+                exit = scaleOut(targetScale = 0.3f) + fadeOut(tween(120)),
+                modifier = Modifier.align(Alignment.BottomEnd)
+            ) {
                 Box(
                     modifier = Modifier
                         .size(20.dp)
-                        .align(Alignment.BottomEnd)
                         .clip(CircleShape)
                         .background(palette.accent),
                     contentAlignment = Alignment.Center
@@ -611,6 +694,7 @@ private fun ContactRequestsBanner(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -624,7 +708,10 @@ private fun ContactRequestsBanner(
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface)
                     .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                    .clickable { onOpen(req.dropId) }
+                    .clickable {
+                        haptics.tap()
+                        onOpen(req.dropId)
+                    }
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -648,7 +735,10 @@ private fun ContactRequestsBanner(
                         )
                     }
                     TextButton(
-                        onClick = { onOpen(req.dropId) },
+                        onClick = {
+                            haptics.tap()
+                            onOpen(req.dropId)
+                        },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(strings.openRequestBtn, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -659,14 +749,20 @@ private fun ContactRequestsBanner(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { onDecline(req.dropId) },
+                        onClick = {
+                            haptics.reject()
+                            onDecline(req.dropId)
+                        },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(strings.declineRequestBtn, color = palette.error, fontSize = 13.sp)
                     }
                     Button(
-                        onClick = { onAccept(req.dropId) },
+                        onClick = {
+                            haptics.confirm()
+                            onAccept(req.dropId)
+                        },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White)
@@ -683,6 +779,7 @@ private fun ContactRequestsBanner(
 private fun EmptyChatsState(onAddContact: () -> Unit) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val iconPulse = rememberPulseProgress(min = 0.94f, max = 1.07f, durationMs = 1700, label = "EmptyChatsIcon")
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -694,6 +791,11 @@ private fun EmptyChatsState(onAddContact: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(84.dp)
+                .staggeredEntrance(0)
+                .graphicsLayer {
+                    scaleX = iconPulse
+                    scaleY = iconPulse
+                }
                 .clip(CircleShape)
                 .background(palette.surface),
             contentAlignment = Alignment.Center
@@ -711,7 +813,8 @@ private fun EmptyChatsState(onAddContact: () -> Unit) {
             color = palette.textPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.staggeredEntrance(1)
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -719,13 +822,16 @@ private fun EmptyChatsState(onAddContact: () -> Unit) {
             color = palette.textSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
-            lineHeight = 20.sp
+            lineHeight = 20.sp,
+            modifier = Modifier.staggeredEntrance(2)
         )
         Spacer(modifier = Modifier.height(24.dp))
         PrimaryActionButton(
             text = strings.addContactBtn,
             onClick = onAddContact,
-            modifier = Modifier.widthIn(max = 240.dp)
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .staggeredEntrance(3)
         )
     }
 }

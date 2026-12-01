@@ -1,5 +1,13 @@
 package com.ghostkey.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,21 +21,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.AppNavScreen
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
- * Floating 3-tab Navigation Island inspired by Telegram's bottom pill bar.
+ * Floating 3-tab Navigation Island inspired by Telegram's bottom pill bar,
+ * with spring tab bounce, animated pill color/label, and haptic feedback.
  */
 @Composable
 fun NavigationIsland(
@@ -37,6 +51,7 @@ fun NavigationIsland(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
 
     val items = listOf(
         Triple(AppNavScreen.CHATS_LIST, AppIcons.Chat, strings.navChats),
@@ -66,7 +81,12 @@ fun NavigationIsland(
                     icon = icon,
                     label = label,
                     selected = selected,
-                    onClick = { onSelect(screen) }
+                    onClick = {
+                        if (!selected) {
+                            haptics.tap()
+                            onSelect(screen)
+                        }
+                    }
                 )
             }
         }
@@ -81,16 +101,31 @@ private fun RowScope.IslandNavItem(
     onClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
-    val tint = if (selected) palette.navActive else palette.navInactive
-    val pillBg = if (selected) palette.surfaceVariant else Color.Transparent
+    val interactionSource = remember { MutableInteractionSource() }
+    val tint by animateColorAsState(
+        targetValue = if (selected) palette.navActive else palette.navInactive,
+        animationSpec = tween(200),
+        label = "NavTint"
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) palette.surfaceVariant else Color.Transparent,
+        animationSpec = tween(200),
+        label = "NavBg"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
+        animationSpec = GhostSprings.Bouncy,
+        label = "NavIconScale"
+    )
 
     Box(
         modifier = Modifier
             .weight(1f)
+            .pressBounce(interactionSource, pressedScale = 0.92f)
             .clip(RoundedCornerShape(24.dp))
             .background(pillBg)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
@@ -102,17 +137,28 @@ private fun RowScope.IslandNavItem(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
             )
-            if (selected) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = label,
-                    color = tint,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
+            AnimatedVisibility(
+                visible = selected,
+                enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(140)) + fadeOut(tween(140))
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        color = tint,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

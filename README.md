@@ -13,6 +13,7 @@
 > - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker, in-app camera (photo/video with front/back flip & zero-overwrite temp shredding), and true immersive edge-to-edge fullscreen viewer with up/down swipe-to-dismiss, point-targeted double-tap zoom, and auto-playing video with thin scrubber & mute toggle.
 > - **In-Chat Polls & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`) across Android and Web, plus private local **Saved Messages** (Self Chat).
 > - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, Accept/Decline request banners with optional unverified message preview (`allowUnverifiedMessages`), and automatic signed group invite restoration.
+> - **Tactile Motion & Haptic UX:** Native Jetpack Compose spring physics and zero-permission Android haptics (`GhostMotion`), including swipe-to-reply bubbles, live voice waveform breathing, animated poll bars, onboarding step progress & pulsing shield/keygen rings, PIN error shake, and camera shutter flash.
 > - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings (`fastlane/metadata/android/`) are prepared; until published on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
 ---
@@ -162,9 +163,10 @@ flowchart TD
 │   │   ├── service/                    # TorForegroundService
 │   │   ├── util/                       # GhostKeyUtils, MemoryMediaDataSource, TemporaryMedia
 │   │   └── ui/
+│   │       ├── motion/                 # GhostMotion: Spring physics, Haptic feedback, Error shake & Stagger
 │   │       ├── screens/                # Chats, Chat, AttachmentPicker, InAppCamera, MediaViewer, Settings, Profile, Lock, Onboarding
 │   │       ├── dialogs/                # QuickPairDialog, PollCreateDialog, PairingDialogs, GroupDialog, etc.
-│   │       ├── components/             # MessageBubble, AudioBubble, AvatarView, NavigationIsland
+│   │       ├── components/             # MessageBubble, AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad
 │   │       ├── theme/                  # Material 3 dark/light theme
 │   │       └── strings/Strings.kt      # Bilingual EN + AR strings
 │   ├── app/src/test/                   # 7 Kotlin test suites

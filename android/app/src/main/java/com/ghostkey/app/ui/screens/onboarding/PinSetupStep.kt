@@ -1,5 +1,12 @@
 package com.ghostkey.app.ui.screens.onboarding
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.components.InAppNumericKeypad
 import com.ghostkey.app.ui.components.PinCodeBoxes
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
 private const val ONBOARDING_PIN_LENGTH = 6
@@ -32,10 +41,12 @@ internal fun PinSetupStep(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
 
     var firstPin by remember { mutableStateOf<String?>(null) }
     var currentInput by remember { mutableStateOf("") }
     var isMismatchError by remember { mutableStateOf(false) }
+    var errorCount by remember { mutableIntStateOf(0) }
     var isSubmitted by remember { mutableStateOf(false) }
 
     val isConfirming = firstPin != null
@@ -48,13 +59,17 @@ internal fun PinSetupStep(
         if (next.length == ONBOARDING_PIN_LENGTH) {
             val chosen = firstPin
             if (chosen == null) {
+                haptics.confirm()
                 firstPin = next
                 currentInput = ""
             } else if (chosen == next) {
+                haptics.confirm()
                 isSubmitted = true
                 onPinConfirmed(next)
             } else {
+                haptics.reject()
                 isMismatchError = true
+                errorCount++
                 firstPin = null
                 currentInput = ""
             }
@@ -73,6 +88,7 @@ internal fun PinSetupStep(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = {
+                haptics.tap()
                 if (isConfirming) {
                     firstPin = null
                     currentInput = ""
@@ -88,7 +104,10 @@ internal fun PinSetupStep(
                 )
             }
 
-            TextButton(onClick = onSkip) {
+            TextButton(onClick = {
+                haptics.tick()
+                onSkip()
+            }) {
                 Text(
                     text = strings.skipBtn,
                     color = palette.accent,
@@ -103,6 +122,7 @@ internal fun PinSetupStep(
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .staggeredEntrance(0)
                 .clip(CircleShape)
                 .background(palette.surface),
             contentAlignment = Alignment.Center
@@ -117,48 +137,72 @@ internal fun PinSetupStep(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text(
-            text = if (isConfirming) strings.pinConfirmTitle else strings.pinTitle,
-            color = palette.textPrimary,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
+        AnimatedContent(
+            targetState = isConfirming,
+            transitionSpec = {
+                if (targetState) {
+                    (slideInHorizontally(tween(220)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(150)))
+                } else {
+                    (slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { it / 2 } + fadeOut(tween(150)))
+                }
+            },
+            label = "PinSetupHeader"
+        ) { confirming ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (confirming) strings.pinConfirmTitle else strings.pinTitle,
+                    color = palette.textPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
 
-        Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-        Text(
-            text = if (isConfirming) strings.pinConfirmSubtitle else strings.pinSubtitle,
-            color = palette.textSecondary,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
-        )
+                Text(
+                    text = if (confirming) strings.pinConfirmSubtitle else strings.pinSubtitle,
+                    color = palette.textSecondary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(24.dp))
 
         PinCodeBoxes(
             pinLength = ONBOARDING_PIN_LENGTH,
             enteredLength = currentInput.length,
-            isError = isMismatchError
+            isError = isMismatchError,
+            errorKey = errorCount,
+            modifier = Modifier.staggeredEntrance(1)
         )
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        if (isMismatchError) {
-            Text(
-                text = strings.pinMismatchError,
-                color = palette.error,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
-            )
-        } else {
-            Text(
-                text = strings.pinSecurityNote,
-                color = palette.textTertiary,
-                fontSize = 11.5.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+        AnimatedContent(
+            targetState = isMismatchError,
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+            label = "PinSetupNote"
+        ) { mismatch ->
+            if (mismatch) {
+                Text(
+                    text = strings.pinMismatchError,
+                    color = palette.error,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else {
+                Text(
+                    text = strings.pinSecurityNote,
+                    color = palette.textTertiary,
+                    fontSize = 11.5.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.weight(1f))
@@ -174,7 +218,8 @@ internal fun PinSetupStep(
             onClear = {
                 currentInput = ""
                 isMismatchError = false
-            }
+            },
+            modifier = Modifier.staggeredEntrance(2)
         )
 
         Spacer(modifier = Modifier.height(16.dp))

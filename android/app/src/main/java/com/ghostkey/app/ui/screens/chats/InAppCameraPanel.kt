@@ -18,8 +18,16 @@ import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +49,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.shredAndDeleteFile
@@ -55,6 +68,7 @@ fun InAppCameraPanel(
     val lifecycleOwner = LocalLifecycleOwner.current
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     val cameraProviderState = remember { mutableStateOf<ProcessCameraProvider?>(null) }
     val imageCaptureState = remember { mutableStateOf<ImageCapture?>(null) }
@@ -69,6 +83,31 @@ fun InAppCameraPanel(
     var cameraReady by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var panelDisposed by remember { mutableStateOf(false) }
+    var showShutterFlash by remember { mutableStateOf(false) }
+    val flipRotation by animateFloatAsState(
+        targetValue = if (lensFacing == CameraSelector.LENS_FACING_FRONT) 180f else 0f,
+        animationSpec = GhostSprings.Snappy,
+        label = "CameraFlip"
+    )
+    val flashAlpha by animateFloatAsState(
+        targetValue = if (showShutterFlash) 0.72f else 0f,
+        animationSpec = tween(110),
+        label = "ShutterFlash"
+    )
+    val recDotScale = rememberPulseProgress(
+        enabled = isRecording,
+        min = 0.7f,
+        max = 1.3f,
+        durationMs = 550,
+        label = "CameraRecDot"
+    )
+
+    LaunchedEffect(showShutterFlash) {
+        if (showShutterFlash) {
+            delay(110L)
+            showShutterFlash = false
+        }
+    }
     val previewView = remember(context) {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -219,7 +258,10 @@ fun InAppCameraPanel(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (!isVideoMode) palette.accent else Color.Transparent)
-                        .clickable(enabled = !isRecording) { isVideoMode = false }
+                        .clickable(enabled = !isRecording) {
+                            haptics.tick()
+                            isVideoMode = false
+                        }
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -233,7 +275,10 @@ fun InAppCameraPanel(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (isVideoMode) palette.accent else Color.Transparent)
-                        .clickable(enabled = !isRecording) { isVideoMode = true }
+                        .clickable(enabled = !isRecording) {
+                            haptics.tick()
+                            isVideoMode = true
+                        }
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -247,6 +292,7 @@ fun InAppCameraPanel(
             Spacer(Modifier.weight(1f))
             IconButton(
                 onClick = {
+                    haptics.tick()
                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                         CameraSelector.LENS_FACING_FRONT
                     } else {
@@ -258,7 +304,8 @@ fun InAppCameraPanel(
                 Icon(
                     imageVector = AppIcons.FlipCamera,
                     contentDescription = "Switch camera",
-                    tint = if (!isRecording) palette.textPrimary else palette.textTertiary
+                    tint = if (!isRecording) palette.textPrimary else palette.textTertiary,
+                    modifier = Modifier.graphicsLayer { rotationY = flipRotation }
                 )
             }
         }
@@ -276,6 +323,13 @@ fun InAppCameraPanel(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize()
             )
+            if (flashAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = flashAlpha))
+                )
+            }
             if (!cameraReady && errorMessage == null) {
                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
             }
@@ -288,17 +342,31 @@ fun InAppCameraPanel(
                         .padding(18.dp)
                 )
             }
-            if (isRecording) {
+            AnimatedVisibility(
+                visible = isRecording,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 16.dp)
+            ) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 16.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color.Black.copy(alpha = 0.68f))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Red))
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .graphicsLayer {
+                                scaleX = recDotScale
+                                scaleY = recDotScale
+                            }
+                            .clip(CircleShape)
+                            .background(Color.Red)
+                    )
                     Spacer(Modifier.width(7.dp))
                     Text(
                         text = GhostKeyUtils.formatDurationMmSs(recordingElapsedMs),
@@ -311,6 +379,12 @@ fun InAppCameraPanel(
             }
         }
 
+        val shutterInteraction = remember { MutableInteractionSource() }
+        val shutterBg by animateColorAsState(
+            targetValue = if (isRecording) palette.error else palette.accent,
+            animationSpec = tween(200),
+            label = "ShutterBg"
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,15 +394,21 @@ fun InAppCameraPanel(
         ) {
             if (isVideoMode) {
                 IconButton(
-                    onClick = ::stopOrStartVideo,
+                    onClick = {
+                        haptics.heavy()
+                        stopOrStartVideo()
+                    },
                     enabled = cameraReady,
+                    interactionSource = shutterInteraction,
                     modifier = Modifier
                         .size(66.dp)
+                        .pressBounce(shutterInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
-                        .background(if (isRecording) palette.error else palette.accent)
+                        .background(shutterBg)
                 ) {
+                    val stopCorner by animateDpAsState(if (isRecording) 5.dp else 14.dp, GhostSprings.Snappy, label = "StopShape")
                     if (isRecording) {
-                        Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(Color.White))
+                        Box(Modifier.size(22.dp).clip(RoundedCornerShape(stopCorner)).background(Color.White))
                     } else {
                         Icon(AppIcons.Videocam, contentDescription = strings.attachmentStartVideo, tint = palette.accentText, modifier = Modifier.size(28.dp))
                     }
@@ -336,6 +416,8 @@ fun InAppCameraPanel(
             } else {
                 IconButton(
                     onClick = {
+                        haptics.heavy()
+                        showShutterFlash = true
                         val file = createCaptureFile("jpg")
                         val output = ImageCapture.OutputFileOptions.Builder(file).build()
                         imageCaptureState.value?.takePicture(
@@ -343,10 +425,12 @@ fun InAppCameraPanel(
                             mainExecutor,
                             object : ImageCapture.OnImageSavedCallback {
                                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                    haptics.confirm()
                                     if (panelDisposed) shredAndDeleteFile(file) else onCaptured(Uri.fromFile(file))
                                 }
 
                                 override fun onError(exception: ImageCaptureException) {
+                                    haptics.reject()
                                     shredAndDeleteFile(file)
                                     errorMessage = exception.localizedMessage ?: strings.attachmentCameraPermission
                                 }
@@ -354,8 +438,10 @@ fun InAppCameraPanel(
                         )
                     },
                     enabled = cameraReady,
+                    interactionSource = shutterInteraction,
                     modifier = Modifier
                         .size(66.dp)
+                        .pressBounce(shutterInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
                         .background(palette.accent)
                 ) {

@@ -14,9 +14,21 @@ import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +61,9 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.border
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.motion.GhostSprings
+import com.ghostkey.app.ui.motion.pressBounce
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import kotlinx.coroutines.Dispatchers
@@ -222,7 +238,11 @@ fun AttachmentPickerSheet(
                     )
                 }
 
-                if (selectedUris.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = selectedUris.isNotEmpty(),
+                    enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+                ) {
                     SelectedMediaStrip(
                         uris = selectedUris,
                         onMove = { from, to ->
@@ -336,9 +356,15 @@ fun AttachmentPickerSheet(
                     )
                 }
 
-                if (selectedUris.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = selectedUris.isNotEmpty(),
+                    enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(200)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(150)) + fadeOut(tween(120))
+                ) {
+                    val haptics = rememberGhostHaptics()
                     Button(
                         onClick = {
+                            haptics.confirm()
                             val uris = selectedUris
                             selectedUris = emptyList()
                             onSendMedia(uris)
@@ -410,10 +436,16 @@ private fun AttachmentAction(
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
+    val haptics = rememberGhostHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
+            .pressBounce(interactionSource, pressedScale = 0.90f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, interactionSource = interactionSource, indication = null) {
+                haptics.tap()
+                onClick()
+            }
             .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -480,12 +512,37 @@ private fun MediaGridTile(
     onClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
+    val haptics = rememberGhostHaptics()
+    val isSelected = selectedIndex >= 0
+    val tileScale by animateFloatAsState(
+        targetValue = if (isSelected) 0.91f else 1f,
+        animationSpec = GhostSprings.Bouncy,
+        label = "MediaTileScale"
+    )
+    val tileCorner by animateDpAsState(
+        targetValue = if (isSelected) 12.dp else 6.dp,
+        animationSpec = GhostSprings.Snappy,
+        label = "MediaTileCorner"
+    )
+    val badgeBg by animateColorAsState(
+        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.28f),
+        animationSpec = tween(180),
+        label = "MediaBadgeBg"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+            }
+            .clip(RoundedCornerShape(tileCorner))
+            .clickable {
+                haptics.tick()
+                onClick()
+            }
     ) {
         MediaThumbnail(asset.uri, asset.isVideo, Modifier.fillMaxSize())
         if (asset.isVideo) {
@@ -510,16 +567,22 @@ private fun MediaGridTile(
                 .padding(6.dp)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (selectedIndex >= 0) palette.accent else Color.Black.copy(alpha = 0.28f))
+                .background(badgeBg)
                 .border(
                     width = 1.5.dp,
-                    color = if (selectedIndex >= 0) Color.White else Color.White.copy(alpha = 0.9f),
+                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.9f),
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
-            if (selectedIndex >= 0) {
-                Text("${selectedIndex + 1}", color = palette.accentText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            AnimatedVisibility(
+                visible = isSelected,
+                enter = scaleIn(initialScale = 0.3f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(120)),
+                exit = scaleOut(targetScale = 0.3f) + fadeOut(tween(100))
+            ) {
+                if (selectedIndex >= 0) {
+                    Text("${selectedIndex + 1}", color = palette.accentText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
