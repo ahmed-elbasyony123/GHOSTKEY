@@ -16,7 +16,7 @@ Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 Builds:
   - versionName: 3.0.5
     versionCode: 114
-    commit: 8a30b5c2ee44aa1991fa3f3e143a0527066b9006
+    commit: f38a49c4de9bae57fc22f01fa704cd9aefa26110
     subdir: android/app
     gradleprops: versionCode=114,versionName=3.0.5
     init:
@@ -36,7 +36,7 @@ Builds:
       - server
       - android/app/src/main/jniLibs
     prebuild:
-      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain 1.85.0
+      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain 1.92.0
       - source "$HOME/.cargo/env"
       - rustup target add aarch64-linux-android
     build:
