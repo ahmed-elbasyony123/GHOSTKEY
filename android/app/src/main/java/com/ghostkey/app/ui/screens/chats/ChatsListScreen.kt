@@ -49,6 +49,8 @@ import com.ghostkey.app.data.ContactRequest
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.components.SegmentedPillToggle
 import com.ghostkey.app.ui.icons.ExtraIcons
@@ -779,7 +781,6 @@ private fun ContactRequestsBanner(
 private fun EmptyChatsState(onAddContact: () -> Unit) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
-    val iconPulse = rememberPulseProgress(min = 0.94f, max = 1.07f, durationMs = 1700, label = "EmptyChatsIcon")
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -788,26 +789,12 @@ private fun EmptyChatsState(onAddContact: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .staggeredEntrance(0)
-                .graphicsLayer {
-                    scaleX = iconPulse
-                    scaleY = iconPulse
-                }
-                .clip(CircleShape)
-                .background(palette.surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = AppIcons.Chat,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.size(38.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(20.dp))
+        OwlyMascot(
+            mood = OwlyMood.WAVING,
+            size = 108.dp,
+            modifier = Modifier.staggeredEntrance(0)
+        )
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = strings.emptyChatsTitle,
             color = palette.textPrimary,

@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.components.InAppNumericKeypad
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PinCodeBoxes
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.staggeredEntrance
@@ -117,25 +119,18 @@ internal fun PinSetupStep(
             }
         }
 
+        Spacer(modifier = Modifier.height(6.dp))
+
+        OwlyMascot(
+            mood = OwlyMood.SHY_PIN,
+            hideEyes = currentInput.isNotEmpty(),
+            hopTrigger = isConfirming,
+            errorTrigger = errorCount,
+            size = 82.dp,
+            modifier = Modifier.staggeredEntrance(0)
+        )
+
         Spacer(modifier = Modifier.height(10.dp))
-
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .staggeredEntrance(0)
-                .clip(CircleShape)
-                .background(palette.surface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.size(26.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
 
         AnimatedContent(
             targetState = isConfirming,

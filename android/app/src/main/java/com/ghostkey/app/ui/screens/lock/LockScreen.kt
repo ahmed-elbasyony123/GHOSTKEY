@@ -25,11 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.InAppNumericKeypad
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PinCodeBoxes
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
-import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
@@ -46,7 +47,6 @@ fun LockScreen(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
-    val badgePulse = rememberPulseProgress(min = 0.94f, max = 1.07f, durationMs = 1700, label = "LockBadgePulse")
 
     var enteredPin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
@@ -87,29 +87,17 @@ fun LockScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.weight(0.5f))
+            Spacer(modifier = Modifier.weight(0.45f))
 
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .staggeredEntrance(0)
-                    .graphicsLayer {
-                        scaleX = badgePulse
-                        scaleY = badgePulse
-                    }
-                    .clip(CircleShape)
-                    .background(palette.surface),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
+            OwlyMascot(
+                mood = OwlyMood.SHY_PIN,
+                hideEyes = enteredPin.isNotEmpty(),
+                errorTrigger = errorCount,
+                size = 86.dp,
+                modifier = Modifier.staggeredEntrance(0)
+            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Column(
                 modifier = Modifier.staggeredEntrance(1),

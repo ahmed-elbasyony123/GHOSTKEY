@@ -25,7 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.AppLanguage
-import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.pressBounce
@@ -98,37 +99,36 @@ internal fun WelcomeStep(
 
         Box(
             modifier = Modifier
-                .size(144.dp)
+                .size(164.dp)
                 .staggeredEntrance(0),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(136.dp)
+                    .size(152.dp)
                     .graphicsLayer {
                         scaleX = outerHalo
                         scaleY = outerHalo
                     }
                     .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.05f))
+                    .background(palette.accent.copy(alpha = 0.06f))
                     .border(1.dp, palette.accent.copy(alpha = 0.14f), CircleShape)
             )
             Box(
                 modifier = Modifier
-                    .size(98.dp)
+                    .size(118.dp)
                     .graphicsLayer {
                         scaleX = innerHalo
                         scaleY = innerHalo
                     }
                     .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.13f)),
+                    .background(palette.accent.copy(alpha = 0.11f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = AppIcons.Shield,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(48.dp)
+                OwlyMascot(
+                    mood = OwlyMood.WAVING,
+                    hopTrigger = language,
+                    size = 112.dp
                 )
             }
         }

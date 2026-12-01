@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -109,17 +110,21 @@ fun MessageBubble(
     val textColor = if (isOut) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val subColor = if (isOut) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
 
-    val maxPullPx = with(density) { 68.dp.toPx() }
-    val triggerPx = with(density) { 46.dp.toPx() }
+    val maxPullPx = with(density) { 78.dp.toPx() }
+    val triggerPx = with(density) { 44.dp.toPx() }
     val dragOffset = remember(message.id) { Animatable(0f) }
     var triggeredSwipeHaptic by remember(message.id) { mutableStateOf(false) }
 
     val enterProgress = remember(message.id) { Animatable(0f) }
     LaunchedEffect(message.id) {
-        enterProgress.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+        enterProgress.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
     }
 
     val swipeProgress = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
+    val isMediaBubble = message.content is MessageContent.ImageMedia ||
+        (message.content is MessageContent.FileMedia && message.content.mimeType.startsWith("video/", ignoreCase = true))
+    val hasHeaderAbove = (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) || replyTargetMessage != null
+    val isPureMedia = isMediaBubble && !hasHeaderAbove
 
     val bubbleShape = if (isOut) {
         RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
@@ -143,11 +148,9 @@ fun MessageBubble(
                 orientation = Orientation.Horizontal,
                 enabled = message.isDecrypted,
                 state = rememberDraggableState { delta ->
-                    val candidate = if (isOut) {
-                        (dragOffset.value + delta * 0.65f).coerceIn(-maxPullPx, 0f)
-                    } else {
-                        (dragOffset.value + delta * 0.65f).coerceIn(0f, maxPullPx)
-                    }
+                    val current = dragOffset.value
+                    val resistance = if (abs(current) >= triggerPx) 0.32f else 1.0f
+                    val candidate = (current + delta * resistance).coerceIn(-maxPullPx, maxPullPx)
                     if (!triggeredSwipeHaptic && abs(candidate) >= triggerPx) {
                         triggeredSwipeHaptic = true
                         haptics.confirm()
@@ -171,7 +174,7 @@ fun MessageBubble(
         if (swipeProgress > 0.05f) {
             Box(
                 modifier = Modifier
-                    .align(if (isOut) Alignment.CenterEnd else Alignment.CenterStart)
+                    .align(if (dragOffset.value >= 0f) Alignment.CenterStart else Alignment.CenterEnd)
                     .padding(horizontal = 4.dp)
                     .size(30.dp)
                     .graphicsLayer {
@@ -201,7 +204,7 @@ fun MessageBubble(
         ) {
             Box(
                 modifier = Modifier
-                    .widthIn(min = 84.dp, max = 304.dp)
+                    .widthIn(min = if (isPureMedia) 190.dp else 84.dp, max = 288.dp)
                     .animateContentSize(animationSpec = GhostSprings.gentle())
                     .clip(bubbleShape)
                     .background(bubbleBg)
@@ -219,7 +222,10 @@ fun MessageBubble(
                             }
                         }
                     )
-                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                    .padding(
+                        horizontal = if (isPureMedia) 3.dp else 12.dp,
+                        vertical = if (isPureMedia) 3.dp else 8.dp
+                    )
             ) {
             Column {
                 if (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) {
@@ -273,43 +279,61 @@ fun MessageBubble(
                         )
                     }
                     is MessageContent.ImageMedia -> {
-                        val imageBitmap = remember(message.id, content.imageBytes.size) {
-                            runCatching {
-                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                BitmapFactory.decodeByteArray(content.imageBytes, 0, content.imageBytes.size, bounds)
-                                val opts = BitmapFactory.Options().apply {
-                                    inSampleSize = GhostKeyUtils.calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1024)
-                                }
-                                BitmapFactory.decodeByteArray(content.imageBytes, 0, content.imageBytes.size, opts)?.asImageBitmap()
-                            }.getOrNull()
+                        val imageMeta = remember(message.id, content.imageBytes.size) {
+                            decodeImageMeta(content.imageBytes)
                         }
-                        if (imageBitmap != null) {
+                        if (imageMeta != null) {
                             val imgInteraction = remember { MutableInteractionSource() }
-                            Image(
-                                bitmap = imageBitmap,
-                                contentDescription = content.filename,
-                                contentScale = ContentScale.Crop,
+                            val mediaShape = if (isPureMedia) {
+                                if (isOut) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
+                                else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
+                            } else RoundedCornerShape(12.dp)
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 240.dp)
+                                    .widthIn(min = 190.dp, max = 276.dp)
+                                    .aspectRatio(imageMeta.aspectRatio)
                                     .pressBounce(imgInteraction, pressedScale = 0.97f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(mediaShape)
                                     .clickable(interactionSource = imgInteraction, indication = null) {
                                         haptics.tap()
                                         onOpenImage(content.imageBytes, content.filename)
                                     }
-                            )
+                            ) {
+                                Image(
+                                    bitmap = imageMeta.bitmap,
+                                    contentDescription = content.filename,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (isPureMedia) {
+                                    FloatingMediaTimestampPill(
+                                        message = message,
+                                        nowMs = nowMs,
+                                        isOut = isOut,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                    )
+                                }
+                            }
                         } else {
                             FileAttachmentChip(content.filename, content.mimeType, isOut)
                         }
                     }
                     is MessageContent.FileMedia -> {
                         if (content.mimeType.startsWith("video/", ignoreCase = true)) {
+                            val mediaShape = if (isPureMedia) {
+                                if (isOut) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp)
+                                else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 5.dp, bottomEnd = 18.dp)
+                            } else RoundedCornerShape(12.dp)
                             VideoAttachmentCard(
                                 bytes = content.dataBytes,
                                 filename = content.filename,
-                                mimeType = content.mimeType,
                                 isOutgoing = isOut,
+                                shape = mediaShape,
+                                showFloatingTimestamp = isPureMedia,
+                                message = message,
+                                nowMs = nowMs,
                                 enabled = content.dataBytes != null,
                                 onClick = {
                                     content.dataBytes?.let { onOpenVideo(it, content.filename) }
@@ -433,46 +457,16 @@ fun MessageBubble(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.align(Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (message.expiresAt != null) {
-                        val rem = message.remainingSeconds(nowMs)
-                        val remText = rem?.let {
-                            when {
-                                it >= 3600 -> "${it / 3600}h"
-                                it >= 60 -> "${it / 60}m"
-                                else -> "${it}s"
-                            }
-                        }.orEmpty()
-                        Icon(
-                            AppIcons.Hourglass,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        if (remText.isNotBlank()) {
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = remText,
-                                fontSize = 10.sp,
-                                color = palette.accent,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    Text(
-                        text = GhostKeyUtils.formatClockTime(message.timestamp),
-                        fontSize = 10.sp,
-                        color = subColor
+                if (!isPureMedia) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    MessageTimestampRow(
+                        message = message,
+                        nowMs = nowMs,
+                        isOut = isOut,
+                        textColor = subColor,
+                        accentColor = palette.accent,
+                        modifier = Modifier.align(Alignment.End)
                     )
-                    if (isOut) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        DeliveryStateIcon(state = message.deliveryState, tint = subColor)
-                    }
                 }
             }
         }
@@ -682,12 +676,110 @@ private fun PollBubble(
     }
 }
 
+private data class ImageBubbleMeta(val bitmap: ImageBitmap, val aspectRatio: Float)
+
+private data class VideoBubbleMeta(
+    val thumbnail: Bitmap?,
+    val aspectRatio: Float,
+    val durationMs: Long
+)
+
+private fun decodeImageMeta(bytes: ByteArray): ImageBubbleMeta? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val aspect = (bounds.outWidth.toFloat() / bounds.outHeight.toFloat()).coerceIn(0.68f, 1.85f)
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = GhostKeyUtils.calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1024)
+    }
+    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+        ?: return@runCatching null
+    ImageBubbleMeta(bmp, aspect)
+}.getOrNull()
+
+@Composable
+private fun FloatingMediaTimestampPill(
+    message: ChatMessage,
+    nowMs: Long,
+    isOut: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.50f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        MessageTimestampRow(
+            message = message,
+            nowMs = nowMs,
+            isOut = isOut,
+            textColor = Color.White,
+            accentColor = Color.White
+        )
+    }
+}
+
+@Composable
+private fun MessageTimestampRow(
+    message: ChatMessage,
+    nowMs: Long,
+    isOut: Boolean,
+    textColor: Color,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (message.expiresAt != null) {
+            val rem = message.remainingSeconds(nowMs)
+            val remText = rem?.let {
+                when {
+                    it >= 3600 -> "${it / 3600}h"
+                    it >= 60 -> "${it / 60}m"
+                    else -> "${it}s"
+                }
+            }.orEmpty()
+            Icon(
+                AppIcons.Hourglass,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(11.dp)
+            )
+            if (remText.isNotBlank()) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Text(
+                    text = remText,
+                    fontSize = 10.sp,
+                    color = accentColor,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(modifier = Modifier.width(5.dp))
+        }
+        Text(
+            text = GhostKeyUtils.formatClockTime(message.timestamp),
+            fontSize = 10.sp,
+            color = textColor
+        )
+        if (isOut) {
+            Spacer(modifier = Modifier.width(4.dp))
+            DeliveryStateIcon(state = message.deliveryState, tint = textColor)
+        }
+    }
+}
+
 @Composable
 private fun VideoAttachmentCard(
     bytes: ByteArray?,
     filename: String,
-    mimeType: String,
     isOutgoing: Boolean,
+    shape: RoundedCornerShape,
+    showFloatingTimestamp: Boolean,
+    message: ChatMessage,
+    nowMs: Long,
     enabled: Boolean,
     onClick: () -> Unit
 ) {
@@ -695,27 +787,27 @@ private fun VideoAttachmentCard(
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val haptics = rememberGhostHaptics()
     val videoInteraction = remember { MutableInteractionSource() }
-    var thumbnail by remember(bytes) { mutableStateOf<Bitmap?>(null) }
+    var meta by remember(bytes) { mutableStateOf(VideoBubbleMeta(null, 16f / 10f, 0L)) }
 
     LaunchedEffect(bytes) {
-        thumbnail = bytes?.let { videoBytes ->
-            withContext(Dispatchers.IO) { decodeVideoThumbnail(videoBytes) }
+        if (bytes != null) {
+            meta = withContext(Dispatchers.IO) { decodeVideoMeta(bytes) }
         }
     }
 
     Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(190.dp)
+            .widthIn(min = 190.dp, max = 276.dp)
+            .aspectRatio(meta.aspectRatio)
             .pressBounce(videoInteraction, pressedScale = 0.97f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .clickable(enabled = enabled, interactionSource = videoInteraction, indication = null) {
                 haptics.tap()
                 onClick()
             }
             .background(Color.Black)
     ) {
-        val currentThumbnail = thumbnail
+        val currentThumbnail = meta.thumbnail
         if (currentThumbnail != null) {
             Image(
                 bitmap = currentThumbnail.asImageBitmap(),
@@ -731,66 +823,78 @@ private fun VideoAttachmentCard(
             )
         }
 
+        if (meta.durationMs > 0L) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Color.Black.copy(alpha = 0.50f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = GhostKeyUtils.formatDurationMmSs(meta.durationMs),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(52.dp)
-                .background(Color.Black.copy(alpha = 0.58f), CircleShape),
+                .size(48.dp)
+                .background(Color.Black.copy(alpha = 0.52f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.PlayArrow,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(30.dp)
             )
         }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = filename,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        if (showFloatingTimestamp) {
+            FloatingMediaTimestampPill(
+                message = message,
+                nowMs = nowMs,
+                isOut = isOutgoing,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
             )
-            Text(text = mimeType, color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
         }
     }
 }
 
-private fun decodeVideoThumbnail(bytes: ByteArray): Bitmap? {
+private fun decodeVideoMeta(bytes: ByteArray): VideoBubbleMeta {
     val source = MemoryMediaDataSource(bytes)
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(source)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val sourceWidth = retriever
-                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                ?.toIntOrNull()
-                ?.takeIf { it > 0 } ?: 640
-            val sourceHeight = retriever
-                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                ?.toIntOrNull()
-                ?.takeIf { it > 0 } ?: 360
-            val scale = minOf(1f, 640f / sourceWidth, 360f / sourceHeight)
-            val targetW = (sourceWidth * scale).toInt().coerceAtLeast(1)
-            val targetH = (sourceHeight * scale).toInt().coerceAtLeast(1)
+        val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.takeIf { it > 0 } ?: 640
+        val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()?.takeIf { it > 0 } ?: 400
+        val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        val sourceW = if (rot == 90 || rot == 270) rawH else rawW
+        val sourceH = if (rot == 90 || rot == 270) rawW else rawH
+        val aspect = (sourceW.toFloat() / sourceH.toFloat()).coerceIn(0.68f, 1.85f)
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        val thumb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val scale = minOf(1f, 720f / sourceW, 720f / sourceH)
+            val targetW = (sourceW * scale).toInt().coerceAtLeast(1)
+            val targetH = (sourceH * scale).toInt().coerceAtLeast(1)
             retriever.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetW, targetH)
                 ?: retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetW, targetH)
         } else {
             retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         }
+        VideoBubbleMeta(thumb, aspect, durationMs)
     } catch (_: Exception) {
-        null
+        VideoBubbleMeta(null, 16f / 10f, 0L)
     } finally {
         retriever.release()
         source.close()

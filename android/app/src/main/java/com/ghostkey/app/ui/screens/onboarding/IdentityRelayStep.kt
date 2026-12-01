@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.RelayTestState
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
@@ -99,25 +101,18 @@ internal fun IdentityRelayStep(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .staggeredEntrance(0)
-                    .clip(CircleShape)
-                    .background(palette.surface),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
+            OwlyMascot(
+                mood = OwlyMood.CURIOUS,
+                isStealth = ephemeralMode,
+                hopTrigger = ephemeralMode to (relayTestState is RelayTestState.Success),
+                errorTrigger = if (relayTestState is RelayTestState.Failed) relayTestState else null,
+                size = 86.dp,
+                modifier = Modifier.staggeredEntrance(0)
+            )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Column(
                 modifier = Modifier.staggeredEntrance(1),

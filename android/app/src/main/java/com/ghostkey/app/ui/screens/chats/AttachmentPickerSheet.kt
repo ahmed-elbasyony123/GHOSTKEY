@@ -14,6 +14,7 @@ import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -25,6 +26,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +74,8 @@ import java.io.File
 
 private const val MAX_MEDIA_SELECTION = 10
 
+private enum class AttachmentSheetMode { GALLERY, FILES }
+
 private data class GalleryAsset(
     val uri: Uri,
     val mimeType: String,
@@ -102,6 +106,7 @@ fun AttachmentPickerSheet(
     var selectedUris by remember { mutableStateOf(emptyList<Uri>()) }
     var selectedAlbum by remember { mutableStateOf(strings.attachmentAllMedia) }
     var albumMenuExpanded by remember { mutableStateOf(false) }
+    var sheetMode by remember { mutableStateOf(AttachmentSheetMode.GALLERY) }
     var showCamera by remember { mutableStateOf(false) }
     var showSelectionLimit by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf(false) }
@@ -116,7 +121,7 @@ fun AttachmentPickerSheet(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         hasMediaAccess = result.values.any { it }
-        if (!hasMediaAccess) {
+        if (!hasMediaAccess && sheetMode == AttachmentSheetMode.GALLERY) {
             MainActivity.isExternalPickerActive = true
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
@@ -184,38 +189,48 @@ fun AttachmentPickerSheet(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box {
-                        TextButton(onClick = { albumMenuExpanded = true }) {
-                            Text(
-                                selectedAlbum,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = palette.textSecondary
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = albumMenuExpanded,
-                            onDismissRequest = { albumMenuExpanded = false },
-                            modifier = Modifier.background(palette.surface)
-                        ) {
-                            val albumOptions = remember(assets, strings.attachmentAllMedia) {
-                                listOf(strings.attachmentAllMedia, strings.attachmentPhotos, strings.attachmentVideos) +
-                                    assets.map { it.album }.filter(String::isNotBlank).distinct().sorted()
-                            }
-                            albumOptions.distinct().forEach { album ->
-                                DropdownMenuItem(
-                                    text = { Text(album, color = palette.textPrimary) },
-                                    onClick = {
-                                        selectedAlbum = album
-                                        albumMenuExpanded = false
-                                    }
+                    if (sheetMode == AttachmentSheetMode.FILES) {
+                        Text(
+                            text = strings.attachmentFiles,
+                            color = palette.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        Box {
+                            TextButton(onClick = { albumMenuExpanded = true }) {
+                                Text(
+                                    selectedAlbum,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = palette.textSecondary
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = albumMenuExpanded,
+                                onDismissRequest = { albumMenuExpanded = false },
+                                modifier = Modifier.background(palette.surface)
+                            ) {
+                                val albumOptions = remember(assets, strings.attachmentAllMedia) {
+                                    listOf(strings.attachmentAllMedia, strings.attachmentPhotos, strings.attachmentVideos) +
+                                        assets.map { it.album }.filter(String::isNotBlank).distinct().sorted()
+                                }
+                                albumOptions.distinct().forEach { album ->
+                                    DropdownMenuItem(
+                                        text = { Text(album, color = palette.textPrimary) },
+                                        onClick = {
+                                            selectedAlbum = album
+                                            albumMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -268,81 +283,101 @@ fun AttachmentPickerSheet(
                     }
                 }
 
-                if (visibleAssets.isEmpty() && !hasMediaAccess) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            strings.attachmentPermissionRationale,
-                            color = palette.textSecondary,
-                            fontSize = 14.sp
+                AnimatedContent(
+                    targetState = sheetMode,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    label = "AttachmentTabSwitch"
+                ) { mode ->
+                    if (mode == AttachmentSheetMode.FILES) {
+                        InAppFileBrowser(
+                            selectedUris = selectedUris,
+                            onToggleSelectUri = { uri ->
+                                if (uri in selectedUris) {
+                                    selectedUris = selectedUris - uri
+                                } else if (selectedUris.size < MAX_MEDIA_SELECTION) {
+                                    selectedUris = selectedUris + uri
+                                    showSelectionLimit = false
+                                } else {
+                                    showSelectionLimit = true
+                                }
+                            },
+                            onSwitchToGallery = { sheetMode = AttachmentSheetMode.GALLERY },
+                            onOpenSystemPicker = onOpenFiles
                         )
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(
-                            onClick = {
-                                MainActivity.isExternalPickerActive = true
-                                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            }
+                    } else if (visibleAssets.isEmpty() && !hasMediaAccess) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Text(strings.attachmentUsePhotoPicker, color = palette.accent)
-                        }
-                    }
-                } else if (visibleAssets.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(strings.attachmentNoMedia, color = palette.textSecondary, fontSize = 14.sp)
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(3.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        item(key = "camera-tile") {
-                            CameraTile(
-                                onClick = {
-                                    cameraError = false
-                                    if (ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.CAMERA
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        showCamera = true
-                                    } else {
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    }
-                                }
+                            Text(
+                                strings.attachmentPermissionRationale,
+                                color = palette.textSecondary,
+                                fontSize = 14.sp
                             )
-                        }
-                        items(visibleAssets, key = { it.uri.toString() }) { asset ->
-                            val selectedIndex = selectedUris.indexOf(asset.uri)
-                            MediaGridTile(
-                                asset = asset,
-                                selectedIndex = selectedIndex,
+                            Spacer(Modifier.height(12.dp))
+                            TextButton(
                                 onClick = {
-                                    if (selectedIndex >= 0) {
-                                        selectedUris = selectedUris - asset.uri
-                                    } else if (selectedUris.size < MAX_MEDIA_SELECTION) {
-                                        selectedUris = selectedUris + asset.uri
-                                        showSelectionLimit = false
-                                    } else {
-                                        showSelectionLimit = true
-                                    }
+                                    MainActivity.isExternalPickerActive = true
+                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 }
-                            )
+                            ) {
+                                Text(strings.attachmentUsePhotoPicker, color = palette.accent)
+                            }
+                        }
+                    } else if (visibleAssets.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(strings.attachmentNoMedia, color = palette.textSecondary, fontSize = 14.sp)
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            item(key = "camera-tile") {
+                                CameraTile(
+                                    onClick = {
+                                        cameraError = false
+                                        if (ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.CAMERA
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            showCamera = true
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    }
+                                )
+                            }
+                            items(visibleAssets, key = { it.uri.toString() }) { asset ->
+                                val selectedIndex = selectedUris.indexOf(asset.uri)
+                                MediaGridTile(
+                                    asset = asset,
+                                    selectedIndex = selectedIndex,
+                                    onClick = {
+                                        if (selectedIndex >= 0) {
+                                            selectedUris = selectedUris - asset.uri
+                                        } else if (selectedUris.size < MAX_MEDIA_SELECTION) {
+                                            selectedUris = selectedUris + asset.uri
+                                            showSelectionLimit = false
+                                        } else {
+                                            showSelectionLimit = true
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -384,8 +419,12 @@ fun AttachmentPickerSheet(
                 }
 
                 AttachmentActionRow(
-                    onGallery = { selectedAlbum = strings.attachmentAllMedia },
-                    onFiles = onOpenFiles,
+                    activeMode = sheetMode,
+                    onGallery = {
+                        sheetMode = AttachmentSheetMode.GALLERY
+                        selectedAlbum = strings.attachmentAllMedia
+                    },
+                    onFiles = { sheetMode = AttachmentSheetMode.FILES },
                     onContacts = onOpenContacts,
                     canShareContacts = canShareContacts,
                     canCreatePoll = canCreatePoll,
@@ -399,6 +438,7 @@ fun AttachmentPickerSheet(
 
 @Composable
 private fun AttachmentActionRow(
+    activeMode: AttachmentSheetMode,
     onGallery: () -> Unit,
     onFiles: () -> Unit,
     onContacts: () -> Unit,
@@ -416,8 +456,8 @@ private fun AttachmentActionRow(
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AttachmentAction(strings.attachmentGallery, AppIcons.Image, onGallery, modifier = Modifier.weight(1f))
-            AttachmentAction(strings.attachmentFiles, AppIcons.AttachFile, onFiles, modifier = Modifier.weight(1f))
+            AttachmentAction(strings.attachmentGallery, AppIcons.Image, onGallery, active = activeMode == AttachmentSheetMode.GALLERY, modifier = Modifier.weight(1f))
+            AttachmentAction(strings.attachmentFiles, AppIcons.AttachFile, onFiles, active = activeMode == AttachmentSheetMode.FILES, modifier = Modifier.weight(1f))
             AttachmentAction(strings.attachmentContacts, AppIcons.PersonAdd, onContacts, enabled = canShareContacts, modifier = Modifier.weight(1f))
             AttachmentAction(strings.attachmentVoice, AppIcons.Mic, onVoice, modifier = Modifier.weight(1f))
             if (canCreatePoll) {
@@ -433,6 +473,7 @@ private fun AttachmentAction(
     icon: ImageVector,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    active: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
@@ -455,23 +496,34 @@ private fun AttachmentAction(
                 .size(40.dp)
                 .clip(CircleShape)
                 .background(
-                    if (enabled) palette.accent.copy(alpha = 0.13f)
-                    else palette.textTertiary.copy(alpha = 0.10f)
+                    when {
+                        active -> palette.accent
+                        enabled -> palette.accent.copy(alpha = 0.13f)
+                        else -> palette.textTertiary.copy(alpha = 0.10f)
+                    }
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = label,
-                tint = if (enabled) palette.accent else palette.textTertiary,
+                tint = when {
+                    active -> palette.accentText
+                    enabled -> palette.accent
+                    else -> palette.textTertiary
+                },
                 modifier = Modifier.size(20.dp)
             )
         }
         Text(
             label,
-            color = if (enabled) palette.textPrimary else palette.textTertiary,
+            color = when {
+                active -> palette.accent
+                enabled -> palette.textPrimary
+                else -> palette.textTertiary
+            },
             fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

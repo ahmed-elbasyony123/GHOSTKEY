@@ -38,7 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.RelayTestState
-import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.OwlyMascot
+import com.ghostkey.app.ui.components.OwlyMood
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.theme.GhostTheme
@@ -188,28 +189,26 @@ private fun KeygenSpinnerStep() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(112.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(134.dp)) {
             Box(
                 modifier = Modifier
-                    .size(104.dp)
+                    .size(124.dp)
                     .graphicsLayer {
                         scaleX = haloScale
                         scaleY = haloScale
                     }
                     .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.12f))
+                    .background(palette.accent.copy(alpha = 0.10f))
             )
             Box(
                 modifier = Modifier
-                    .size(80.dp)
+                    .size(102.dp)
                     .graphicsLayer { rotationZ = ringRotation }
-                    .border(1.5.dp, palette.accent.copy(alpha = 0.38f), CircleShape)
+                    .border(1.5.dp, palette.accent.copy(alpha = 0.35f), CircleShape)
             )
-            Icon(
-                imageVector = AppIcons.Key,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.size(44.dp)
+            OwlyMascot(
+                mood = OwlyMood.KEYGEN,
+                size = 98.dp
             )
         }
         Spacer(modifier = Modifier.height(24.dp))

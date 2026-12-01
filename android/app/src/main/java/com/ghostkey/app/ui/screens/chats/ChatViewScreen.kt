@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -17,6 +18,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,14 +43,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.audio.PlaybackState
 import com.ghostkey.app.data.ChatMessage
@@ -157,13 +166,26 @@ fun ChatViewScreen(
         if (uris.isNotEmpty()) onSendMedia(uris)
     }
 
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val dismissThresholdPx = with(density) { 92.dp.toPx() }
+    val edgeDragOffset = remember(chatId) { Animatable(0f) }
+
     BackHandler(
         enabled = mediaViewer == null && !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet
     ) { onBack() }
 
-    Scaffold(
-        containerColor = palette.background,
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = palette.chatBackground,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = if (isRtl) -edgeDragOffset.value else edgeDragOffset.value
+                },
+            topBar = {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = {
@@ -268,9 +290,11 @@ fun ChatViewScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(palette.chatBackground)
                 .padding(innerPadding)
                 .imePadding()
         ) {
+            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
             AnimatedVisibility(
                 visible = keyChangedWarning && !isGroup,
                 enter = expandVertically(tween(220)) + fadeIn(tween(200)),
@@ -479,6 +503,36 @@ fun ChatViewScreen(
                 )
             }
         }
+    }
+
+        // Telegram-style interactive edge swipe-back strip on screen start edge
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(24.dp)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    enabled = mediaViewer == null && !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet,
+                    state = rememberDraggableState { delta ->
+                        val directional = if (isRtl) -delta else delta
+                        val next = (edgeDragOffset.value + directional).coerceIn(0f, screenWidthPx)
+                        scope.launch { edgeDragOffset.snapTo(next) }
+                    },
+                    onDragStopped = { velocity ->
+                        val directionalVel = if (isRtl) -velocity else velocity
+                        scope.launch {
+                            if (edgeDragOffset.value >= dismissThresholdPx || directionalVel > 650f) {
+                                haptics.tap()
+                                edgeDragOffset.animateTo(screenWidthPx, tween(170))
+                                onBack()
+                            } else {
+                                edgeDragOffset.animateTo(0f, GhostSprings.Bouncy)
+                            }
+                        }
+                    }
+                )
+        )
     }
 
     mediaViewer?.let { content ->

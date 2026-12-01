@@ -4,13 +4,15 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
- * Quiet, eye-friendly GhostKey design tokens inspired by Telegram proportions
- * with muted surfaces, black/white high-contrast outgoing bubbles, and soft incoming gray.
+ * Eye-friendly Telegram-inspired GhostKey design tokens:
+ * calm mist/navy chat canvases, soft sky-blue / deep-night outgoing bubbles,
+ * and clean neutral cards in both Light and Dark modes.
  */
 @Immutable
 data class GhostKeyPalette(
     val isDark: Boolean,
     val background: Color,
+    val chatBackground: Color,
     val surface: Color,
     val surfaceVariant: Color,
     val divider: Color,
@@ -38,55 +40,57 @@ data class GhostKeyPalette(
 val LightGhostPalette = GhostKeyPalette(
     isDark = false,
     background = Color(0xFFFFFFFF),
-    surface = Color(0xFFF7F7F8),
-    surfaceVariant = Color(0xFFEFEFF1),
-    divider = Color(0xFFE5E5EA),
-    textPrimary = Color(0xFF1C1C1E),
-    textSecondary = Color(0xFF8E8E93),
-    textTertiary = Color(0xFFAEAEB2),
-    bubbleOutgoing = Color(0xFF1C1C1E),
-    bubbleOutgoingText = Color(0xFFFFFFFF),
-    bubbleOutgoingSubtext = Color(0xFFAEAEB2),
-    bubbleIncoming = Color(0xFFF2F2F7),
-    bubbleIncomingText = Color(0xFF1C1C1E),
-    bubbleIncomingSubtext = Color(0xFF8E8E93),
+    chatBackground = Color(0xFFEAF0F6),
+    surface = Color(0xFFF6F8FA),
+    surfaceVariant = Color(0xFFEBF0F5),
+    divider = Color(0xFFE3E8EE),
+    textPrimary = Color(0xFF17212B),
+    textSecondary = Color(0xFF7D8B99),
+    textTertiary = Color(0xFFA0ACB8),
+    bubbleOutgoing = Color(0xFFD8EDFF),
+    bubbleOutgoingText = Color(0xFF102233),
+    bubbleOutgoingSubtext = Color(0xFF537594),
+    bubbleIncoming = Color(0xFFFFFFFF),
+    bubbleIncomingText = Color(0xFF17212B),
+    bubbleIncomingSubtext = Color(0xFF7D8B99),
     accent = Color(0xFF2AABEE),
     accentText = Color(0xFFFFFFFF),
     connected = Color(0xFF34C759),
     connecting = Color(0xFFFF9500),
     error = Color(0xFFFF3B30),
     navIsland = Color(0xFFFFFFFF),
-    navIslandBorder = Color(0xFFE5E5EA),
-    navActive = Color(0xFF1C1C1E),
-    navInactive = Color(0xFF8E8E93),
-    selectionHighlight = Color(0x142AABEE)
+    navIslandBorder = Color(0xFFE3E8EE),
+    navActive = Color(0xFF2AABEE),
+    navInactive = Color(0xFF7D8B99),
+    selectionHighlight = Color(0x182AABEE)
 )
 
 val DarkGhostPalette = GhostKeyPalette(
     isDark = true,
-    background = Color(0xFF000000),
-    surface = Color(0xFF1C1C1E),
-    surfaceVariant = Color(0xFF2C2C2E),
-    divider = Color(0xFF2C2C2E),
-    textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0xFF8E8E93),
-    textTertiary = Color(0xFF636366),
-    bubbleOutgoing = Color(0xFFFFFFFF),
-    bubbleOutgoingText = Color(0xFF1C1C1E),
-    bubbleOutgoingSubtext = Color(0xFF636366),
-    bubbleIncoming = Color(0xFF2C2C2E),
-    bubbleIncomingText = Color(0xFFFFFFFF),
-    bubbleIncomingSubtext = Color(0xFF8E8E93),
-    accent = Color(0xFF2AABEE),
+    background = Color(0xFF0E1621),
+    chatBackground = Color(0xFF0A1017),
+    surface = Color(0xFF17212B),
+    surfaceVariant = Color(0xFF212E3B),
+    divider = Color(0xFF212C38),
+    textPrimary = Color(0xFFF5F8FA),
+    textSecondary = Color(0xFF8393A3),
+    textTertiary = Color(0xFF5B6B7C),
+    bubbleOutgoing = Color(0xFF2B5278),
+    bubbleOutgoingText = Color(0xFFF5F8FA),
+    bubbleOutgoingSubtext = Color(0xFF8FB4D9),
+    bubbleIncoming = Color(0xFF182533),
+    bubbleIncomingText = Color(0xFFF5F8FA),
+    bubbleIncomingSubtext = Color(0xFF7E8F9F),
+    accent = Color(0xFF3FA9F5),
     accentText = Color(0xFFFFFFFF),
     connected = Color(0xFF30D158),
     connecting = Color(0xFFFF9F0A),
     error = Color(0xFFFF453A),
-    navIsland = Color(0xFF1C1C1E),
-    navIslandBorder = Color(0xFF2C2C2E),
-    navActive = Color(0xFFFFFFFF),
-    navInactive = Color(0xFF8E8E93),
-    selectionHighlight = Color(0x262AABEE)
+    navIsland = Color(0xFF17212B),
+    navIslandBorder = Color(0xFF243240),
+    navActive = Color(0xFF3FA9F5),
+    navInactive = Color(0xFF7E8F9F),
+    selectionHighlight = Color(0x283FA9F5)
 )
 
 /** Hash-seeded quiet Telegram-like avatar colors with pleasant muted saturation. */
