@@ -1,5 +1,6 @@
 package com.ghostkey.app.crypto
 
+import com.ghostkey.app.data.GroupMember
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Base64
@@ -32,18 +33,29 @@ class WireFormatTest {
         val dropId = StandalonePgpEngine.deriveDropId(token)
         val groupKey = GroupCrypto.generateGroupKey()
 
+        val memberDrop = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         val valid = WireFormat.buildGroupInvite(
             groupId = "grp-1",
             groupName = "Alpha",
             groupDropId = dropId,
             groupReadToken = token,
             sharedKey = groupKey,
+            members = listOf(
+                GroupMember(
+                    dropId = memberDrop,
+                    alias = "Bob",
+                    publicKeyArmored = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nFAKE\n-----END PGP PUBLIC KEY BLOCK-----",
+                    fingerprint = "AABBCCDD"
+                )
+            ),
             senderAlias = "Alice"
         )
         val parsed = WireFormat.parse(valid)
         assertNotNull(parsed)
         assertTrue(parsed!!.isGroupInvite)
         assertEquals(groupKey, parsed.sharedKey)
+        assertEquals(1, parsed.groupMembers?.size)
+        assertEquals(memberDrop, parsed.groupMembers?.first()?.dropId)
 
         val forgedDrop = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
         val forged = WireFormat.buildGroupInvite(

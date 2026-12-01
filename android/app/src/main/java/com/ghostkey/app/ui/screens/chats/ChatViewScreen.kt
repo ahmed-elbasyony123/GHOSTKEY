@@ -40,7 +40,7 @@ import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.Contact
 import com.ghostkey.app.data.PollResult
 import com.ghostkey.app.data.calculatePollResults
-import com.ghostkey.app.data.hasLocalPollVote
+import com.ghostkey.app.data.localPollVoteOptionId
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.MessageBubble
@@ -163,7 +163,7 @@ fun ChatViewScreen(
                             modifier = Modifier.clickable(enabled = !avatarBase64.isNullOrBlank()) {
                                 avatarBase64?.let { encoded ->
                                     runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()?.let { bytes ->
-                                        mediaViewer = MediaViewerContent.Image(bytes, chatTitle)
+                                        mediaViewer = MediaViewerContent.Image(bytes, chatTitle, chatSubtitle)
                                     }
                                 }
                             }
@@ -355,13 +355,17 @@ fun ChatViewScreen(
                                 onReplyToMessage = { replyingTo = it },
                                 onAcceptIntroduction = onAcceptIntroduction,
                                 pollResult = pollResults[msg.id] ?: PollResult(emptyMap(), 0),
-                                hasVoted = hasLocalPollVote(messages, msg.id),
+                                votedOptionId = localPollVoteOptionId(messages, msg.id),
                                 onPollVote = onPollVote,
                                 onOpenImage = { bytes, title ->
-                                    mediaViewer = MediaViewerContent.Image(bytes, title)
+                                    val time = GhostKeyUtils.formatClockTime(msg.timestamp)
+                                    val sender = if (msg.isOutgoing) "You" else (msg.senderAlias ?: chatTitle)
+                                    mediaViewer = MediaViewerContent.Image(bytes, title, "$sender · $time")
                                 },
                                 onOpenVideo = { bytes, title ->
-                                    mediaViewer = MediaViewerContent.Video(bytes, title)
+                                    val time = GhostKeyUtils.formatClockTime(msg.timestamp)
+                                    val sender = if (msg.isOutgoing) "You" else (msg.senderAlias ?: chatTitle)
+                                    mediaViewer = MediaViewerContent.Video(bytes, title, "$sender · $time")
                                 }
                             )
                         }

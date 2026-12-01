@@ -16,6 +16,7 @@ import com.ghostkey.app.net.EncryptedMessageRecord
 import com.ghostkey.app.net.GhostTransport
 import com.ghostkey.app.net.RelayHttpException
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.shredAndDeleteFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -205,7 +206,7 @@ internal class MessagingService(
                 env.sigStatus == SignatureStatus.VERIFIED && matchedContact != null
             }
         }
-        if (env.group == null && wire?.groupId != null && resolvedGroup == null) {
+        if (env.group == null && wire?.groupId != null && !wire.isGroupInvite && resolvedGroup == null) {
             _messages.update { list -> list.filterNot { it.id == msg.id } }
             if (fromRelay) transport.torClient.ack(listOf(msg.id), dropId = dropId)
             return@withContext null
@@ -304,6 +305,7 @@ internal class MessagingService(
                 content = content,
                 wire = wire,
                 senderDrop = senderDrop,
+                myDropId = myKeys.dropId,
                 verifiedSenderDrop = matchedContact?.dropId,
                 onGroupInviteReceived = onGroupInviteReceived,
                 onProfileUpdated = onProfileUpdated,
@@ -346,6 +348,7 @@ internal class MessagingService(
         content: MessageContent,
         wire: WireMessage?,
         senderDrop: String,
+        myDropId: String,
         verifiedSenderDrop: String?,
         onGroupInviteReceived: (GroupChat) -> Unit,
         onProfileUpdated: (senderDropId: String, alias: String?, avatarBase64: String?, avatarHash: String?) -> Unit,
@@ -359,7 +362,9 @@ internal class MessagingService(
                     groupDropId = content.groupDropId,
                     groupReadToken = content.groupReadToken,
                     sharedKeyBase64 = content.sharedKey,
-                    members = emptyList(),
+                    members = content.members
+                        .filter { it.dropId != myDropId }
+                        .distinctBy { it.dropId },
                     createdAt = System.currentTimeMillis()
                 )
             )
@@ -382,7 +387,8 @@ internal class MessagingService(
                 groupName = wire.groupName ?: "Encrypted Group",
                 groupDropId = wire.groupDropId ?: "",
                 groupReadToken = wire.groupReadToken ?: "",
-                sharedKey = wire.sharedKey ?: ""
+                sharedKey = wire.sharedKey ?: "",
+                members = wire.groupMembers.orEmpty()
             )
             wire.isIntroduction -> MessageContent.ContactIntro(
                 alias = wire.introAlias ?: "Peer",
@@ -535,7 +541,7 @@ internal class MessagingService(
                     ?: "application/octet-stream"
                 Result.success(Triple(mime, name, bytes))
             } finally {
-                temporaryFile?.delete()
+                shredAndDeleteFile(temporaryFile)
             }
         }
         val (origMime, origName, origBytes) = loaded.getOrElse { return Result.failure(it) }
@@ -667,23 +673,38 @@ internal class MessagingService(
             newSharedKey = newSharedKey,
             senderAlias = userAlias
         )
-        val keys = myKeys ?: return@withContext
-        for (member in group.members) {
-            runCatching { encryptAndSendDirect(member.dropId, member.publicKeyArmored, payload, keys) }
+        if (group.members.isNotEmpty() && myKeys != null) {
+            for (member in group.members) {
+                runCatching { encryptAndSendDirect(member.dropId, member.publicKeyArmored, payload, myKeys) }
+            }
+        } else {
+            runCatching {
+                val ct = GroupCrypto.encrypt(payload, group.sharedKeyBase64)
+                rememberSentCiphertext(ct)
+                transport.sendEncryptedGroup(group.groupDropId, ct)
+            }
         }
     }
 
     suspend fun inviteMembersToGroup(group: GroupChat, myKeys: PgpKeyPairArmored, userAlias: String) =
         withContext(Dispatchers.Default) {
-            val invitePayload = WireFormat.buildGroupInvite(
-                groupId = group.id,
-                groupName = group.name,
-                groupDropId = group.groupDropId,
-                groupReadToken = group.groupReadToken,
-                sharedKey = group.sharedKeyBase64,
-                senderAlias = userAlias
+            val selfMember = GroupMember(
+                dropId = myKeys.dropId,
+                alias = userAlias.ifBlank { "Peer ${myKeys.fingerprint.take(6)}" },
+                publicKeyArmored = myKeys.publicKeyArmored,
+                fingerprint = myKeys.fingerprint
             )
+            val fullRoster = (listOf(selfMember) + group.members).distinctBy { it.dropId }
             for (member in group.members) {
+                val invitePayload = WireFormat.buildGroupInvite(
+                    groupId = group.id,
+                    groupName = group.name,
+                    groupDropId = group.groupDropId,
+                    groupReadToken = group.groupReadToken,
+                    sharedKey = group.sharedKeyBase64,
+                    members = fullRoster.filter { it.dropId != member.dropId },
+                    senderAlias = userAlias
+                )
                 runCatching { encryptAndSendDirect(member.dropId, member.publicKeyArmored, invitePayload, myKeys) }
             }
         }
@@ -839,9 +860,20 @@ internal class MessagingService(
         msgId: String
     ): Result<DeliveryState> {
         if (group.members.isEmpty()) {
-            val error = IllegalStateException("A group needs at least one member")
-            _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
-            return Result.failure(error)
+            // Fall back to shared AES-256-GCM group mailbox when member keys aren't locally listed
+            // (e.g., invites from legacy/Web clients).
+            val ciphertext = try {
+                GroupCrypto.encrypt(payload, group.sharedKeyBase64).also { rememberSentCiphertext(it) }
+            } catch (e: Exception) {
+                _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
+                return Result.failure(e)
+            }
+            val deliveryResult = transport.sendEncryptedGroup(group.groupDropId, ciphertext)
+            val finalState = deliveryResult.getOrElse {
+                if (enqueueOutbox(OutboxItem(msgId, true, group.groupDropId, ciphertext))) DeliveryState.QUEUED else DeliveryState.FAILED
+            }
+            _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = finalState) else it } }
+            return if (deliveryResult.isSuccess) Result.success(finalState) else deliveryResult
         }
 
         var queued = false
@@ -901,13 +933,13 @@ internal class MessagingService(
 
         fun countUnread(chatId: String): Int {
             val lastRead = lastReadByChat[chatId] ?: 0L
-            return allMessages.count { !it.isOutgoing && it.chatId == chatId && it.timestamp > lastRead }
+            return allMessages.count { !it.isOutgoing && !it.isPollVote && it.chatId == chatId && it.timestamp > lastRead }
         }
 
         for (g in groups) {
             knownChatIds.add(g.id)
             knownChatIds.add(g.groupDropId)
-            val lastMsg = allMessages.lastOrNull { it.chatId == g.id }
+            val lastMsg = allMessages.lastOrNull { it.chatId == g.id && !it.isPollVote }
             list.add(
                 ChatSummary(
                     chatId = g.id,
@@ -927,7 +959,7 @@ internal class MessagingService(
 
         for (c in contacts) {
             knownChatIds.add(c.dropId)
-            val lastMsg = allMessages.lastOrNull { it.chatId == c.dropId }
+            val lastMsg = allMessages.lastOrNull { it.chatId == c.dropId && !it.isPollVote }
             list.add(
                 ChatSummary(
                     chatId = c.dropId,
@@ -952,7 +984,7 @@ internal class MessagingService(
         }
 
         val unknownByChat = allMessages.filter {
-            it.chatId !in knownChatIds && !it.isOutgoing && !it.isUnverifiedRequest
+            it.chatId !in knownChatIds && !it.isOutgoing && !it.isUnverifiedRequest && !it.isPollVote
         }.groupBy { it.chatId }
         for ((cid, msgs) in unknownByChat) {
             val lastMsg = msgs.lastOrNull() ?: continue

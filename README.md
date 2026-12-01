@@ -1,6 +1,6 @@
 # GHOSTKEY // E2EE Messaging Suite
 
-> **End-to-End Encrypted • Embedded Tor (Arti Rust Engine) • Ed25519/X25519 • AES-256-GCM Groups • Blind Dead-Drop Relay • Quick Pair Links & QR Pairing • BLE Mesh & Wi-Fi Direct • Opus PTT Voice • Bilingual AR/EN**
+> **End-to-End Encrypted • Embedded Tor (Arti Rust Engine) • Ed25519/X25519 • Signed Group Fanout & AES-256-GCM • Blind Dead-Drop Relay • Quick Pair Links (`owly.software`) & QR Pairing • Polls & Saved Messages • BLE Mesh & Wi-Fi Direct • Opus PTT Voice • Bilingual AR/EN**
 
 ---
 
@@ -9,8 +9,11 @@
 **GhostKey** is an end-to-end encrypted messaging suite designed to resist network eavesdropping, traffic inspection, and hostile relay infrastructure. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an **Embedded Tor Onion Routing Engine (Arti in Rust)** to minimize metadata exposure without requiring any external apps.
 
 > [!NOTE]
-> **Recent Android updates:** Improved media attachment and viewer experiences, with in-chat polls and voting.
-> **F-Droid status:** GhostKey is not yet available on F-Droid. Listing and source-build preparation is in progress; until then, download releases from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
+> **Latest Highlights:**
+> - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker, in-app camera (photo/video with front/back flip & zero-overwrite temp shredding), and true immersive edge-to-edge fullscreen viewer with up/down swipe-to-dismiss, point-targeted double-tap zoom, and auto-playing video with thin scrubber & mute toggle.
+> - **In-Chat Polls & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`) across Android and Web, plus private local **Saved Messages** (Self Chat).
+> - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, Accept/Decline request banners with optional unverified message preview (`allowUnverifiedMessages`), and automatic signed group invite restoration.
+> - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings (`fastlane/metadata/android/`) are prepared; until published on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
 ---
 
@@ -67,19 +70,19 @@ flowchart TD
    * Keys: **Ed25519** (sign/certify primary key) + **X25519** (encryption subkey).
    * **Sign-then-Encrypt:** Payloads are signed before wrapping in the recipient's encryption envelope.
 
-3. **Encrypted Push-to-Talk (PTT) Voice Notes (Opus):**
+3. **Encrypted Push-to-Talk (PTT) Voice Notes & In-App Camera:**
    * Native **Opus** (`.ogg`) at 32 kbps / 48 kHz for clarity over Tor.
-   * **Zero Disk Footprint:** Immediate temporary file shredding; playback streams from volatile RAM.
+   * **Zero Disk Footprint:** Immediate zero-overwrite file shredding (`shredAndDeleteFile`) for temporary audio and camera files; playback streams exclusively from volatile RAM (`MemoryMediaDataSource`).
 
 4. **Blind Dead-Drop Relay (Protocol v2):**
    * Mailboxes use random 32-byte hex `dropId`s and secret 32-byte hex `readToken`s.
    * Server stores `SHA-256(readToken)` in volatile RAM only. Senders need only the `dropId`.
    * **ACK-Based Deletion:** Messages remain until recipient acknowledges receipt.
 
-5. **Quick Pair Rendezvous (Zero-Knowledge):**
-   * 10-character invite code from unambiguous alphabet (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`).
+5. **Quick Pair Rendezvous (Zero-Knowledge) & Message Requests:**
+   * 10-character invite code from unambiguous alphabet (`23456789ABCDEFGHJKLMNPQRSTUVWXYZ`) shared via `https://www.owly.software/#pair=...` (fragment never reaches the server) or `ghostkey://pair?c=...`.
    * Slot ID derived as `SHA-256("gk-rv-id-v1:" + code)`; encryption via `PBKDF2 → AES-256-GCM`.
-   * Relay sees only the hash, never the code or its content. Slots burn after one claim (5-min TTL).
+   * Slots burn after one claim (5-min TTL). Unknown senders are gated behind **Message Requests** unless explicitly accepted or `Allow unverified messages` is enabled.
 
 6. **Traffic Analysis Mitigation:**
    * Fixed bucket padding (512 B / 16 KB) with cryptographically random filler.
@@ -87,7 +90,7 @@ flowchart TD
 7. **Local Anti-Forensics & Storage Security:**
    * **AES-256-GCM** encrypted persistence backed by **Android Keystore** (hardware TEE/StrongBox).
    * **Ephemeral Mode:** Run strictly in RAM without writing identity to disk.
-   * **Panic Wipe & Burn Identity:** Destroys keys, purges buffers, closes sockets, terminates.
+   * **Panic Wipe & Burn Identity:** Destroys keys, shreds temp caches, purges buffers, closes sockets, terminates.
    * **Duress PIN:** Separate PIN that silently wipes everything when entered at the lock screen.
    * **`FLAG_SECURE`:** Blocks screenshots, video capture, and recent-app previews.
 
@@ -96,49 +99,57 @@ flowchart TD
 ## 📂 Repository Structure
 
 ```text
-├── .github/workflows/
-│   ├── build-apk.yml       # CI: Build, test, sign & release APK (GitHub Actions)
-│   └── deploy-server.yml   # CD: Auto-deploy relay to onion host on push to main
+├── .github/
+│   ├── copilot-instructions.md  # Checklist keeping README, Fastlane & F-Droid in sync
+│   └── workflows/
+│       ├── build-apk.yml        # CI: Build, test, sign & release APK (GitHub Actions)
+│       └── deploy-server.yml    # CD: Auto-deploy relay to onion host on push to main
 │
-├── server/                  # Blind Relay Server (Node.js + WebSockets)
-│   ├── server.js            # Ephemeral, zero-log in-memory relay (v2 protocol)
+├── fastlane/metadata/android/   # F-Droid store metadata & changelogs (EN + AR)
+├── metadata/com.ghostkey.app.yml # F-Droid build recipe
+│
+├── server/                      # Blind Relay Server (Node.js + WebSockets)
+│   ├── server.js                # Ephemeral, zero-log in-memory relay (v2 protocol)
 │   ├── lib/
-│   │   ├── config.js        # Tunable limits (drops, TTL, rate limits, rendezvous)
-│   │   ├── httpRoutes.js    # REST API: send, inbox, ack, rendezvous, static files
-│   │   ├── mailboxStore.js  # RAM mailbox store with GC & rendezvous slots
-│   │   └── wsHub.js         # WebSocket hub: subscribe, push, ACK, heartbeat
-│   ├── public/              # Web Console (OpenPGP.js, zero CDNs, XSS-hardened)
-│   │   ├── index.html       # Web UI: chat, Quick Pair modal, contact requests banner
-│   │   ├── app.js           # UI logic, rendezvous flow, contact_request handling
-│   │   ├── app.css          # Dark/light theme styles
-│   │   ├── ghostkey-core.mjs   # Crypto: OpenPGP, Wire v2, rendezvous seal/open
-│   │   ├── ghostkey-ui.mjs     # Rendering: chat bubbles, attachments, signatures
-│   │   └── ghostkey-i18n.mjs   # Bilingual strings (EN + AR)
-│   ├── test/                # 42 automated tests (relay, crypto, UI, e2e)
-│   ├── torrc                # Tor v3 Onion Service config template
+│   │   ├── config.js            # Tunable limits (drops, TTL, rate limits, rendezvous)
+│   │   ├── httpRoutes.js        # REST API: send, inbox, ack, rendezvous, static files
+│   │   ├── mailboxStore.js      # RAM mailbox store with GC & rendezvous slots
+│   │   └── wsHub.js             # WebSocket hub: subscribe, push, ACK, heartbeat
+│   ├── public/                  # Web Console (OpenPGP.js, zero CDNs, XSS-hardened)
+│   │   ├── index.html           # Web UI: chat, Quick Pair modal, polls, requests inbox
+│   │   ├── app.js               # UI logic, rendezvous, polls, Saved Messages, requests
+│   │   ├── app.css              # Dark/light theme styles
+│   │   ├── ghostkey-core.mjs    # Crypto: OpenPGP, Wire v2, rendezvous seal/open
+│   │   ├── ghostkey-ui.mjs      # Rendering: chat bubbles, polls, media, signatures
+│   │   └── ghostkey-i18n.mjs    # Bilingual strings (EN + AR)
+│   ├── test/                    # 42 automated tests (relay, crypto, UI, e2e)
+│   ├── torrc                    # Tor v3 Onion Service config template
 │   └── package.json
 │
-├── rust/                    # Embedded Tor Engine (Arti in Rust)
+├── rust/                        # Embedded Tor Engine (Arti in Rust)
 │   └── arti-mobile/
-│       ├── Cargo.toml       # arti-client (rustls + onion-service-client)
-│       └── src/lib.rs       # JNI bridge: bootstrap, streams, shutdown
+│       ├── Cargo.toml           # arti-client (rustls + onion-service-client)
+│       ├── Cargo.lock           # Locked dependencies for reproducible/F-Droid builds
+│       ├── .cargo/config.toml   # Offline vendored crates build configuration
+│       └── src/lib.rs           # JNI bridge: bootstrap, streams, shutdown
 │
-├── android/                 # Native Android App (Kotlin + Jetpack Compose)
+├── android/                     # Native Android App (Kotlin + Jetpack Compose)
 │   ├── app/src/main/java/com/ghostkey/app/
-│   │   ├── MainActivity.kt         # Entry, FLAG_SECURE, deep links, permissions
-│   │   ├── MainViewModel.kt        # StateFlow UI state, Tor/LAN coordination
-│   │   ├── audio/                   # Opus recording & RAM-only playback
+│   │   ├── MainActivity.kt      # Entry, FLAG_SECURE, App Links & deep links
+│   │   ├── MainViewModel.kt     # StateFlow UI state, Tor/LAN & request coordination
+│   │   ├── audio/               # Opus recording & RAM-only playback
 │   │   ├── crypto/
 │   │   │   ├── StandalonePgpEngine.kt  # Ed25519/X25519 OpenPGP (LRU cache)
 │   │   │   ├── GroupCrypto.kt          # AES-256-GCM group encryption with AAD
-│   │   │   ├── WireFormat.kt          # Wire protocol v2 (all message types)
+│   │   │   ├── WireFormat.kt           # Wire protocol v2 (text, media, polls, requests)
 │   │   │   ├── InPersonPairing.kt      # QR code generation/scanning + SAS
-│   │   │   └── RendezvousPairing.kt    # Quick Pair link/code crypto
+│   │   │   └── RendezvousPairing.kt    # Quick Pair link/code crypto (`owly.software`)
 │   │   ├── data/
-│   │   │   ├── MessagingService.kt     # Send/receive, contact_request interception
+│   │   │   ├── MessagingService.kt     # Send/receive, group fanout/fallback, polls, requests
 │   │   │   ├── IdentityRepository.kt   # Prefs, key persistence, settings
 │   │   │   ├── SecureStore.kt          # AES-256-GCM via Android Keystore
 │   │   │   ├── ContactRequest.kt       # Pending pair request data class
+│   │   │   ├── PollResults.kt          # Verified poll tallying & local vote tracking
 │   │   │   └── MessageContent.kt       # Typed sealed interface for all content
 │   │   ├── net/
 │   │   │   ├── ArtiTorManager.kt       # Arti Rust engine lifecycle (JNI)
@@ -149,18 +160,20 @@ flowchart TD
 │   │   ├── security/                   # PIN, Duress PIN, SecurityLockManager
 │   │   ├── notify/                     # Push notifications (zero-leakage)
 │   │   ├── service/                    # TorForegroundService
+│   │   ├── util/                       # GhostKeyUtils, MemoryMediaDataSource, TemporaryMedia
 │   │   └── ui/
-│   │       ├── screens/                # Compose screens: Chats, Chat, Settings, Profile, Lock, Onboarding
-│   │       ├── dialogs/                # QuickPairDialog, PairingDialogs, GroupDialog, etc.
+│   │       ├── screens/                # Chats, Chat, AttachmentPicker, InAppCamera, MediaViewer, Settings, Profile, Lock, Onboarding
+│   │       ├── dialogs/                # QuickPairDialog, PollCreateDialog, PairingDialogs, GroupDialog, etc.
 │   │       ├── components/             # MessageBubble, AudioBubble, AvatarView, NavigationIsland
 │   │       ├── theme/                  # Material 3 dark/light theme
 │   │       └── strings/Strings.kt      # Bilingual EN + AR strings
-│   ├── app/src/test/                   # 5 Kotlin test suites (crypto, wire, mesh, utils, rendezvous)
-│   └── build.gradle.kts               # Release signing + CI versionCode injection
+│   ├── app/src/test/                   # 7 Kotlin test suites
+│   └── build.gradle.kts                # Release signing + CI versionCode injection
 │
-├── docs/ARCHITECTURE.md     # Cryptographic architecture & threat model
-├── start-all.bat            # Windows launcher (Local Relay + Web Console)
-└── start-all.ps1            # PowerShell launcher
+├── docs/ARCHITECTURE.md         # Cryptographic architecture & threat model
+├── LICENSE                      # MIT License
+├── start-all.bat                # Windows launcher (Local Relay + Web Console)
+└── start-all.ps1                # PowerShell launcher
 ```
 
 ---
@@ -186,7 +199,7 @@ tor -f torrc
 
 **From GitHub (recommended):** Download the latest signed APK from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases). Every release is automatically built, tested, and signed with a stable keystore — updates install over previous versions without data loss.
 
-**F-Droid:** GhostKey is not yet available in the official F-Droid repository. The inclusion metadata and source-build recipe are being prepared; until the review is complete and the app is published, install it from the official GitHub Releases page above.
+**F-Droid:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings are maintained in-repo for review; until listed on F-Droid, install from GitHub Releases above.
 
 **From source:**
 ```bash
@@ -223,21 +236,20 @@ flowchart LR
 
 #### الخطوة 2: مشاركة المفتاح وإضافة جهات الاتصال 🤝
 لديك 3 طرق:
-* **Quick Pair (الأسرع):** اضغط زر Quick Pair لتوليد رابط دعوة صالح لـ 5 دقائق. شاركه مع صديقك — عند فتحه يرى صديقك Accept/Decline.
+* **Quick Pair (الأسرع):** اضغط زر Quick Pair لتوليد رابط دعوة (`https://www.owly.software/#pair=...`) صالح لـ 5 دقائق. شاركه مع صديقك — عند فتحه يرى صديقك Accept/Decline.
 * **In-Person QR (الأأمن):** امسح كود QR بالكاميرا مباشرة وقارن كود الأمان.
 * **لصق المفتاح العام:** انسخ المفتاح يدوياً واضغط "New Direct Chat".
 
 #### الخطوة 3: مطابقة كود الأمان (Safety Code) 🛡️
 * افتح أيقونة الدرع داخل المحادثة وقارن الأرقام الـ 30 مع صديقك (مقاومة MITM).
 
-#### الخطوة 4: التراسل الآمن 💬
-* الرسائل والصوتيات والمرفقات مشفرة وموقعة.
-* الرسائل الجماعية المشفرة (AES-256-GCM) والرسائل المختفية (Disappearing Messages) مدعومة.
-* المرفقات حتى 15 MB (صور، ملفات، صوتيات Opus).
+#### الخطوة 4: التراسل والميديا والاستطلاعات 💬
+* الرسائل والصوتيات والصور والفيديوهات والاستطلاعات (`Polls`) مشفرة وموقعة، مع دعم **الرسائل المحفوظة (Saved Messages)**.
+* المرفقات حتى 15 MB (مع منتقي معرض شبيه بتليجرام، كاميرا داخلية، وعارض وسائط ملء الشاشة).
 * يتم حذف الرسائل من السيرفر بمجرد وصول تأكيد استلام (ACK).
 
 #### زر الطوارئ (Emergency Panic Wipe) 🔥
-* ضغطة واحدة على **PANIC WIPE** تمسح كل شيء: المفاتيح، بيانات Arti، الرسائل من الذاكرة، وتغلق التطبيق فوراً.
+* ضغطة واحدة على **PANIC WIPE** تمسح كل شيء: المفاتيح، بيانات Arti، ملفات الكاميرا المؤقتة، والرسائل من الذاكرة، وتغلق التطبيق فوراً.
 * أو أدخل رمز الإكراه (**Duress PIN**) عند شاشة القفل لمسح صامت.
 
 ---
@@ -246,16 +258,16 @@ flowchart LR
 
 ### APK Build & Release (GitHub Actions)
 Every push to `main` automatically:
-1. Checks out code and sets up JDK 17 + Rust toolchain
+1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
 2. Builds Arti Tor engine (Rust → `libarti_mobile.so` for arm64-v8a, cached)
-3. Runs Kotlin unit tests (5 test suites: crypto, wire format, mesh, rendezvous, utils)
+3. Runs Kotlin unit tests (7 test suites: crypto, wire format, polls, contacts, mesh, utils, rendezvous)
 4. Decodes the release keystore from GitHub Secrets
 5. Builds R8-shrunk release APK signed with a **stable RSA-4096 keystore**
-6. Publishes a new GitHub Release with auto-incrementing `versionCode`
+6. Auto-increments patch version / `versionCode` and publishes a GitHub Release
 
 ### Server Auto-Deploy
 Every push to `main` that changes `server/`:
-1. Runs 39 server tests (relay, crypto, web console, e2e)
+1. Runs 42 server tests (relay, crypto, web console, e2e)
 2. Syncs files to the production Tor onion host via SSH/rsync
 3. Installs production dependencies and restarts the relay service
 4. Verifies the relay is healthy (`/api/v2/ping`)
@@ -268,12 +280,14 @@ All messages use a unified JSON envelope with version tagging and random padding
 
 | Type | Description |
 |:---|:---|
-| `text` | Encrypted text message with optional TTL (disappearing) |
-| `media` | Image, file, or audio attachment (Base64, up to 15 MB raw) |
-| `group_invite` | AES-256-GCM group invitation with cryptographic validation |
+| `text` | Encrypted text message with optional TTL (disappearing) and reply |
+| `media` | Image, video, file, or Opus audio attachment (Base64, up to 15 MB raw) |
+| `poll` | Encrypted poll question with 2–10 options |
+| `poll_vote` | Signed poll vote linked to `pollId` and `optionId` |
+| `group_invite` | Group invitation (`groupDropId`, `sharedKey`, optional member roster) |
 | `group_control` | Key rotation (`key_rotate`) or leave notifications |
 | `introduction` | Third-party contact introduction with safety code |
-| `profile_update` | Alias and avatar changes (bounded to 64 KB) |
+| `profile_update` | Alias, avatar (capped at 64 KB), and contact request policy updates |
 | `clear_chat` | Bilateral chat wipe for both sender and receiver |
 | `contact_request` | Signed pairing request with public key, alias, dropId, fingerprint |
 
@@ -299,14 +313,14 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 | **Transport Anonymity** | ✅ Implemented | Tor v3 Onion Routing with remote SOCKS5 DNS resolution. |
 | **Cryptography** | ✅ Hardened | Ed25519 + X25519, SEIPD/MDC integrity checks, AES-only ciphers, bounded LRU caches. |
 | **Relay Security** | ✅ Hardened | Random drop IDs, hashed read-tokens, ACK deletion, DoS limits, CSRF/CSWSH protection, Slowloris timeouts. |
-| **Quick Pair** | ✅ Implemented | Zero-knowledge rendezvous, PBKDF2 → AES-256-GCM, burn-after-reading, signed contact_request. |
-| **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, optional Ephemeral mode. |
+| **Quick Pair & Requests** | ✅ Implemented | Zero-knowledge rendezvous (`owly.software`), PBKDF2 → AES-256-GCM, burn-after-reading, Message Requests gate. |
+| **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
 | **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity. |
-| **Testing** | ✅ 39/39 Server + 5 Android test suites | Automated CI on every push. |
+| **Testing** | ✅ 42/42 Server + 7 Android test suites | Automated CI on every push. |
 
 ---
 
 ## 📜 License
 
-MIT License.
+MIT License. See [LICENSE](LICENSE).

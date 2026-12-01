@@ -63,6 +63,7 @@ fun ChatsListScreen(
     onNewGroupChat: () -> Unit,
     onAcceptContactRequest: (String) -> Unit = {},
     onDeclineContactRequest: (String) -> Unit = {},
+    onOpenContactRequest: (String) -> Unit = {},
     onOpenSecurityDiagnostics: () -> Unit,
     onTogglePinChats: (Set<String>) -> Unit,
     onToggleMuteChats: (Set<String>) -> Unit,
@@ -304,6 +305,7 @@ fun ChatsListScreen(
             if (contactRequests.isNotEmpty() && !inSelectionMode && !viewingArchived) {
                 ContactRequestsBanner(
                     requests = contactRequests,
+                    onOpen = onOpenContactRequest,
                     onAccept = onAcceptContactRequest,
                     onDecline = onDeclineContactRequest
                 )
@@ -603,6 +605,7 @@ private fun ChatSummaryRow(
 @Composable
 private fun ContactRequestsBanner(
     requests: List<ContactRequest>,
+    onOpen: (String) -> Unit,
     onAccept: (String) -> Unit,
     onDecline: (String) -> Unit
 ) {
@@ -621,6 +624,7 @@ private fun ContactRequestsBanner(
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface)
                     .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .clickable { onOpen(req.dropId) }
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -642,6 +646,12 @@ private fun ContactRequestsBanner(
                             fontSize = 11.sp,
                             fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
                         )
+                    }
+                    TextButton(
+                        onClick = { onOpen(req.dropId) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(strings.openRequestBtn, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Row(

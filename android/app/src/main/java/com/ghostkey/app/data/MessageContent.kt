@@ -132,7 +132,8 @@ sealed interface MessageContent {
         val groupName: String,
         val groupDropId: String,
         val groupReadToken: String,
-        val sharedKey: String
+        val sharedKey: String,
+        val members: List<GroupMember> = emptyList()
     ) : MessageContent
 
     data class GroupControl(

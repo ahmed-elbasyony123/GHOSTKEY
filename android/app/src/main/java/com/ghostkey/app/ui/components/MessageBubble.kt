@@ -2,7 +2,6 @@ package com.ghostkey.app.ui.components
 
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
-import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -49,8 +49,10 @@ import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * Minimal chat bubble: black/white outgoing, light gray incoming, with embedded reply quote support.
@@ -68,7 +70,7 @@ fun MessageBubble(
     onReplyToMessage: (ChatMessage) -> Unit = {},
     onAcceptIntroduction: (alias: String, dropId: String, armoredKey: String, safetyCode: String?) -> Unit = { _, _, _, _ -> },
     pollResult: PollResult = PollResult(emptyMap(), 0),
-    hasVoted: Boolean = false,
+    votedOptionId: String? = null,
     onPollVote: (pollId: String, optionId: String) -> Unit = { _, _ -> },
     onOpenImage: (bytes: ByteArray, title: String) -> Unit = { _, _ -> },
     onOpenVideo: (bytes: ByteArray, title: String) -> Unit = { _, _ -> }
@@ -206,7 +208,7 @@ fun MessageBubble(
                             question = content.question,
                             options = content.options,
                             result = pollResult,
-                            hasVoted = hasVoted,
+                            votedOptionId = votedOptionId,
                             isOutgoing = isOut,
                             onVote = { optionId -> onPollVote(message.id, optionId) }
                         )
@@ -425,12 +427,13 @@ private fun PollBubble(
     question: String,
     options: List<MessageContent.PollOption>,
     result: PollResult,
-    hasVoted: Boolean,
+    votedOptionId: String?,
     isOutgoing: Boolean,
     onVote: (String) -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val hasVoted = votedOptionId != null
     val showResults = hasVoted || result.totalVotes > 0
 
     Column(
@@ -452,12 +455,17 @@ private fun PollBubble(
         options.forEach { option ->
             val count = result.countsByOption[option.id] ?: 0
             val fraction = if (result.totalVotes == 0) 0f else count.toFloat() / result.totalVotes
+            val percent = (fraction * 100f).roundToInt()
+            val isMyChoice = votedOptionId == option.id
             val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(textColor.copy(alpha = 0.06f))
+                    .background(
+                        if (isMyChoice) palette.accent.copy(alpha = 0.14f)
+                        else textColor.copy(alpha = 0.06f)
+                    )
                     .clickable(enabled = !hasVoted) { onVote(option.id) }
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
@@ -467,24 +475,40 @@ private fun PollBubble(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(18.dp)
                             .clip(CircleShape)
-                            .background(if (count > 0 && showResults) palette.accent else Color.Transparent)
+                            .background(if (isMyChoice) palette.accent else Color.Transparent)
                             .border(
-                                width = 1.dp,
-                                color = if (count > 0 && showResults) palette.accent else palette.textTertiary,
+                                width = 1.5.dp,
+                                color = if (isMyChoice) palette.accent else palette.textTertiary,
                                 shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isMyChoice) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = palette.accentText,
+                                modifier = Modifier.size(12.dp)
                             )
-                    )
+                        }
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         option.text,
                         color = textColor,
                         fontSize = 13.sp,
+                        fontWeight = if (isMyChoice) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.weight(1f)
                     )
                     if (showResults) {
-                        Text("$count", color = palette.textSecondary, fontSize = 12.sp)
+                        Text(
+                            text = "$percent% ($count)",
+                            color = if (isMyChoice) palette.accent else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (isMyChoice) FontWeight.Bold else FontWeight.Medium
+                        )
                     }
                 }
                 if (showResults) {
@@ -607,18 +631,7 @@ private fun VideoAttachmentCard(
 }
 
 private fun decodeVideoThumbnail(bytes: ByteArray): Bitmap? {
-    val source = object : MediaDataSource() {
-        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position < 0 || position >= bytes.size.toLong()) return -1
-            val count = minOf(size, bytes.size - position.toInt())
-            System.arraycopy(bytes, position.toInt(), buffer, offset, count)
-            return count
-        }
-
-        override fun getSize(): Long = bytes.size.toLong()
-
-        override fun close() = Unit
-    }
+    val source = MemoryMediaDataSource(bytes)
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(source)
@@ -632,14 +645,13 @@ private fun decodeVideoThumbnail(bytes: ByteArray): Bitmap? {
                 ?.toIntOrNull()
                 ?.takeIf { it > 0 } ?: 360
             val scale = minOf(1f, 640f / sourceWidth, 360f / sourceHeight)
-            retriever.getScaledFrameAtTime(
-                1_000_000L,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                (sourceWidth * scale).toInt().coerceAtLeast(1),
-                (sourceHeight * scale).toInt().coerceAtLeast(1)
-            )
+            val targetW = (sourceWidth * scale).toInt().coerceAtLeast(1)
+            val targetH = (sourceHeight * scale).toInt().coerceAtLeast(1)
+            retriever.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetW, targetH)
+                ?: retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetW, targetH)
         } else {
             retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         }
     } catch (_: Exception) {
         null

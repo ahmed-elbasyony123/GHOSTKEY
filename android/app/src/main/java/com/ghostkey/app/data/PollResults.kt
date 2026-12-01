@@ -45,9 +45,16 @@ fun calculatePollResults(messages: List<ChatMessage>): Map<String, PollResult> {
         }
 }
 
+fun localPollVoteOptionId(messages: List<ChatMessage>, pollId: String): String? =
+    messages
+        .asSequence()
+        .filter { message ->
+            message.isOutgoing &&
+                message.deliveryState != DeliveryState.FAILED &&
+                (message.content as? MessageContent.PollVote)?.pollId == pollId
+        }
+        .maxByOrNull(ChatMessage::timestamp)
+        ?.let { (it.content as? MessageContent.PollVote)?.optionId }
+
 fun hasLocalPollVote(messages: List<ChatMessage>, pollId: String): Boolean =
-    messages.any { message ->
-        message.isOutgoing &&
-            message.deliveryState != DeliveryState.FAILED &&
-            (message.content as? MessageContent.PollVote)?.pollId == pollId
-    }
+    localPollVoteOptionId(messages, pollId) != null

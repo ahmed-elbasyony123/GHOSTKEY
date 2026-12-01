@@ -1,7 +1,6 @@
 package com.ghostkey.app.ui.screens.chats
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +19,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,12 +32,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.shredAndDeleteFile
+import kotlinx.coroutines.delay
 import java.io.File
 
 @Composable
@@ -56,7 +62,9 @@ fun InAppCameraPanel(
     val recordingState = remember { mutableStateOf<Recording?>(null) }
     val recordingFileState = remember { mutableStateOf<File?>(null) }
     val discardVideoState = remember { mutableStateOf(false) }
+    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var isRecording by remember { mutableStateOf(false) }
+    var recordingElapsedMs by remember { mutableLongStateOf(0L) }
     var isVideoMode by remember { mutableStateOf(false) }
     var cameraReady by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -67,13 +75,27 @@ fun InAppCameraPanel(
         }
     }
 
-    DisposableEffect(lifecycleOwner, previewView) {
+    LaunchedEffect(isRecording) {
+        if (!isRecording) {
+            recordingElapsedMs = 0L
+            return@LaunchedEffect
+        }
+        val startedAt = System.currentTimeMillis()
+        while (isRecording) {
+            recordingElapsedMs = System.currentTimeMillis() - startedAt
+            delay(500L)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, previewView, lensFacing) {
         panelDisposed = false
+        cameraReady = false
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
             if (panelDisposed) return@addListener
             try {
                 val provider = providerFuture.get()
+                val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
@@ -87,7 +109,7 @@ fun InAppCameraPanel(
                 provider.unbindAll()
                 provider.bindToLifecycle(
                     lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    selector,
                     preview,
                     imageCapture,
                     videoCapture
@@ -96,6 +118,7 @@ fun InAppCameraPanel(
                 imageCaptureState.value = imageCapture
                 videoCaptureState.value = videoCapture
                 cameraReady = true
+                errorMessage = null
             } catch (exception: Exception) {
                 errorMessage = exception.localizedMessage ?: strings.attachmentCameraPermission
             }
@@ -104,7 +127,7 @@ fun InAppCameraPanel(
             panelDisposed = true
             discardVideoState.value = true
             recordingState.value?.stop()
-            recordingFileState.value?.delete()
+            shredAndDeleteFile(recordingFileState.value)
             cameraProviderState.value?.unbindAll()
         }
     }
@@ -130,7 +153,7 @@ fun InAppCameraPanel(
                 if (!event.hasError() && !discardVideoState.value && !panelDisposed) {
                     onCaptured(Uri.fromFile(file))
                 } else {
-                    file.delete()
+                    shredAndDeleteFile(file)
                     if (event.hasError() && !discardVideoState.value) {
                         errorMessage = event.cause?.localizedMessage ?: strings.attachmentCameraPermission
                     }
@@ -163,13 +186,14 @@ fun InAppCameraPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .fillMaxHeight(0.82f)
-            .padding(bottom = 10.dp)
+            .fillMaxHeight(0.84f)
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = {
@@ -177,30 +201,66 @@ fun InAppCameraPanel(
                     discardVideoState.value = true
                     recordingState.value?.stop()
                 }
-                recordingFileState.value?.delete()
+                shredAndDeleteFile(recordingFileState.value)
                 onBack()
             }) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(
-                onClick = { isVideoMode = false },
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = if (!isVideoMode) palette.accent else palette.textSecondary
-                )
+            // Clean segmented pill mode switch
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(palette.surfaceVariant)
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(strings.attachmentPhotoMode)
-            }
-            TextButton(
-                onClick = { isVideoMode = true },
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = if (isVideoMode) palette.accent else palette.textSecondary
-                )
-            ) {
-                Text(strings.attachmentVideoMode)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (!isVideoMode) palette.accent else Color.Transparent)
+                        .clickable(enabled = !isRecording) { isVideoMode = false }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        strings.attachmentPhotoMode,
+                        color = if (!isVideoMode) palette.accentText else palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isVideoMode) palette.accent else Color.Transparent)
+                        .clickable(enabled = !isRecording) { isVideoMode = true }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        strings.attachmentVideoMode,
+                        color = if (isVideoMode) palette.accentText else palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(48.dp))
+            IconButton(
+                onClick = {
+                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                        CameraSelector.LENS_FACING_FRONT
+                    } else {
+                        CameraSelector.LENS_FACING_BACK
+                    }
+                },
+                enabled = !isRecording
+            ) {
+                Icon(
+                    imageVector = AppIcons.FlipCamera,
+                    contentDescription = "Switch camera",
+                    tint = if (!isRecording) palette.textPrimary else palette.textTertiary
+                )
+            }
         }
 
         Box(
@@ -208,7 +268,7 @@ fun InAppCameraPanel(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
@@ -217,7 +277,7 @@ fun InAppCameraPanel(
                 modifier = Modifier.fillMaxSize()
             )
             if (!cameraReady && errorMessage == null) {
-                CircularProgressIndicator(color = Color.White)
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
             }
             if (errorMessage != null) {
                 Text(
@@ -234,13 +294,19 @@ fun InAppCameraPanel(
                         .align(Alignment.TopCenter)
                         .padding(top = 16.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Red))
                     Spacer(Modifier.width(7.dp))
-                    Text(strings.attachmentVideoMode, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = GhostKeyUtils.formatDurationMmSs(recordingElapsedMs),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }
@@ -248,7 +314,7 @@ fun InAppCameraPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp),
+                .padding(top = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -257,14 +323,14 @@ fun InAppCameraPanel(
                     onClick = ::stopOrStartVideo,
                     enabled = cameraReady,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(66.dp)
                         .clip(CircleShape)
                         .background(if (isRecording) palette.error else palette.accent)
                 ) {
                     if (isRecording) {
                         Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(Color.White))
                     } else {
-                        Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Red))
+                        Icon(AppIcons.Videocam, contentDescription = strings.attachmentStartVideo, tint = palette.accentText, modifier = Modifier.size(28.dp))
                     }
                 }
             } else {
@@ -277,11 +343,11 @@ fun InAppCameraPanel(
                             mainExecutor,
                             object : ImageCapture.OnImageSavedCallback {
                                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                    if (panelDisposed) file.delete() else onCaptured(Uri.fromFile(file))
+                                    if (panelDisposed) shredAndDeleteFile(file) else onCaptured(Uri.fromFile(file))
                                 }
 
                                 override fun onError(exception: ImageCaptureException) {
-                                    file.delete()
+                                    shredAndDeleteFile(file)
                                     errorMessage = exception.localizedMessage ?: strings.attachmentCameraPermission
                                 }
                             }
@@ -289,11 +355,11 @@ fun InAppCameraPanel(
                     },
                     enabled = cameraReady,
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(66.dp)
                         .clip(CircleShape)
                         .background(palette.accent)
                 ) {
-                    Icon(AppIcons.CameraAlt, contentDescription = strings.attachmentTakePhoto, tint = palette.accentText)
+                    Icon(AppIcons.CameraAlt, contentDescription = strings.attachmentTakePhoto, tint = palette.accentText, modifier = Modifier.size(28.dp))
                 }
             }
         }

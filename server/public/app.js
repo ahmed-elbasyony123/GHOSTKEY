@@ -882,12 +882,15 @@ export function startApp(env) {
             const matchedContact = signatureStatus === 'VERIFIED' && signerFingerprint
                 ? state.contacts.find((c) => c.fingerprint === signerFingerprint)
                 : null;
+            const resolvedGroup = group || (matchedContact && payload?.groupId
+                ? state.groups.find((g) => g.id === payload.groupId)
+                : null);
             const matchedRequest = signatureStatus === 'VERIFIED' && signerFingerprint
                 ? state.contactRequests.find((request) => request.fingerprint === signerFingerprint)
                 : null;
             const isRequestMessage = payload?.type === 'text' || payload?.type === 'media';
-            const isUnverifiedRequest = !group && !matchedContact && matchedRequest != null;
-            if (!group && !matchedContact &&
+            const isUnverifiedRequest = !resolvedGroup && !matchedContact && matchedRequest != null;
+            if (!resolvedGroup && !matchedContact &&
                 (!state.allowUnverifiedMessages || !isUnverifiedRequest || !isRequestMessage)
             ) {
                 state.seen.set(record.id, 'done');
@@ -895,7 +898,7 @@ export function startApp(env) {
                 log('[SECURITY] Ignored message without an accepted contact or pending request.', 'warn');
                 return;
             }
-            if (!group && matchedContact && payload?.type === 'profile_update' && payload.contactPolicy) {
+            if (!resolvedGroup && matchedContact && payload?.type === 'profile_update' && payload.contactPolicy) {
                 if (payload.policyForDropId === identity.dropId && matchedContact.outgoingRequestPending) {
                     if (payload.contactPolicy === 'accepted') {
                         matchedContact.outgoingRequestPending = false;
@@ -913,7 +916,7 @@ export function startApp(env) {
                     return;
                 }
             }
-            const targetChatId = group ? group.id : (matchedContact?.dropId || matchedRequest?.dropId);
+            const targetChatId = resolvedGroup ? resolvedGroup.id : (matchedContact?.dropId || matchedRequest?.dropId);
 
             if (payload && signatureStatus === 'VERIFIED' && matchedContact) {
                 if (payload.type === 'clear_chat' && !group) {
@@ -961,7 +964,7 @@ export function startApp(env) {
             upsertMessage(targetChatId, {
                 id: record.id,
                 isOutgoing: false,
-                isGroup: Boolean(group),
+                isGroup: Boolean(resolvedGroup),
                 timestamp: record.createdAt || Date.now(),
                 payload,
                 fallbackText,
@@ -978,8 +981,8 @@ export function startApp(env) {
                 state.unreadByChat.set(targetChatId, (state.unreadByChat.get(targetChatId) || 0) + 1);
             }
             state.seen.set(record.id, 'done');
-            log(`[RECV] ${group ? 'Group message decrypted (AES-256-GCM)' : `Message decrypted (${signatureStatus})`}.`,
-                group || signatureStatus === 'VERIFIED' ? 'success' : 'warn');
+            log(`[RECV] ${resolvedGroup ? 'Group message decrypted' : `Message decrypted (${signatureStatus})`}.`,
+                resolvedGroup || signatureStatus === 'VERIFIED' ? 'success' : 'warn');
             renderChatList();
             renderMessageRequestInbox();
             if (targetChatId === activeChatId()) renderMessages(false);

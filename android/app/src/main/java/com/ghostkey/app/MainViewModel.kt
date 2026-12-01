@@ -23,6 +23,7 @@ import com.ghostkey.app.ui.strings.ArStrings
 import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
+import com.ghostkey.app.util.shredCameraCacheDirectory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -213,6 +214,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             onRelayConnected = { viewModelScope.launch { messagingService.flushOutbox() } }
         )
 
+        shredCameraCacheDirectory(appContext)
         PushNotificationManager.init(appContext)
         observeTransportAndAudio()
         torCoordinator.start()
@@ -1397,9 +1399,24 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(quickPairState = QuickPairUiState()) }
         if (!accepted || preview == null) return
         val resolved = preview.copy(alias = customAlias.trim().ifBlank { preview.alias })
-        sendContactRequestTo(resolved)
-        addOrOpenContact(resolved)
-        toast("Connected with ${resolved.alias}", Toast.LENGTH_SHORT)
+        val pendingReq = _uiState.value.contactRequests.find {
+            it.dropId == resolved.dropId && it.fingerprint == resolved.fingerprint
+        }
+        if (pendingReq != null) {
+            acceptContactRequest(pendingReq.dropId)
+            toast("Connected with ${resolved.alias}", Toast.LENGTH_SHORT)
+        } else {
+            val alreadyAccepted = _uiState.value.contacts.any {
+                it.dropId == resolved.dropId && !it.outgoingRequestPending
+            }
+            sendContactRequestTo(resolved)
+            addOrOpenContact(resolved)
+            toast(
+                if (alreadyAccepted) "Connected with ${resolved.alias}"
+                else "Pairing request sent to ${resolved.alias}",
+                Toast.LENGTH_SHORT
+            )
+        }
     }
 
     fun handleIncomingPairLink(uriString: String) {
@@ -1436,6 +1453,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun executePanicWipe() {
+        shredCameraCacheDirectory(appContext)
         messagingService.clearAllMessages()
         transport.wipeAll()
         audioCoordinator.wipe()

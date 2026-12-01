@@ -1,5 +1,6 @@
 package com.ghostkey.app.crypto
 
+import com.ghostkey.app.data.GroupMember
 import com.ghostkey.app.util.GhostKeyUtils
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,6 +24,7 @@ class WireMessage(
     val groupDropId: String? = null,
     val groupReadToken: String? = null,
     val sharedKey: String? = null,
+    val groupMembers: List<GroupMember>? = null,
     val ttlSeconds: Long? = null,
     val introAlias: String? = null,
     val introDropId: String? = null,
@@ -189,6 +191,7 @@ object WireFormat {
         groupDropId: String,
         groupReadToken: String,
         sharedKey: String,
+        members: List<GroupMember> = emptyList(),
         senderAlias: String? = null,
         ttlSeconds: Long? = null,
         msgId: String? = null
@@ -197,6 +200,19 @@ object WireFormat {
         put("groupDropId", groupDropId.trim())
         put("groupReadToken", groupReadToken.trim())
         put("sharedKey", sharedKey.trim())
+        if (members.isNotEmpty()) {
+            put("members", JSONArray().apply {
+                members.forEach { member ->
+                    put(
+                        JSONObject()
+                            .put("dropId", member.dropId.trim().lowercase())
+                            .put("alias", GhostKeyUtils.sanitizeAlias(member.alias).ifBlank { "Member" })
+                            .put("fp", member.fingerprint.trim().uppercase())
+                            .put("key", member.publicKeyArmored.trim())
+                    )
+                }
+            })
+        }
     }
 
     fun buildIntroduction(
@@ -368,6 +384,27 @@ object WireFormat {
                     ) {
                         return null
                     }
+                    val parsedMembers = obj.optJSONArray("members")?.let { arr ->
+                        val list = ArrayList<GroupMember>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            val mDrop = optSafeString(item, "dropId")?.lowercase() ?: continue
+                            val mFp = optSafeString(item, "fp")?.uppercase() ?: continue
+                            val mKey = optSafeString(item, "key") ?: continue
+                            if (!StandalonePgpEngine.isValidHex32(mDrop) ||
+                                !mKey.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----")
+                            ) continue
+                            val mAlias = GhostKeyUtils.sanitizeAlias(optSafeString(item, "alias") ?: "Member")
+                                .ifBlank { "Member" }
+                            list += GroupMember(
+                                dropId = mDrop,
+                                alias = mAlias,
+                                publicKeyArmored = mKey,
+                                fingerprint = mFp
+                            )
+                        }
+                        list
+                    }.orEmpty()
                     WireMessage(
                         type = type,
                         timestamp = ts,
@@ -379,6 +416,7 @@ object WireFormat {
                         groupDropId = gDrop,
                         groupReadToken = gToken,
                         sharedKey = sKey,
+                        groupMembers = parsedMembers,
                         ttlSeconds = ttlSeconds
                     )
                 }

@@ -1,3 +1,3 @@
-- Added in-chat polls and voting.
-- Added video preview thumbnails and an animated media viewer with swipe-to-dismiss.
-- Improved the attachment picker with a fully expanded opening state.
+- Added in-chat polls, voting, Saved Messages, and Message Requests privacy controls.
+- Added Telegram-style attachment picker, in-app camera with front/back flip, and edge-to-edge fullscreen media viewer with swipe-to-dismiss.
+- Fixed group invite delivery and fallback routing, plus owly.software App Links.

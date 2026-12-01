@@ -208,11 +208,11 @@ internal fun QuickPairDialog(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
-                                // The custom scheme is the primary mobile link. Sharing the web
-                                // URL first makes Android hand it to Chrome instead of GhostKey.
+                                // Canonical HTTPS App Link is primary (works in chat apps + verified Android App Links),
+                                // with ghostkey:// custom scheme included as fallback.
                                 val appUrl = state.generatedAppLink.orEmpty()
                                 val webUrl = state.generatedWebLink.orEmpty()
-                                val shareLink = appUrl.ifBlank { webUrl }
+                                val shareLink = webUrl.ifBlank { appUrl }
                                 Text(
                                     text = shareLink,
                                     color = palette.textSecondary,
@@ -245,9 +245,9 @@ internal fun QuickPairDialog(
                                     onClick = {
                                         val msg = buildString {
                                             append("GhostKey 5-min Invite:\n")
-                                            if (appUrl.isNotBlank()) append("$appUrl\n")
-                                            if (webUrl.isNotBlank() && webUrl != appUrl) {
-                                                append("\nFor GhostKey Web / Tor Browser:\n$webUrl\n")
+                                            if (webUrl.isNotBlank()) append("$webUrl\n")
+                                            if (appUrl.isNotBlank() && appUrl != webUrl) {
+                                                append("App Link: $appUrl\n")
                                             }
                                             append("Code: ${state.generatedCode}")
                                         }

@@ -26,11 +26,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.border
+import com.ghostkey.app.MainActivity
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
@@ -100,6 +101,7 @@ fun AttachmentPickerSheet(
     ) { result ->
         hasMediaAccess = result.values.any { it }
         if (!hasMediaAccess) {
+            MainActivity.isExternalPickerActive = true
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
     }
@@ -263,6 +265,7 @@ fun AttachmentPickerSheet(
                         Spacer(Modifier.height(12.dp))
                         TextButton(
                             onClick = {
+                                MainActivity.isExternalPickerActive = true
                                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             }
                         ) {
@@ -381,29 +384,18 @@ private fun AttachmentActionRow(
     val strings = GhostTheme.strings
     val palette = GhostTheme.colors
     Surface(color = palette.surfaceVariant.copy(alpha = 0.65f)) {
-        LazyRow(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 5.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                AttachmentAction(strings.attachmentGallery, AppIcons.Image, onGallery)
-            }
-            item {
-                AttachmentAction(strings.attachmentFiles, AppIcons.AttachFile, onFiles)
-            }
-            item {
-                AttachmentAction(strings.attachmentContacts, AppIcons.PersonAdd, onContacts, canShareContacts)
-            }
-            item {
-                AttachmentAction(strings.attachmentVoice, AppIcons.Mic, onVoice)
-            }
+            AttachmentAction(strings.attachmentGallery, AppIcons.Image, onGallery, modifier = Modifier.weight(1f))
+            AttachmentAction(strings.attachmentFiles, AppIcons.AttachFile, onFiles, modifier = Modifier.weight(1f))
+            AttachmentAction(strings.attachmentContacts, AppIcons.PersonAdd, onContacts, enabled = canShareContacts, modifier = Modifier.weight(1f))
+            AttachmentAction(strings.attachmentVoice, AppIcons.Mic, onVoice, modifier = Modifier.weight(1f))
             if (canCreatePoll) {
-                item {
-                    AttachmentAction(strings.attachmentPolls, AppIcons.PollChart, onPoll)
-                }
+                AttachmentAction(strings.attachmentPolls, AppIcons.PollChart, onPoll, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -414,25 +406,43 @@ private fun AttachmentAction(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
     Column(
-        modifier = Modifier
-            .widthIn(min = 64.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = if (enabled) palette.textPrimary else palette.textTertiary,
-            modifier = Modifier.size(22.dp)
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (enabled) palette.accent.copy(alpha = 0.13f)
+                    else palette.textTertiary.copy(alpha = 0.10f)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (enabled) palette.accent else palette.textTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            label,
+            color = if (enabled) palette.textPrimary else palette.textTertiary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Text(label, color = if (enabled) palette.textPrimary else palette.textTertiary, fontSize = 10.sp, maxLines = 1)
     }
 }
 
@@ -443,14 +453,22 @@ private fun CameraTile(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(palette.surfaceVariant)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(AppIcons.CameraAlt, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(30.dp))
-            Text(GhostTheme.strings.attachmentPhotoMode, color = palette.textPrimary, fontSize = 11.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(AppIcons.CameraAlt, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+            }
+            Text(GhostTheme.strings.attachmentPhotoMode, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -466,7 +484,7 @@ private fun MediaGridTile(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
     ) {
         MediaThumbnail(asset.uri, asset.isVideo, Modifier.fillMaxSize())
@@ -475,10 +493,15 @@ private fun MediaGridTile(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(5.dp),
-                color = Color.Black.copy(alpha = 0.58f),
-                shape = RoundedCornerShape(5.dp)
+                color = Color.Black.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(6.dp)
             ) {
-                Text("▶", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).size(14.dp)
+                )
             }
         }
         Box(
@@ -487,22 +510,16 @@ private fun MediaGridTile(
                 .padding(6.dp)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (selectedIndex >= 0) palette.accent else Color.Black.copy(alpha = 0.24f))
-                .then(
-                    if (selectedIndex < 0) Modifier.background(Color.Transparent, CircleShape)
-                    else Modifier
+                .background(if (selectedIndex >= 0) palette.accent else Color.Black.copy(alpha = 0.28f))
+                .border(
+                    width = 1.5.dp,
+                    color = if (selectedIndex >= 0) Color.White else Color.White.copy(alpha = 0.9f),
+                    shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
             if (selectedIndex >= 0) {
                 Text("${selectedIndex + 1}", color = palette.accentText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.25f))
-                )
             }
         }
     }
@@ -514,7 +531,6 @@ private fun SelectedMediaStrip(
     onMove: (Int, Int) -> Unit,
     onRemove: (Uri) -> Unit
 ) {
-    val palette = GhostTheme.colors
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -534,35 +550,37 @@ private fun SelectedMediaStrip(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.62f)),
+                        .background(Color.Black.copy(alpha = 0.64f))
+                        .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        "‹",
-                        color = Color.White,
+                    Icon(
+                        imageVector = AppIcons.ChevronLeft,
+                        contentDescription = GhostTheme.strings.attachmentMoveEarlier,
+                        tint = if (index > 0) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier
+                            .size(18.dp)
                             .clickable(enabled = index > 0) { onMove(index, index - 1) }
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        fontSize = 16.sp
                     )
-                    Text(
-                        "›",
-                        color = Color.White,
+                    Icon(
+                        imageVector = AppIcons.ChevronRight,
+                        contentDescription = GhostTheme.strings.attachmentMoveLater,
+                        tint = if (index < uris.lastIndex) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier
+                            .size(18.dp)
                             .clickable(enabled = index < uris.lastIndex) { onMove(index, index + 1) }
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
-                        fontSize = 16.sp
                     )
                 }
                 IconButton(
                     onClick = { onRemove(uri) },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(24.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                        .padding(2.dp)
+                        .size(22.dp)
+                        .background(Color.Black.copy(alpha = 0.62f), CircleShape)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = GhostTheme.strings.attachmentRemove, tint = Color.White, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Close, contentDescription = GhostTheme.strings.attachmentRemove, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -585,7 +603,9 @@ private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modi
         )
     } else {
         Box(modifier.background(palette.surfaceVariant), contentAlignment = Alignment.Center) {
-            if (isVideo) Text("▶", color = palette.textSecondary)
+            if (isVideo) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(22.dp))
+            }
         }
     }
 }

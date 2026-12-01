@@ -43,7 +43,9 @@ class PollResultsTest {
         assertEquals(2, result?.totalVotes)
         assertEquals(mapOf(secondOption to 1, firstOption to 1), result?.countsByOption)
         assertTrue(hasLocalPollVote(messages, pollId))
+        assertEquals(firstOption, localPollVoteOptionId(messages, pollId))
         assertFalse(hasLocalPollVote(messages, "another-poll"))
+        assertEquals(null, localPollVoteOptionId(messages, "another-poll"))
     }
 
     private fun vote(

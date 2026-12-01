@@ -2,64 +2,95 @@ package com.ghostkey.app.ui.screens.chats
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaDataSource
+import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
+import android.os.Build
 import android.view.Surface
 import android.view.TextureView
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface as MaterialSurface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sign
 
 sealed interface MediaViewerContent {
-    data class Image(val bytes: ByteArray, val title: String) : MediaViewerContent
-    data class Video(val bytes: ByteArray, val title: String) : MediaViewerContent
+    data class Image(val bytes: ByteArray, val title: String, val subtitle: String? = null) : MediaViewerContent
+    data class Video(val bytes: ByteArray, val title: String, val subtitle: String? = null) : MediaViewerContent
 }
 
+/**
+ * Fullscreen media viewer modeled directly after WhatsApp & Telegram:
+ * - True edge-to-edge immersive window (transparent behind drag, hides system bars on tap)
+ * - Swipe UP or DOWN with velocity-fling dismissal that shrinks & rounds media while revealing chat underneath
+ * - Double-tap zooms smoothly into the exact tapped point; pinch-to-zoom + bounded pan
+ * - Auto-playing video with custom thin scrubber, play/pause center pill, and mute toggle
+ */
 @Composable
 fun MediaViewerDialog(
     content: MediaViewerContent,
@@ -67,16 +98,32 @@ fun MediaViewerDialog(
 ) {
     var visible by remember(content) { mutableStateOf(false) }
     var isDismissing by remember(content) { mutableStateOf(false) }
+    var chromeVisible by remember(content) { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-    var swipeOffsetY by remember(content) { mutableFloatStateOf(0f) }
+    val swipeOffsetY = remember(content) { Animatable(0f) }
     val canSwipeToDismiss = remember(content) { mutableStateOf(true) }
-    val dismissThresholdPx = with(LocalDensity.current) { 140.dp.toPx() }
-    val dismiss = {
+
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 110.dp.toPx() }
+    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+
+    val dismissNow: () -> Unit = {
         if (!isDismissing) {
             isDismissing = true
             visible = false
             scope.launch {
-                delay(220L)
+                delay(160L)
+                onDismiss()
+            }
+        }
+    }
+
+    val flingDismiss: (Float) -> Unit = { direction ->
+        if (!isDismissing) {
+            isDismissing = true
+            scope.launch {
+                val target = (if (direction == 0f) 1f else sign(direction)) * screenHeightPx * 1.05f
+                swipeOffsetY.animateTo(target, tween(170, easing = FastOutSlowInEasing))
                 onDismiss()
             }
         }
@@ -86,81 +133,157 @@ fun MediaViewerDialog(
         visible = true
     }
 
+    val title = when (content) {
+        is MediaViewerContent.Image -> content.title
+        is MediaViewerContent.Video -> content.title
+    }
+    val subtitle = when (content) {
+        is MediaViewerContent.Image -> content.subtitle
+        is MediaViewerContent.Video -> content.subtitle
+    }
+
     Dialog(
-        onDismissRequest = dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onDismissRequest = dismissNow,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
+        // Configure true transparent immersive window (just like WhatsApp/Telegram)
+        val view = LocalView.current
+        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+        DisposableEffect(dialogWindow) {
+            if (dialogWindow != null) {
+                dialogWindow.setDimAmount(0f)
+                dialogWindow.setBackgroundDrawableResource(android.R.color.transparent)
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                @Suppress("DEPRECATION")
+                dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    dialogWindow.attributes = dialogWindow.attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+            }
+            onDispose {
+                if (dialogWindow != null) {
+                    WindowCompat.getInsetsController(dialogWindow, view)
+                        .show(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+
+        // Hide/show system status + navigation bars in sync with chromeVisible
+        LaunchedEffect(dialogWindow, chromeVisible) {
+            if (dialogWindow != null) {
+                val controller = WindowCompat.getInsetsController(dialogWindow, view)
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (chromeVisible) {
+                    controller.show(WindowInsetsCompat.Type.systemBars())
+                } else {
+                    controller.hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = visible,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
-            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(150))
         ) {
+            val dragDistance = abs(swipeOffsetY.value)
+            val dragProgress = (dragDistance / 460f).coerceIn(0f, 1f)
+            val backdropAlpha = (1f - dragProgress * 0.85f).coerceIn(0f, 1f)
+            val dragScale = (1f - dragProgress * 0.14f).coerceIn(0.84f, 1f)
+            val cornerRadiusDp = (dragProgress * 22f).dp
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = swipeOffsetY
-                        alpha = (1f - swipeOffsetY / 500f).coerceIn(0.35f, 1f)
-                    }
-                    .background(Color.Black)
-                    .pointerInput(canSwipeToDismiss.value) {
-                        if (canSwipeToDismiss.value) {
+                    .background(Color.Black.copy(alpha = backdropAlpha))
+                    .pointerInput(canSwipeToDismiss.value, isDismissing) {
+                        if (canSwipeToDismiss.value && !isDismissing) {
+                            val tracker = VelocityTracker()
                             detectVerticalDragGestures(
-                                onVerticalDrag = { _, dragAmount ->
-                                    if (dragAmount > 0f || swipeOffsetY > 0f) {
-                                        swipeOffsetY = (swipeOffsetY + dragAmount).coerceAtLeast(0f)
+                                onDragStart = { tracker.resetTracking() },
+                                onVerticalDrag = { change, dragAmount ->
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    scope.launch {
+                                        swipeOffsetY.snapTo(swipeOffsetY.value + dragAmount)
                                     }
                                 },
                                 onDragEnd = {
-                                    if (swipeOffsetY >= dismissThresholdPx) {
-                                        dismiss()
+                                    val velocityY = tracker.calculateVelocity().y
+                                    val cur = swipeOffsetY.value
+                                    if (abs(cur) >= dismissThresholdPx || abs(velocityY) >= 750f) {
+                                        flingDismiss(if (abs(cur) > 12f) cur else velocityY)
                                     } else {
                                         scope.launch {
-                                            Animatable(swipeOffsetY).animateTo(0f, tween(220)) {
-                                                swipeOffsetY = value
-                                            }
+                                            swipeOffsetY.animateTo(
+                                                0f,
+                                                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                                            )
                                         }
                                     }
                                 },
                                 onDragCancel = {
                                     scope.launch {
-                                        Animatable(swipeOffsetY).animateTo(0f, tween(220)) {
-                                            swipeOffsetY = value
-                                        }
+                                        swipeOffsetY.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                                        )
                                     }
                                 }
                             )
                         }
                     }
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    MediaViewerTopBar(
-                        title = when (content) {
-                            is MediaViewerContent.Image -> content.title
-                            is MediaViewerContent.Video -> content.title
-                        },
-                        onDismiss = { dismiss() }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when (content) {
-                            is MediaViewerContent.Image -> FullscreenImage(
-                                content.bytes,
-                                content.title,
-                                Modifier.fillMaxSize(),
-                                onSwipeEnabledChange = { canSwipeToDismiss.value = it }
-                            )
-                            is MediaViewerContent.Video -> FullscreenVideo(
-                                content.bytes,
-                                Modifier.fillMaxSize()
-                            )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationY = swipeOffsetY.value
+                            scaleX = dragScale
+                            scaleY = dragScale
                         }
+                        .clip(RoundedCornerShape(cornerRadiusDp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (content) {
+                        is MediaViewerContent.Image -> FullscreenImage(
+                            bytes = content.bytes,
+                            title = content.title,
+                            modifier = Modifier.fillMaxSize(),
+                            onSingleTap = { chromeVisible = !chromeVisible },
+                            onSwipeEnabledChange = { canSwipeToDismiss.value = it }
+                        )
+                        is MediaViewerContent.Video -> FullscreenVideo(
+                            bytes = content.bytes,
+                            controlsVisible = chromeVisible && dragDistance < 12f,
+                            onControlsVisibilityChange = { chromeVisible = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
+                }
+
+                AnimatedVisibility(
+                    visible = chromeVisible && dragDistance < 12f && !isDismissing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150))
+                ) {
+                    MediaViewerTopBar(
+                        title = title,
+                        subtitle = subtitle,
+                        onDismiss = dismissNow
+                    )
                 }
             }
         }
@@ -168,29 +291,57 @@ fun MediaViewerDialog(
 }
 
 @Composable
-private fun MediaViewerTopBar(title: String, onDismiss: () -> Unit) {
-    Row(
+private fun MediaViewerTopBar(
+    title: String,
+    subtitle: String?,
+    onDismiss: () -> Unit
+) {
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.72f))
-            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onDismiss) {
-            Icon(
-                Icons.Default.Close,
-                contentDescription = GhostTheme.strings.mediaViewerClose,
-                tint = Color.White
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.72f),
+                        Color.Black.copy(alpha = 0.35f),
+                        Color.Transparent
+                    )
+                )
             )
+            .statusBarsPadding()
+            .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = GhostTheme.strings.mediaViewerClose,
+                    tint = Color.White
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -200,22 +351,37 @@ private fun FullscreenImage(
     bytes: ByteArray,
     title: String,
     modifier: Modifier,
+    onSingleTap: () -> Unit,
     onSwipeEnabledChange: (Boolean) -> Unit
 ) {
     val strings = GhostTheme.strings
     val bitmap = remember(bytes) { decodeViewerBitmap(bytes) }
-    var scale by remember(bytes) { mutableFloatStateOf(1f) }
-    var offset by remember(bytes) { mutableStateOf(Offset.Zero) }
+    val scope = rememberCoroutineScope()
+    val scaleAnim = remember(bytes) { Animatable(1f) }
+    val offsetXAnim = remember(bytes) { Animatable(0f) }
+    val offsetYAnim = remember(bytes) { Animatable(0f) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
     if (bitmap == null) {
         Text(
             text = strings.mediaViewerImageError,
             color = Color.White,
-            modifier = Modifier
-                .then(modifier)
-                .wrapContentSize(Alignment.Center)
+            modifier = modifier.wrapContentSize(Alignment.Center)
         )
         return
+    }
+
+    fun clampOffset(rawX: Float, rawY: Float, targetScale: Float): Offset {
+        if (targetScale <= 1.01f || containerSize.width == 0 || containerSize.height == 0) {
+            return Offset.Zero
+        }
+        val fitScale = min(
+            containerSize.width / bitmap.width.toFloat(),
+            containerSize.height / bitmap.height.toFloat()
+        )
+        val maxX = max(0f, (bitmap.width * fitScale * targetScale - containerSize.width) / 2f)
+        val maxY = max(0f, (bitmap.height * fitScale * targetScale - containerSize.height) / 2f)
+        return Offset(rawX.coerceIn(-maxX, maxX), rawY.coerceIn(-maxY, maxY))
     }
 
     Image(
@@ -223,137 +389,110 @@ private fun FullscreenImage(
         contentDescription = title,
         contentScale = ContentScale.Fit,
         modifier = modifier
-            .padding(8.dp)
+            .onSizeChanged { containerSize = it }
             .pointerInput(bytes) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                    scale = nextScale
-                    onSwipeEnabledChange(nextScale <= 1.01f)
-                    if (nextScale <= 1f) {
-                        offset = Offset.Zero
-                    } else {
-                        val fitScale = min(
-                            size.width / bitmap.width.toFloat(),
-                            size.height / bitmap.height.toFloat()
-                        )
-                        val maxX = max(0f, (bitmap.width * fitScale * nextScale - size.width) / 2f)
-                        val maxY = max(0f, (bitmap.height * fitScale * nextScale - size.height) / 2f)
-                        offset = Offset(
-                            (offset.x + pan.x).coerceIn(-maxX, maxX),
-                            (offset.y + pan.y).coerceIn(-maxY, maxY)
-                        )
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    val curScale = scaleAnim.value
+                    val nextScale = (curScale * zoom).coerceIn(1f, 5f)
+                    onSwipeEnabledChange(nextScale <= 1.02f)
+
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val zoomRatio = if (curScale > 0f) nextScale / curScale else 1f
+                    val focusShift = (centroid - center) * (1f - zoomRatio)
+                    val target = clampOffset(
+                        offsetXAnim.value * zoomRatio + focusShift.x + pan.x,
+                        offsetYAnim.value * zoomRatio + focusShift.y + pan.y,
+                        nextScale
+                    )
+                    scope.launch {
+                        scaleAnim.snapTo(nextScale)
+                        offsetXAnim.snapTo(target.x)
+                        offsetYAnim.snapTo(target.y)
                     }
                 }
             }
             .pointerInput(bytes) {
-                detectTapGestures(onDoubleTap = {
-                    if (scale > 1f) {
-                        scale = 1f
-                        offset = Offset.Zero
-                        onSwipeEnabledChange(true)
-                    } else {
-                        scale = 2.5f
-                        onSwipeEnabledChange(false)
+                detectTapGestures(
+                    onTap = { onSingleTap() },
+                    onDoubleTap = { tapOffset ->
+                        scope.launch {
+                            val spec = tween<Float>(250, easing = FastOutSlowInEasing)
+                            if (scaleAnim.value > 1.05f) {
+                                onSwipeEnabledChange(true)
+                                launch { scaleAnim.animateTo(1f, spec) }
+                                launch { offsetXAnim.animateTo(0f, spec) }
+                                launch { offsetYAnim.animateTo(0f, spec) }
+                            } else {
+                                val targetScale = 2.6f
+                                onSwipeEnabledChange(false)
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val target = clampOffset(
+                                    (center.x - tapOffset.x) * (targetScale - 1f),
+                                    (center.y - tapOffset.y) * (targetScale - 1f),
+                                    targetScale
+                                )
+                                launch { scaleAnim.animateTo(targetScale, spec) }
+                                launch { offsetXAnim.animateTo(target.x, spec) }
+                                launch { offsetYAnim.animateTo(target.y, spec) }
+                            }
+                        }
                     }
-                })
+                )
             }
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
+                scaleX = scaleAnim.value
+                scaleY = scaleAnim.value
+                translationX = offsetXAnim.value
+                translationY = offsetYAnim.value
             }
     )
 }
 
 @Composable
-private fun FullscreenVideo(bytes: ByteArray, modifier: Modifier) {
+private fun FullscreenVideo(
+    bytes: ByteArray,
+    controlsVisible: Boolean,
+    onControlsVisibilityChange: (Boolean) -> Unit,
+    modifier: Modifier
+) {
     val strings = GhostTheme.strings
     var player by remember(bytes) { mutableStateOf<MediaPlayer?>(null) }
     var videoSurface by remember(bytes) { mutableStateOf<Surface?>(null) }
     var isReady by remember(bytes) { mutableStateOf(false) }
     var isPlaying by remember(bytes) { mutableStateOf(false) }
-    var controlsVisible by remember(bytes) { mutableStateOf(true) }
+    var isMuted by remember(bytes) { mutableStateOf(false) }
+    var isScrubbing by remember(bytes) { mutableStateOf(false) }
     var hasError by remember(bytes) { mutableStateOf(false) }
     var durationMs by remember(bytes) { mutableLongStateOf(0L) }
     var positionMs by remember(bytes) { mutableLongStateOf(0L) }
     var videoWidth by remember(bytes) { mutableIntStateOf(0) }
     var videoHeight by remember(bytes) { mutableIntStateOf(0) }
 
-    BoxWithConstraints(modifier = modifier) {
-        val aspectRatio = if (videoWidth > 0 && videoHeight > 0) {
-            videoWidth.toFloat() / videoHeight.toFloat()
-        } else {
-            16f / 9f
-        }
-        val maxVideoHeight = maxHeight * 0.68f
-        val surfaceWidth = min(maxWidth.value, maxVideoHeight.value * aspectRatio).dp
-        val surfaceHeight = surfaceWidth / aspectRatio
-
-        AndroidView(
-            factory = { viewContext ->
-                TextureView(viewContext).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(
-                            surfaceTexture: android.graphics.SurfaceTexture,
-                            width: Int,
-                            height: Int
-                        ) {
-                            val oldSurface = videoSurface
-                            val newSurface = Surface(surfaceTexture)
-                            videoSurface = newSurface
-                            player?.let { runCatching { it.setSurface(newSurface) } }
-                            oldSurface?.release()
-                        }
-
-                        override fun onSurfaceTextureSizeChanged(
-                            surfaceTexture: android.graphics.SurfaceTexture,
-                            width: Int,
-                            height: Int
-                        ) = Unit
-
-                        override fun onSurfaceTextureDestroyed(
-                            surfaceTexture: android.graphics.SurfaceTexture
-                        ): Boolean {
-                            player?.let { runCatching { it.setSurface(null) } }
-                            videoSurface?.release()
-                            videoSurface = null
-                            return true
-                        }
-
-                        override fun onSurfaceTextureUpdated(
-                            surfaceTexture: android.graphics.SurfaceTexture
-                        ) = Unit
-                    }
-                }
-            },
-            modifier = Modifier
-                .size(surfaceWidth, surfaceHeight)
-                .align(Alignment.Center)
-                .pointerInput(bytes) {
-                    detectTapGestures { controlsVisible = !controlsVisible }
-                }
-        )
-    }
-
     DisposableEffect(bytes) {
-        val source = MemoryVideoDataSource(bytes)
+        val source = MemoryMediaDataSource(bytes)
         val mediaPlayer = MediaPlayer()
         var released = false
         player = mediaPlayer
-        mediaPlayer.setOnPreparedListener {
-            durationMs = it.duration.toLong().coerceAtLeast(0L)
+        mediaPlayer.setOnPreparedListener { mp ->
+            durationMs = mp.duration.toLong().coerceAtLeast(0L)
             isReady = true
-            videoSurface?.let { surface -> it.setSurface(surface) }
+            videoSurface?.let { surface -> runCatching { mp.setSurface(surface) } }
+            val vol = if (isMuted) 0f else 1f
+            runCatching { mp.setVolume(vol, vol) }
+            runCatching {
+                mp.start()
+                isPlaying = true
+            }
         }
         mediaPlayer.setOnVideoSizeChangedListener { _, width, height ->
             videoWidth = width
             videoHeight = height
         }
-        mediaPlayer.setOnCompletionListener {
+        mediaPlayer.setOnCompletionListener { mp ->
             isPlaying = false
             positionMs = 0L
-            it.seekTo(0)
+            runCatching { mp.seekTo(0) }
+            onControlsVisibilityChange(true)
         }
         mediaPlayer.setOnErrorListener { _, _, _ ->
             hasError = true
@@ -377,55 +516,121 @@ private fun FullscreenVideo(bytes: ByteArray, modifier: Modifier) {
         }
     }
 
-    LaunchedEffect(player, isPlaying) {
-        while (isPlaying) {
+    LaunchedEffect(player, isPlaying, isScrubbing) {
+        while (isPlaying && !isScrubbing) {
             positionMs = player?.currentPosition?.toLong()?.coerceAtLeast(0L) ?: 0L
-            delay(250L)
+            delay(150L)
         }
     }
 
-    LaunchedEffect(isPlaying, controlsVisible) {
-        if (isPlaying && controlsVisible) {
-            delay(2_500L)
-            controlsVisible = false
+    LaunchedEffect(isPlaying, controlsVisible, isScrubbing) {
+        if (isPlaying && controlsVisible && !isScrubbing) {
+            delay(2_600L)
+            onControlsVisibilityChange(false)
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    fun togglePlayPause() {
+        val currentPlayer = player ?: return
+        if (isPlaying) {
+            runCatching { currentPlayer.pause() }
+            isPlaying = false
+        } else if (videoSurface != null) {
+            runCatching { currentPlayer.start() }
+            isPlaying = true
+        }
+    }
+
+    fun toggleMute() {
+        val next = !isMuted
+        isMuted = next
+        val vol = if (next) 0f else 1f
+        player?.let { runCatching { it.setVolume(vol, vol) } }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier.pointerInput(bytes) {
+            detectTapGestures { onControlsVisibilityChange(!controlsVisible) }
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        val aspectRatio = if (videoWidth > 0 && videoHeight > 0) {
+            videoWidth.toFloat() / videoHeight.toFloat()
+        } else {
+            16f / 9f
+        }
+        val boxRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else aspectRatio
+        val (surfaceWidth, surfaceHeight) = if (aspectRatio >= boxRatio) {
+            maxWidth to (maxWidth / aspectRatio)
+        } else {
+            (maxHeight * aspectRatio) to maxHeight
+        }
+
+        AndroidView(
+            factory = { viewContext ->
+                TextureView(viewContext).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(
+                            surfaceTexture: SurfaceTexture,
+                            width: Int,
+                            height: Int
+                        ) {
+                            val oldSurface = videoSurface
+                            val newSurface = Surface(surfaceTexture)
+                            videoSurface = newSurface
+                            player?.let { runCatching { it.setSurface(newSurface) } }
+                            oldSurface?.release()
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(
+                            surfaceTexture: SurfaceTexture,
+                            width: Int,
+                            height: Int
+                        ) = Unit
+
+                        override fun onSurfaceTextureDestroyed(
+                            surfaceTexture: SurfaceTexture
+                        ): Boolean {
+                            player?.let { runCatching { it.setSurface(null) } }
+                            videoSurface?.release()
+                            videoSurface = null
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+                    }
+                }
+            },
+            modifier = Modifier.size(surfaceWidth, surfaceHeight)
+        )
+
         when {
             hasError -> Text(strings.mediaViewerVideoError, color = Color.White)
             !isReady -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color.White)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(strings.mediaViewerLoading, color = Color.White, fontSize = 13.sp)
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(strings.mediaViewerLoading, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
             }
             else -> AnimatedVisibility(
-                visible = controlsVisible,
-                modifier = Modifier.align(Alignment.Center),
-                enter = fadeIn(tween(160)),
-                exit = fadeOut(tween(160))
+                visible = controlsVisible || !isPlaying,
+                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(150)),
+                exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.85f, animationSpec = tween(150))
             ) {
                 MaterialSurface(
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f)
+                    color = Color.Black.copy(alpha = 0.48f),
+                    modifier = Modifier.size(64.dp)
                 ) {
                     IconButton(
-                        onClick = {
-                            val currentPlayer = player ?: return@IconButton
-                            if (isPlaying) {
-                                currentPlayer.pause()
-                                isPlaying = false
-                            } else if (videoSurface != null) {
-                                currentPlayer.start()
-                                isPlaying = true
-                            }
-                        },
-                        enabled = videoSurface != null
+                        onClick = ::togglePlayPause,
+                        enabled = videoSurface != null,
+                        modifier = Modifier.fillMaxSize()
                     ) {
                         Icon(
                             imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (isPlaying) strings.mediaViewerPause else strings.mediaViewerPlay,
-                            tint = Color.White
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }
@@ -437,50 +642,145 @@ private fun FullscreenVideo(bytes: ByteArray, modifier: Modifier) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(160))
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150))
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.55f),
+                                Color.Black.copy(alpha = 0.82f)
+                            )
+                        )
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 14.dp)
             ) {
-                Slider(
-                    value = positionMs.toFloat().coerceIn(0f, max(1f, durationMs.toFloat())),
-                    onValueChange = { value ->
-                        positionMs = value.toLong()
-                        player?.seekTo(positionMs.toInt())
-                    },
-                    valueRange = 0f..max(1f, durationMs.toFloat()),
-                    enabled = durationMs > 0,
-                    modifier = Modifier.semantics {
-                        contentDescription = strings.mediaViewerSeek
-                    }
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(formatMediaTime(positionMs), color = Color.White, fontSize = 12.sp)
-                    Text(formatMediaTime(durationMs), color = Color.White, fontSize = 12.sp)
+                    IconButton(
+                        onClick = ::togglePlayPause,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) strings.mediaViewerPause else strings.mediaViewerPlay,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Text(
+                        text = formatMediaTime(positionMs),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    ThinVideoScrubber(
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        isScrubbing = isScrubbing,
+                        seekDescription = strings.mediaViewerSeek,
+                        onScrubbingChange = { isScrubbing = it },
+                        onSeek = { targetMs ->
+                            positionMs = targetMs
+                            player?.let { runCatching { it.seekTo(targetMs.toInt()) } }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = formatMediaTime(durationMs),
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    IconButton(
+                        onClick = ::toggleMute,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) AppIcons.VolumeOff else AppIcons.VolumeUp,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private class MemoryVideoDataSource(private val bytes: ByteArray) : MediaDataSource() {
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position < 0 || position >= bytes.size.toLong()) return -1
-        val count = minOf(size, bytes.size - position.toInt())
-        System.arraycopy(bytes, position.toInt(), buffer, offset, count)
-        return count
+@Composable
+private fun ThinVideoScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    isScrubbing: Boolean,
+    seekDescription: String,
+    onScrubbingChange: (Boolean) -> Unit,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    fun updateFromX(x: Float, widthPx: Int) {
+        if (widthPx <= 0 || durationMs <= 0L) return
+        val fraction = (x / widthPx.toFloat()).coerceIn(0f, 1f)
+        onSeek((durationMs * fraction).toLong())
     }
 
-    override fun getSize(): Long = bytes.size.toLong()
+    Canvas(
+        modifier = modifier
+            .height(28.dp)
+            .semantics { contentDescription = seekDescription }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    updateFromX(offset.x, size.width)
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        onScrubbingChange(true)
+                        updateFromX(offset.x, size.width)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        updateFromX(change.position.x, size.width)
+                    },
+                    onDragEnd = { onScrubbingChange(false) },
+                    onDragCancel = { onScrubbingChange(false) }
+                )
+            }
+    ) {
+        val trackHeight = 3.dp.toPx()
+        val cy = size.height / 2f
+        val thumbRadius = if (isScrubbing) 8.dp.toPx() else 6.dp.toPx()
+        val activeX = size.width * progress
 
-    override fun close() = Unit
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.28f),
+            topLeft = Offset(0f, cy - trackHeight / 2f),
+            size = Size(size.width, trackHeight),
+            cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+        )
+        drawRoundRect(
+            color = Color.White,
+            topLeft = Offset(0f, cy - trackHeight / 2f),
+            size = Size(activeX, trackHeight),
+            cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+        )
+        drawCircle(
+            color = Color.White,
+            radius = thumbRadius,
+            center = Offset(activeX.coerceIn(thumbRadius, max(thumbRadius, size.width - thumbRadius)), cy)
+        )
+    }
 }
 
 private fun decodeViewerBitmap(bytes: ByteArray): Bitmap? {

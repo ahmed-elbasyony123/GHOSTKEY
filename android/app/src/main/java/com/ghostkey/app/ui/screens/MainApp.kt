@@ -61,6 +61,7 @@ internal fun MainApp(
                     onNewGroupChat = { showCreateGroupDialog = true },
                     onAcceptContactRequest = viewModel::acceptContactRequest,
                     onDeclineContactRequest = viewModel::declineContactRequest,
+                    onOpenContactRequest = viewModel::selectContactRequest,
                     onOpenSecurityDiagnostics = { viewModel.setShowSecurityDiagnostics(true) },
                     onTogglePinChats = viewModel::togglePinChats,
                     onToggleMuteChats = viewModel::toggleMuteChats,
