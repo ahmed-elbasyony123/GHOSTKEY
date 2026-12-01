@@ -1,1 +1,3 @@
-Adds video preview thumbnails in chats, an animated media viewer with swipe-to-dismiss, and a fully expanded attachment picker.
+- Added in-chat polls and voting.
+- Added video preview thumbnails and an animated media viewer with swipe-to-dismiss.
+- Improved the attachment picker with a fully expanded opening state.

@@ -9,19 +9,8 @@
 **GhostKey** is an end-to-end encrypted messaging suite designed to resist network eavesdropping, traffic inspection, and hostile relay infrastructure. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an **Embedded Tor Onion Routing Engine (Arti in Rust)** to minimize metadata exposure without requiring any external apps.
 
 > [!NOTE]
-<<<<<<< HEAD
-> **Pairing and privacy highlights introduced in v3.0.1:**
-> - **Quick Pair via Invite Links:** Share a 5-minute burn-after-reading invite link (`https://www.owly.software/#pair=XXXXX-XXXXX`) or manual code. The relay never sees the code (zero-knowledge via URL fragment). Receiver sees Accept/Decline before adding the contact.
-> - **Signed Contact Requests:** Both sides exchange cryptographically signed `contact_request` messages so each party explicitly approves pairing.
-> - **Message Requests:** Pending contacts stay separate from accepted contacts. Unverified text/media is blocked by default; enabling it exposes a message-request inbox where you can read and reply before accepting.
-> - **Saved Messages:** Each client can send notes to its own identity using the local/direct or Tor relay connection.
-> - **Deep Link Support:** Android App Links are configured for `https://www.owly.software/#pair=...`; `ghostkey://pair?c=` and `*.onion` HTTP/S links are also supported.
-> - **Arabic RTL Auto-Detection:** Chat bubbles and input fields detect text direction automatically (Arabic RTL / English LTR).
-> - **CI/CD Signed Releases:** APKs are signed with a stable release keystore via GitHub Secrets — updates install over previous versions without data loss.
-> - **Auto-Deploy Relay:** Server code auto-deploys to the production Tor onion host on every push to `main`.
-> - **42 Server Tests** covering relay protocol, crypto, web console, and rendezvous pairing end-to-end.
->
-> **Recent Android media improvements:** Video messages show previews in chat, the image/video viewer has animated transitions and swipe-to-dismiss, and the attachment picker opens fully expanded.
+> **Recent Android updates:** Improved media attachment and viewer experiences, with in-chat polls and voting.
+> **F-Droid status:** GhostKey is not yet available on F-Droid. Listing and source-build preparation is in progress; until then, download releases from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
 ---
 
