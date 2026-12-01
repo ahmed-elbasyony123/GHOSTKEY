@@ -16,29 +16,14 @@ Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 Builds:
   - versionName: 3.0.5
     versionCode: 114
-    commit: 36a6383f58fb05eae5af6761b5cd3d32ce9dfd2c
+    commit: 9146bb041c7f1913ee69232cccd9011612738b5b
     subdir: android/app
     gradleprops: versionCode=114,versionName=3.0.5
-    init:
-      - echo "07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b  ../../rust/arti-mobile/vendor.tar.gz" | sha256sum --check -
-      - mkdir -p "$HOME/.cache/ghostkey"
-      - tar -xzf ../../rust/arti-mobile/vendor.tar.gz -C "$HOME/.cache/ghostkey"
-    rm:
-      - rust/arti-mobile/vendor.tar.gz
-    sudo:
-      - apt-get update
-      - apt-get install -y build-essential pkg-config curl
     gradle:
       - yes
-    srclibs:
-      - rustup@1.27.1
     scandelete:
       - server
       - android/app/src/main/jniLibs
-    prebuild:
-      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain 1.92.0
-      - source "$HOME/.cargo/env"
-      - rustup target add aarch64-linux-android
     build:
       - export ANDROID_NDK_HOME=$$NDK$$
       - export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
@@ -55,7 +40,15 @@ CurrentVersion: 3.0.5
 CurrentVersionCode: 114
 
 MaintainerNotes: |-
-  Rust dependencies are vendored and locked for offline Cargo builds. The Rust
-  srclib provides the rustup installer source, but installing its toolchain
-  still requires validation in F-Droid's isolated build environment. This
-  recipe does not download Cargo dependencies or use cargo-ndk during build.
+  Build requires Rust 1.92.0 with the aarch64-linux-android target and the
+  Android NDK r27c. Do not install Rust via rustup in init/prebuild: these run
+  in F-Droid's isolated build VM, which has no network access.
+
+  The Cargo vendor archive is published at
+  https://github.com/ahmed-elbasyony123/GHOSTKEY/releases/download/v3.0.5/vendor.tar.gz
+  (sha256: 07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b).
+  Standard F-Droid metadata has no host-side download field for arbitrary
+  archives; fdroiddata maintainers must arrange a supported way to stage and
+  unpack this archive before the isolated build. They must also provide Rust
+  1.92.0 and its Android target in the build environment. The build below
+  expects the unpacked vendor directory at $HOME/.cache/ghostkey/vendor.
