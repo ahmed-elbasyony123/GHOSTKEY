@@ -16,26 +16,21 @@ Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 Builds:
   - versionName: 3.0.5
     versionCode: 114
-    commit: v3.0.5
+    commit: 4f5142acdabb61459311b9ffaec5911f758325fb
     subdir: android/app
-    sudo:
-      - apt-get update
-      - apt-get install -y build-essential pkg-config curl
+    gradleprops: versionCode=114,versionName=3.0.5
     gradle:
       - yes
-    gradleprops: versionCode=114,versionName=3.0.5
     scandelete:
       - server
       - android/app/src/main/jniLibs
-    prebuild:
-      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.85.0
-      - source "$HOME/.cargo/env"
-      - rustup target add aarch64-linux-android
-      - cargo install cargo-ndk --locked
     build:
-      - source "$HOME/.cargo/env"
+      - export ANDROID_NDK_HOME=$$NDK$$
+      - export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
       - pushd ../../rust/arti-mobile
-      - ANDROID_NDK_HOME=$$NDK$$ cargo ndk -t arm64-v8a -p 26 -o ../../android/app/src/main/jniLibs build --release
+      - cargo build --config "source.vendored-sources.directory=\"$HOME/.cache/ghostkey/vendor\"" --target aarch64-linux-android --release --locked --offline
+      - mkdir -p ../../android/app/src/main/jniLibs/arm64-v8a
+      - cp target/aarch64-linux-android/release/libarti_mobile.so ../../android/app/src/main/jniLibs/arm64-v8a/libarti_mobile.so
       - popd
     ndk: r27c
 
@@ -45,11 +40,15 @@ CurrentVersion: 3.0.5
 CurrentVersionCode: 114
 
 MaintainerNotes: |-
-  This recipe is not yet compatible with F-Droid's network-isolated build
-  environment. It downloads Rust and cargo-ndk during prebuild and Cargo
-  dependencies during build; the repository also does not track Cargo.lock.
-  Before submission, provide a pinned Rust/cargo-ndk toolchain and all Cargo
-  dependencies offline (for example through an F-Droid source library or
-  vendored sources with a committed lockfile), then validate with fdroid build.
-  The v3.0.5 tag is expected from the pending GitHub release workflow; replace
-  this tag with its full commit hash before external submission.
+  Build requires Rust 1.92.0 with the aarch64-linux-android target and the
+  Android NDK r27c. Do not install Rust via rustup in init/prebuild: these run
+  in F-Droid's isolated build VM, which has no network access.
+
+  The Cargo vendor archive is published at
+  https://github.com/ahmed-elbasyony123/GHOSTKEY/releases/download/v3.0.5/vendor.tar.gz
+  (sha256: 07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b).
+  Standard F-Droid metadata has no host-side download field for arbitrary
+  archives; fdroiddata maintainers must arrange a supported way to stage and
+  unpack this archive before the isolated build. They must also provide Rust
+  1.92.0 and its Android target in the build environment. The build below
+  expects the unpacked vendor directory at $HOME/.cache/ghostkey/vendor.

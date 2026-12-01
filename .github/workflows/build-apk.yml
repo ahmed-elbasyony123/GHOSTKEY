@@ -58,6 +58,16 @@ jobs:
         with:
           targets: aarch64-linux-android
 
+      - name: Download and verify vendored Rust dependencies
+        if: steps.cache-arti.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/ahmed-elbasyony123/GHOSTKEY/releases/download/v3.0.5/vendor.tar.gz \
+            --output rust/arti-mobile/vendor.tar.gz
+          echo "07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b  rust/arti-mobile/vendor.tar.gz" | sha256sum --check -
+          tar -xzf rust/arti-mobile/vendor.tar.gz -C rust/arti-mobile
+          rm rust/arti-mobile/vendor.tar.gz
+
       - name: Install cargo-ndk
         if: steps.cache-arti.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk
@@ -67,7 +77,7 @@ jobs:
         working-directory: ./rust/arti-mobile
         run: |
           mkdir -p ../../android/app/src/main/jniLibs
-          cargo ndk -t arm64-v8a --platform 26 -o ../../android/app/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a --platform 26 -o ../../android/app/src/main/jniLibs build --release --locked --offline
 
       - name: Decode Release Keystore
         run: |
