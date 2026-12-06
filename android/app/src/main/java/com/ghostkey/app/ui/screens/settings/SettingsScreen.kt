@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -246,54 +247,48 @@ fun SettingsScreen(
             title = strings.networkSection
         ) {
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = relayUrl,
-                    onValueChange = {
-                        relayUrl = it.trim()
-                        if (relayUrl.contains(".onion", ignoreCase = true)) useTorSocks = true
-                        onAutoSave(relayUrl, alias)
-                    },
-                    label = { Text(strings.relayUrlLabel) },
-                    placeholder = { Text(strings.relayUrlPlaceholder, color = palette.textTertiary) },
-                    singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
-                    trailingIcon = {
-                        if (relayUrl.isNotEmpty()) {
-                            IconButton(onClick = {
-                                haptics.tick()
-                                relayUrl = ""
-                                onAutoSave("", alias)
-                            }) {
-                                Icon(Icons.Default.Clear, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+            OutlinedTextField(
+                value = relayUrl,
+                onValueChange = {
+                    relayUrl = it.trim()
+                    if (relayUrl.contains(".onion", ignoreCase = true)) useTorSocks = true
+                    onAutoSave(relayUrl, alias)
+                },
+                label = { Text(strings.relayUrlLabel, maxLines = 1) },
+                placeholder = { Text(strings.relayUrlPlaceholder, color = palette.textTertiary) },
+                singleLine = true,
+                textStyle = LocalTextStyle.current.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    textDirection = TextDirection.Ltr
+                ),
+                trailingIcon = {
+                    if (relayUrl.isNotEmpty()) {
+                        IconButton(onClick = {
+                            haptics.tick()
+                            relayUrl = ""
+                            onAutoSave("", alias)
+                        }) {
+                            Icon(Icons.Default.Clear, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            val pasted = GhostKeyUtils.readClipboardText(context)?.trim().orEmpty()
+                            if (pasted.isNotBlank()) {
+                                haptics.confirm()
+                                relayUrl = pasted
+                                if (relayUrl.contains(".onion", ignoreCase = true)) useTorSocks = true
+                                onAutoSave(relayUrl, alias)
+                                onShowToast(strings.copiedNotice, false)
                             }
+                        }) {
+                            Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
                         }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                IconButton(
-                    onClick = {
-                        val pasted = GhostKeyUtils.readClipboardText(context)?.trim().orEmpty()
-                        if (pasted.isNotBlank()) {
-                            haptics.confirm()
-                            relayUrl = pasted
-                            if (relayUrl.contains(".onion", ignoreCase = true)) useTorSocks = true
-                            onAutoSave(relayUrl, alias)
-                            onShowToast(strings.copiedNotice, false)
-                        }
-                    },
-                    modifier = Modifier
-                        .size(50.dp)
-                        .background(palette.surfaceVariant, RoundedCornerShape(12.dp))
-                ) {
-                    Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
-                }
-            }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
             SettingsToggleRow(

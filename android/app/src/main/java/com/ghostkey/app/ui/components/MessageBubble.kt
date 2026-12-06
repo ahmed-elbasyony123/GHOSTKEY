@@ -1016,11 +1016,12 @@ private fun PollBubble(
             }
             Spacer(Modifier.height(5.dp))
         }
+        val voteUnit = if (result.totalVotes == 1) strings.pollVoteCountSingular else strings.pollVoteCount
         Text(
             text = if (hasVoted) {
-                "${strings.pollVoted} · ${result.totalVotes} ${strings.pollVoteCount}"
+                "${strings.pollVoted} · ${result.totalVotes} $voteUnit"
             } else if (showResults) {
-                "${result.totalVotes} ${strings.pollVoteCount}"
+                "${result.totalVotes} $voteUnit"
             } else {
                 strings.pollSelectPrompt
             },

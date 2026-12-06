@@ -28,9 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -262,56 +264,27 @@ fun ProfileScreen(
         SettingsSectionCard(
             title = strings.cryptoIdentityGroup.uppercase()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable {
-                        haptics.confirm()
-                        onCopyDropId()
-                    }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.dropIdLabel, color = palette.textSecondary, fontSize = 12.sp)
-                    Text(
-                        text = myPgpKeys?.dropId ?: "—",
-                        color = palette.textPrimary,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            CryptographicIdRow(
+                label = strings.dropIdLabel,
+                value = myPgpKeys?.dropId ?: "—",
+                maxLines = 1,
+                onClick = {
+                    haptics.confirm()
+                    onCopyDropId()
                 }
-                Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-            }
+            )
 
             SettingsDivider()
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable {
-                        haptics.confirm()
-                        onCopyFingerprint()
-                    }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.fingerprintLabel, color = palette.textSecondary, fontSize = 12.sp)
-                    Text(
-                        text = myPgpKeys?.fingerprint?.chunked(4)?.joinToString(" ") ?: "—",
-                        color = palette.textPrimary,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        maxLines = 2
-                    )
+            CryptographicIdRow(
+                label = strings.fingerprintLabel,
+                value = myPgpKeys?.fingerprint?.chunked(4)?.joinToString(" ") ?: "—",
+                maxLines = 2,
+                onClick = {
+                    haptics.confirm()
+                    onCopyFingerprint()
                 }
-                Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-            }
+            )
 
             SettingsDivider()
 
@@ -439,5 +412,37 @@ private fun ProfileQuickActionTile(
             lineHeight = 14.sp,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun CryptographicIdRow(
+    label: String,
+    value: String,
+    maxLines: Int,
+    onClick: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, color = palette.textSecondary, fontSize = 12.sp)
+            Text(
+                text = value,
+                color = palette.textPrimary,
+                fontSize = 12.sp,
+                style = TextStyle(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Icon(AppIcons.ContentCopy, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
     }
 }

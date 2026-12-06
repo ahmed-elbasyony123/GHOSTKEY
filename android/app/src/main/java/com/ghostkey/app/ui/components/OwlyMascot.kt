@@ -185,19 +185,19 @@ fun OwlyMascot(
         val w = this.size.width
         val h = this.size.height
         val cx = w / 2f
-        val cy = h * 0.54f
+        val cy = h * 0.525f
         val lineStroke = Stroke(width = w * 0.018f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         // Ground shadow tracking hop height
         val shadowW = w * 0.54f * shadowScale
         drawOval(
             color = accentColor.copy(alpha = (if (palette.isDark) 0.20f else 0.14f) * shadowScale),
-            topLeft = Offset(cx - shadowW / 2f, h * 0.875f - (hopOffset.value * 0.3f).dp.toPx()),
-            size = Size(shadowW, h * 0.068f * shadowScale)
+            topLeft = Offset(cx - shadowW / 2f, h * 0.895f - (hopOffset.value * 0.3f).dp.toPx()),
+            size = Size(shadowW, h * 0.062f * shadowScale)
         )
 
         // Sculpted vector talons
-        drawVectorTalons(cx = cx, footY = h * 0.845f, unit = w * 0.044f, fill = talonColor, outline = outlineColor)
+        drawVectorTalons(cx = cx, footY = h * 0.865f, unit = w * 0.044f, fill = talonColor, outline = outlineColor)
 
         // Sculpted feather ear tufts with inner highlight facet
         val leftTuftPivot = Offset(cx - w * 0.19f, cy - h * 0.27f)
@@ -259,8 +259,8 @@ fun OwlyMascot(
                 cx + bellyHalfW, bellyTopY + bodyH * 0.18f,
                 cx + bellyHalfW * 0.78f, bellyBotY - bodyH * 0.10f
             )
-            quadraticTo(cx + bellyHalfW * 0.42f, bellyBotY, cx, bellyBotY)
-            quadraticTo(cx - bellyHalfW * 0.42f, bellyBotY, cx - bellyHalfW * 0.78f, bellyBotY - bodyH * 0.10f)
+            quadraticBezierTo(cx + bellyHalfW * 0.42f, bellyBotY, cx, bellyBotY)
+            quadraticBezierTo(cx - bellyHalfW * 0.42f, bellyBotY, cx - bellyHalfW * 0.78f, bellyBotY - bodyH * 0.10f)
             cubicTo(
                 cx - bellyHalfW, bellyTopY + bodyH * 0.18f,
                 cx - bellyHalfW * 0.92f, bellyTopY - bodyH * 0.02f,
@@ -349,11 +349,11 @@ fun OwlyMascot(
         val rightBrowLift = -curiousBrowTarget * h * 0.026f + leftBrowLift
         val leftBrow = Path().apply {
             moveTo(cx - eyeOffset - eyeOuterR * 0.92f, eyeY - eyeOuterR * 0.95f + leftBrowLift)
-            quadraticTo(cx - eyeOffset, eyeY - eyeOuterR * 1.32f + leftBrowLift, cx - w * 0.018f, eyeY - eyeOuterR * 0.70f)
+            quadraticBezierTo(cx - eyeOffset, eyeY - eyeOuterR * 1.32f + leftBrowLift, cx - w * 0.018f, eyeY - eyeOuterR * 0.70f)
         }
         val rightBrow = Path().apply {
             moveTo(cx + w * 0.018f, eyeY - eyeOuterR * 0.70f)
-            quadraticTo(cx + eyeOffset, eyeY - eyeOuterR * 1.32f + rightBrowLift, cx + eyeOffset + eyeOuterR * 0.92f, eyeY - eyeOuterR * 0.95f + rightBrowLift)
+            quadraticBezierTo(cx + eyeOffset, eyeY - eyeOuterR * 1.32f + rightBrowLift, cx + eyeOffset + eyeOuterR * 0.92f, eyeY - eyeOuterR * 0.95f + rightBrowLift)
         }
         drawPath(leftBrow, color = wingDark, style = browStroke)
         drawPath(rightBrow, color = wingDark, style = browStroke)
@@ -614,7 +614,7 @@ private fun DrawScope.drawVectorWing(
             outerX + dir * wingW * 0.14f, pivotY + wingH * 0.32f,
             pivotX + dir * wingW * 0.18f, botY
         )
-        quadraticTo(
+        quadraticBezierTo(
             innerX, pivotY + wingH * 0.44f,
             pivotX, topY
         )
@@ -719,8 +719,8 @@ private fun DrawScope.drawVectorTalons(
             val toeW = unit * 0.44f
             val toePath = Path().apply {
                 moveTo(fx - toeW * 0.4f, footY - unit * 0.65f)
-                quadraticTo(tx - toeW * 0.5f, (footY + ty) * 0.5f, tx, ty)
-                quadraticTo(tx + toeW * 0.5f, (footY + ty) * 0.5f, fx + toeW * 0.4f, footY - unit * 0.65f)
+                quadraticBezierTo(tx - toeW * 0.5f, (footY + ty) * 0.5f, tx, ty)
+                quadraticBezierTo(tx + toeW * 0.5f, (footY + ty) * 0.5f, fx + toeW * 0.4f, footY - unit * 0.65f)
                 close()
             }
             drawPath(toePath, color = fill)

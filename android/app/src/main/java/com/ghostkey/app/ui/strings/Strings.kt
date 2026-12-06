@@ -246,6 +246,7 @@ class AppStrings(values: Map<String, String>) {
     val pollVoteAction: String get() = values.getValue("pollVoteAction")
     val pollVoted: String get() = values.getValue("pollVoted")
     val pollVoteCount: String get() = values.getValue("pollVoteCount")
+    val pollVoteCountSingular: String get() = values.getValue("pollVoteCountSingular")
     val pollSelectPrompt: String get() = values.getValue("pollSelectPrompt")
     val pollPrivacyNote: String get() = values.getValue("pollPrivacyNote")
 
@@ -364,7 +365,7 @@ val EnStrings = AppStrings(mapOf(
     "statusAuthFailed" to "Mailbox auth failed",
     "statusDisconnected" to "Disconnected",
 
-    "welcomeSubtitle" to "Zero-knowledge encrypted messaging over Tor.\nNo phone number. No account.",
+    "welcomeSubtitle" to "Zero-knowledge encrypted\nmessaging over Tor.\nNo phone number. No account.",
     "welcomeStart" to "Start",
     "identityTitle" to "Your Identity",
     "identitySubtitle" to "Pick an alias and enter your Tor relay address.",
@@ -581,6 +582,7 @@ val EnStrings = AppStrings(mapOf(
     "pollVoteAction" to "Vote",
     "pollVoted" to "You voted",
     "pollVoteCount" to "votes",
+    "pollVoteCountSingular" to "vote",
     "pollSelectPrompt" to "Choose one answer",
     "pollPrivacyNote" to "One answer per person. Only totals are shown; the app can still link a vote to its sender.",
 
@@ -915,6 +917,7 @@ val ArStrings = AppStrings(mapOf(
     "pollVoteAction" to "تصويت",
     "pollVoted" to "صوتت",
     "pollVoteCount" to "أصوات",
+    "pollVoteCountSingular" to "صوت",
     "pollSelectPrompt" to "اختر إجابة واحدة",
     "pollPrivacyNote" to "إجابة واحدة لكل شخص. تظهر الأعداد فقط، لكن يمكن للتطبيق ربط التصويت بمرسله.",
 

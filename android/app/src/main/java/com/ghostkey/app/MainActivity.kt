@@ -50,10 +50,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         // Block screenshots, screen recording, and app thumbnail preview in recents
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
+        if (!BuildConfig.DEBUG) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
 
         // Defer notification permission prompt if the user is still in onboarding (which has a dedicated step)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.uiState.value.isOnboarding) {

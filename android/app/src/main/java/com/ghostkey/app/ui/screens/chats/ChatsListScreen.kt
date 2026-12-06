@@ -1204,32 +1204,47 @@ private fun EmptyChatsState(
             text = strings.quickPairAction,
             onClick = onQuickPair,
             modifier = Modifier
-                .widthIn(max = 260.dp)
+                .widthIn(max = 310.dp)
                 .staggeredEntrance(3)
         )
         Spacer(modifier = Modifier.height(10.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.widthIn(max = 260.dp).staggeredEntrance(3)
+            modifier = Modifier
+                .widthIn(max = 310.dp)
+                .staggeredEntrance(3)
         ) {
-            OutlinedButton(
+            EmptySecondaryActionButton(
+                icon = AppIcons.QrCodeScanner,
+                label = strings.scanQrButton,
                 onClick = { haptics.tap(); onScanQr() },
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
-            ) {
-                Icon(AppIcons.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.scanQrButton, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            OutlinedButton(
+            )
+            EmptySecondaryActionButton(
+                icon = AppIcons.PersonAdd,
+                label = strings.addContactBtn,
                 onClick = { haptics.tap(); onAddContact() },
-                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
-            ) {
-                Icon(AppIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.addContactBtn, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            )
         }
+    }
+}
+
+@Composable
+private fun EmptySecondaryActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        modifier = modifier
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
