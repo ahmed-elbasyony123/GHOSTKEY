@@ -6,12 +6,14 @@ on:
     paths-ignore:
       - 'README.md'
       - 'docs/**'
+      - 'website/**'
       - '**.md'
   pull_request:
     branches: [ "main", "master" ]
     paths-ignore:
       - 'README.md'
       - 'docs/**'
+      - 'website/**'
       - '**.md'
   workflow_dispatch:
 
