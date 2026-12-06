@@ -14,10 +14,14 @@ private data class IdentifiedVote(
     val timestamp: Long
 )
 
+fun ChatMessage.resolvedPollId(): String? =
+    (content as? MessageContent.Poll)?.let { it.pollId.ifBlank { id } }
+
 fun calculatePollResults(messages: List<ChatMessage>): Map<String, PollResult> {
     val pollsById = messages.mapNotNull { message ->
         val poll = message.content as? MessageContent.Poll ?: return@mapNotNull null
-        message.id to poll
+        val pollId = poll.pollId.ifBlank { message.id }
+        pollId to poll
     }.toMap()
     val votes = messages.mapNotNull { message ->
         val vote = message.content as? MessageContent.PollVote ?: return@mapNotNull null

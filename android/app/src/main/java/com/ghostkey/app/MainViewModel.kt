@@ -1195,6 +1195,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 _uiState.value = st.copy(contacts = warned)
                 toast("Security warning: key mismatch in request from ${existing.alias}", Toast.LENGTH_LONG)
             } else {
+                if (existing.outgoingRequestPending) {
+                    val accepted = existing.copy(
+                        outgoingRequestPending = false,
+                        remoteAllowsUnverifiedMessages = false
+                    )
+                    _uiState.value = st.copy(
+                        contacts = st.contacts.map { if (it.dropId == req.dropId) accepted else it },
+                        activeChatContact = st.activeChatContact
+                            ?.takeIf { it.dropId == req.dropId }
+                            ?.let { accepted }
+                            ?: st.activeChatContact
+                    )
+                    persistIdentityAsync()
+                }
                 sendContactPolicy(req, "accepted")
             }
             return

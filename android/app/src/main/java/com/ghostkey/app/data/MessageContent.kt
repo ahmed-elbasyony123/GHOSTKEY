@@ -105,7 +105,8 @@ sealed interface MessageContent {
     @Immutable
     data class Poll(
         val question: String,
-        val options: List<PollOption>
+        val options: List<PollOption>,
+        val pollId: String = ""
     ) : MessageContent
 
     @Immutable

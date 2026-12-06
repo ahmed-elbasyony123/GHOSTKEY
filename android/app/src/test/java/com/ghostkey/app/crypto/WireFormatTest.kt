@@ -1,6 +1,7 @@
 package com.ghostkey.app.crypto
 
 import com.ghostkey.app.data.GroupMember
+import com.ghostkey.app.data.MessagingService
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Base64
@@ -106,6 +107,17 @@ class WireFormatTest {
         assertNull(WireFormat.parse(
             """{"v":2,"type":"profile_update","contactPolicy":"allow","policyForDropId":"bad"}""".toByteArray()
         ))
+
+        val recipientDropId = "b".repeat(64)
+        val servicePayload = MessagingService.buildContactPolicyPayload(
+            recipientDropId = recipientDropId,
+            policy = "accepted",
+            userAlias = "Alice"
+        )
+        val parsedService = WireFormat.parse(servicePayload)
+        assertNotNull(parsedService)
+        assertEquals("accepted", parsedService!!.contactPolicy)
+        assertEquals(recipientDropId, parsedService.policyForDropId)
     }
 
     @Test

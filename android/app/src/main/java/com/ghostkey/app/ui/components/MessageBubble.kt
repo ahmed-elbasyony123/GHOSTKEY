@@ -107,6 +107,7 @@ fun MessageBubble(
     nowMs: Long = System.currentTimeMillis(),
     isHighlighted: Boolean = false,
     isInteractive: Boolean = true,
+    animateEntrance: Boolean = false,
     onManualDecrypt: () -> Unit,
     onAudioPlayPause: (ChatMessage) -> Unit = {},
     onAudioSeek: (ChatMessage, Float) -> Unit = { _, _ -> },
@@ -124,8 +125,6 @@ fun MessageBubble(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isOut = message.isOutgoing
     val align = if (isOut) Alignment.End else Alignment.Start
@@ -138,19 +137,6 @@ fun MessageBubble(
     val textColor = if (isOut) palette.bubbleOutgoingText else palette.bubbleIncomingText
     val subColor = if (isOut) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
 
-    val maxPullPx = with(density) { 78.dp.toPx() }
-    val triggerPx = with(density) { 44.dp.toPx() }
-    val dragOffset = remember(message.id) { Animatable(0f) }
-    var triggeredSwipeHaptic by remember(message.id) { mutableStateOf(false) }
-
-    val enterProgress = remember(message.id) { Animatable(if (isInteractive) 0f else 1f) }
-    LaunchedEffect(message.id, isInteractive) {
-        if (isInteractive && enterProgress.value < 1f) {
-            enterProgress.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
-        }
-    }
-
-    val swipeProgress = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
     val isMediaBubble = message.content is MessageContent.ImageMedia ||
         (message.content is MessageContent.FileMedia && message.content.mimeType.startsWith("video/", ignoreCase = true))
     val showSenderHeader = (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) &&
@@ -164,87 +150,17 @@ fun MessageBubble(
     }
     val topGap = if (position == BubblePosition.SINGLE || position == BubblePosition.FIRST) 5.dp else 1.5.dp
 
-    // Inward pull direction: LTR pulls left (negative delta), RTL pulls right (positive delta)
-    val pullSign = if (isRtl) 1f else -1f
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = topGap, bottom = 1.5.dp)
-            .graphicsLayer {
-                val p = enterProgress.value
-                alpha = p
-                val s = 0.96f + p * 0.04f
-                scaleX = s
-                scaleY = s
-                translationY = (1f - p) * 10.dp.toPx()
-            }
-            .then(
-                if (isInteractive) {
-                    Modifier.draggable(
-                        orientation = Orientation.Horizontal,
-                        enabled = message.isDecrypted,
-                        state = rememberDraggableState { delta ->
-                            val current = dragOffset.value
-                            val resistance = if (abs(current) >= triggerPx) 0.30f else 1.0f
-                            val rawNext = current + delta * resistance
-                            val candidate = if (pullSign < 0f) {
-                                rawNext.coerceIn(-maxPullPx, 0f)
-                            } else {
-                                rawNext.coerceIn(0f, maxPullPx)
-                            }
-                            if (!triggeredSwipeHaptic && abs(candidate) >= triggerPx) {
-                                triggeredSwipeHaptic = true
-                                haptics.detent()
-                            } else if (triggeredSwipeHaptic && abs(candidate) < triggerPx * 0.85f) {
-                                triggeredSwipeHaptic = false
-                            }
-                            scope.launch { dragOffset.snapTo(candidate) }
-                        },
-                        onDragStopped = {
-                            val fireReply = abs(dragOffset.value) >= triggerPx
-                            triggeredSwipeHaptic = false
-                            scope.launch {
-                                if (fireReply && message.isDecrypted) {
-                                    haptics.confirm()
-                                    onReplyToMessage(message)
-                                }
-                                dragOffset.animateTo(0f, GhostSprings.Bouncy)
-                            }
-                        }
-                    )
-                } else Modifier
-            )
+    SwipeToReplyContainer(
+        stableKey = message.id,
+        isOutgoing = isOut,
+        topGap = topGap,
+        isInteractive = isInteractive,
+        swipeEnabled = isInteractive && message.isDecrypted,
+        animateEntrance = animateEntrance,
+        onReply = { onReplyToMessage(message) }
     ) {
-        if (swipeProgress > 0.05f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(horizontal = 4.dp)
-                    .size(32.dp)
-                    .graphicsLayer {
-                        alpha = swipeProgress
-                        val iconScale = 0.65f + swipeProgress * 0.40f
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    }
-                    .clip(CircleShape)
-                    .background(if (swipeProgress >= 1f) palette.accent else palette.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = ExtraIcons.Reply,
-                    contentDescription = strings.replyPrefix,
-                    tint = if (swipeProgress >= 1f) Color.White else palette.textSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(dragOffset.value.roundToInt(), 0) },
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = align
         ) {
             val tailPaddingEnd = if (hasTail && isOut) 5.dp else 0.dp
@@ -431,7 +347,7 @@ fun MessageBubble(
                                 result = pollResult,
                                 votedOptionId = votedOptionId,
                                 isOutgoing = isOut,
-                                onVote = { optionId -> onPollVote(message.id, optionId) }
+                                onVote = { optionId -> onPollVote(content.pollId.ifBlank { message.id }, optionId) }
                             )
                         }
                         is MessageContent.PollVote -> Unit
@@ -557,6 +473,125 @@ fun MessageBubble(
 }
 
 /**
+ * Shared horizontal swipe-to-reply + optional entrance animation container for bubbles and albums.
+ */
+@Composable
+private fun SwipeToReplyContainer(
+    stableKey: String,
+    isOutgoing: Boolean,
+    topGap: androidx.compose.ui.unit.Dp,
+    isInteractive: Boolean,
+    swipeEnabled: Boolean,
+    animateEntrance: Boolean,
+    onReply: () -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val maxPullPx = with(density) { 78.dp.toPx() }
+    val triggerPx = with(density) { 44.dp.toPx() }
+    val dragOffset = remember(stableKey) { Animatable(0f) }
+    var triggeredSwipeHaptic by remember(stableKey) { mutableStateOf(false) }
+
+    val enterProgress = remember(stableKey) { Animatable(if (animateEntrance && isInteractive) 0f else 1f) }
+    LaunchedEffect(stableKey, isInteractive) {
+        if (isInteractive && enterProgress.value < 1f) {
+            enterProgress.animateTo(1f, tween(180, easing = FastOutSlowInEasing))
+        }
+    }
+
+    val swipeProgress = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
+    val pullSign = if (isRtl) 1f else -1f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = topGap, bottom = 1.5.dp)
+            .graphicsLayer {
+                val p = enterProgress.value
+                alpha = p
+                val s = 0.96f + p * 0.04f
+                scaleX = s
+                scaleY = s
+                translationY = (1f - p) * 10.dp.toPx()
+            }
+            .then(
+                if (isInteractive) {
+                    Modifier.draggable(
+                        orientation = Orientation.Horizontal,
+                        enabled = swipeEnabled,
+                        state = rememberDraggableState { delta ->
+                            val current = dragOffset.value
+                            val resistance = if (abs(current) >= triggerPx) 0.30f else 1.0f
+                            val rawNext = current + delta * resistance
+                            val candidate = if (pullSign < 0f) {
+                                rawNext.coerceIn(-maxPullPx, 0f)
+                            } else {
+                                rawNext.coerceIn(0f, maxPullPx)
+                            }
+                            if (!triggeredSwipeHaptic && abs(candidate) >= triggerPx) {
+                                triggeredSwipeHaptic = true
+                                haptics.detent()
+                            } else if (triggeredSwipeHaptic && abs(candidate) < triggerPx * 0.85f) {
+                                triggeredSwipeHaptic = false
+                            }
+                            scope.launch { dragOffset.snapTo(candidate) }
+                        },
+                        onDragStopped = {
+                            val fireReply = abs(dragOffset.value) >= triggerPx
+                            triggeredSwipeHaptic = false
+                            scope.launch {
+                                if (fireReply && swipeEnabled) {
+                                    haptics.confirm()
+                                    onReply()
+                                }
+                                dragOffset.animateTo(0f, GhostSprings.Bouncy)
+                            }
+                        }
+                    )
+                } else Modifier
+            )
+    ) {
+        if (swipeProgress > 0.05f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(horizontal = 4.dp)
+                    .size(32.dp)
+                    .graphicsLayer {
+                        alpha = swipeProgress
+                        val iconScale = 0.65f + swipeProgress * 0.40f
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+                    .clip(CircleShape)
+                    .background(if (swipeProgress >= 1f) palette.accent else palette.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = ExtraIcons.Reply,
+                    contentDescription = strings.replyPrefix,
+                    tint = if (swipeProgress >= 1f) Color.White else palette.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = dragOffset.value },
+            contentAlignment = if (isOutgoing) Alignment.CenterEnd else Alignment.CenterStart,
+            content = content
+        )
+    }
+}
+
+/**
  * Grouped Telegram-style 2..4+ photo album mosaic bubble for consecutive ImageMedia messages.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -565,6 +600,9 @@ fun MediaAlbumBubble(
     messages: List<ChatMessage>,
     position: BubblePosition = BubblePosition.SINGLE,
     nowMs: Long = System.currentTimeMillis(),
+    isHighlighted: Boolean = false,
+    animateEntrance: Boolean = false,
+    onReplyToMessage: (ChatMessage) -> Unit = {},
     onOpenImage: (message: ChatMessage, bytes: ByteArray, title: String) -> Unit,
     onLongPressMenu: (ChatMessage) -> Unit
 ) {
@@ -573,18 +611,25 @@ fun MediaAlbumBubble(
     val lead = messages.firstOrNull() ?: return
     val tailMsg = messages.last()
     val isOut = lead.isOutgoing
-    val align = if (isOut) Alignment.End else Alignment.Start
-    val bubbleBg = if (isOut) palette.bubbleOutgoing else palette.bubbleIncoming
+    val baseBubbleBg = if (isOut) palette.bubbleOutgoing else palette.bubbleIncoming
+    val bubbleBg by animateColorAsState(
+        targetValue = if (isHighlighted) palette.accent.copy(alpha = if (isOut) 0.42f else 0.24f) else baseBubbleBg,
+        animationSpec = tween(260),
+        label = "AlbumHighlightFlash"
+    )
     val shape = groupedBubbleShape(isOutgoing = isOut, position = position)
     val topGap = if (position == BubblePosition.SINGLE || position == BubblePosition.FIRST) 5.dp else 1.5.dp
     val shown = messages.take(4)
     val overflow = (messages.size - 4).coerceAtLeast(0)
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = topGap, bottom = 1.5.dp),
-        horizontalAlignment = align
+    SwipeToReplyContainer(
+        stableKey = lead.id,
+        isOutgoing = isOut,
+        topGap = topGap,
+        isInteractive = true,
+        swipeEnabled = true,
+        animateEntrance = animateEntrance,
+        onReply = { onReplyToMessage(lead) }
     ) {
         Box(
             modifier = Modifier

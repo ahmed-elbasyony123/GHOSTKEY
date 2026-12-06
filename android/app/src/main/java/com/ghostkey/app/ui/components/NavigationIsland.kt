@@ -70,8 +70,8 @@ fun NavigationIsland(
             .padding(horizontal = 24.dp, vertical = 12.dp)
             .navigationBarsPadding(),
         shape = RoundedCornerShape(32.dp),
-        color = palette.frostedBar,
-        shadowElevation = 12.dp,
+        color = palette.navIsland,
+        shadowElevation = 10.dp,
         tonalElevation = 0.dp
     ) {
         BoxWithConstraints(
@@ -211,7 +211,7 @@ private fun RowScope.IslandNavItem(
                             .size(8.dp)
                             .clip(CircleShape)
                             .background(palette.connecting)
-                            .border(1.dp, palette.frostedBar, CircleShape)
+                            .border(1.dp, palette.navIsland, CircleShape)
                     )
                 }
             }

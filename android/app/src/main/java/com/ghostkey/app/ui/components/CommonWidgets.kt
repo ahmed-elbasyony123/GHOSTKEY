@@ -12,7 +12,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -324,13 +323,11 @@ fun SettingsActionRow(
 ) {
     val palette = GhostTheme.colors
     val haptics = rememberGhostHaptics()
-    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressBounce(interactionSource, pressedScale = 0.97f)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(interactionSource = interactionSource, indication = LocalIndicationOrNull(), onClick = {
+            .clickable(onClick = {
                 haptics.tap()
                 onClick()
             })
@@ -377,12 +374,10 @@ fun SettingsActionRow(
 }
 
 @Composable
-private fun LocalIndicationOrNull() = LocalIndication.current
-
-@Composable
 fun SettingsDivider() {
     HorizontalDivider(
-        color = GhostTheme.colors.divider,
+        thickness = 0.5.dp,
+        color = GhostTheme.colors.divider.copy(alpha = 0.45f),
         modifier = Modifier.padding(start = 48.dp, top = 2.dp, bottom = 2.dp)
     )
 }

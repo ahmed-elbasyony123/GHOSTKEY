@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.GhostSprings
-import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import kotlinx.coroutines.Dispatchers
@@ -369,12 +368,10 @@ private fun FileShortcutRow(
     onClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
-    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressBounce(interaction, pressedScale = 0.98f)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

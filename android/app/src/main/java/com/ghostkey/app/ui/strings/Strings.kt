@@ -147,6 +147,7 @@ class AppStrings(values: Map<String, String>) {
     // Profile
     val profileTitle: String get() = values.getValue("profileTitle")
     val editAvatarHint: String get() = values.getValue("editAvatarHint")
+    val changePhotoBtn: String get() = values.getValue("changePhotoBtn")
     val dropIdLabel: String get() = values.getValue("dropIdLabel")
     val fingerprintLabel: String get() = values.getValue("fingerprintLabel")
     val myQrButton: String get() = values.getValue("myQrButton")
@@ -484,6 +485,7 @@ val EnStrings = AppStrings(mapOf(
 
     "profileTitle" to "Profile",
     "editAvatarHint" to "Tap avatar to set photo (EXIF stripped)",
+    "changePhotoBtn" to "Change Photo",
     "dropIdLabel" to "Drop ID",
     "fingerprintLabel" to "PGP Fingerprint",
     "myQrButton" to "My Contact QR",
@@ -817,6 +819,7 @@ val ArStrings = AppStrings(mapOf(
 
     "profileTitle" to "الملف الشخصي",
     "editAvatarHint" to "اضغط على الصورة لتغييرها (بدون بيانات EXIF)",
+    "changePhotoBtn" to "تغيير الصورة",
     "dropIdLabel" to "معرّف الاستقبال (Drop ID)",
     "fingerprintLabel" to "بصمة المفتاح (Fingerprint)",
     "myQrButton" to "كود QR الخاص بي",

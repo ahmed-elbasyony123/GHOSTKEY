@@ -39,12 +39,13 @@ import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.GhostDialogCard
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.components.SettingsActionRow
 import com.ghostkey.app.ui.components.SettingsDivider
 import com.ghostkey.app.ui.components.SettingsSectionCard
 import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
-import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
@@ -62,8 +63,8 @@ fun ProfileScreen(
     onCopyFingerprint: () -> Unit,
     onCopyPublicKey: () -> Unit,
     onShowMyQr: () -> Unit,
+    onQuickPair: () -> Unit,
     onPairContactQr: () -> Unit,
-    onOpenOfflineShare: () -> Unit,
     onEmergencyPanic: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -75,6 +76,7 @@ fun ProfileScreen(
     var editingAlias by remember(userAlias) { mutableStateOf(userAlias) }
     var isEditingName by remember { mutableStateOf(false) }
     var showPanicConfirm by remember { mutableStateOf(false) }
+    var showAvatarSheet by remember { mutableStateOf(false) }
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -115,7 +117,6 @@ fun ProfileScreen(
             color = palette.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .staggeredEntrance(0)
                 .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
         ) {
             Column(
@@ -127,8 +128,12 @@ fun ProfileScreen(
                         .pressBounce(avatarInteraction, pressedScale = 0.92f)
                         .clickable(interactionSource = avatarInteraction, indication = null) {
                             haptics.tap()
-                            MainActivity.isExternalPickerActive = true
-                            avatarPicker.launch("image/*")
+                            if (!myAvatarBase64.isNullOrBlank()) {
+                                showAvatarSheet = true
+                            } else {
+                                MainActivity.isExternalPickerActive = true
+                                avatarPicker.launch("image/*")
+                            }
                         }
                 ) {
                     AvatarView(
@@ -235,17 +240,17 @@ fun ProfileScreen(
                         modifier = Modifier.weight(1f)
                     )
                     ProfileQuickActionTile(
+                        icon = AppIcons.Handshake,
+                        label = strings.quickPairAction,
+                        tint = palette.accent,
+                        onClick = { haptics.tap(); onQuickPair() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileQuickActionTile(
                         icon = AppIcons.QrCodeScanner,
                         label = strings.scanQrButton,
                         tint = palette.connected,
                         onClick = { haptics.tap(); onPairContactQr() },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProfileQuickActionTile(
-                        icon = AppIcons.Wifi,
-                        label = strings.offlineApkShareButton,
-                        tint = palette.accent,
-                        onClick = { haptics.tap(); onOpenOfflineShare() },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -255,8 +260,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         SettingsSectionCard(
-            title = strings.cryptoIdentityGroup.uppercase(),
-            modifier = Modifier.staggeredEntrance(1)
+            title = strings.cryptoIdentityGroup.uppercase()
         ) {
             Row(
                 modifier = Modifier
@@ -337,12 +341,46 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .staggeredEntrance(2)
                 .pressBounce(panicInteraction, pressedScale = 0.96f)
         ) {
             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(strings.panicWipeButton, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        }
+    }
+
+    if (showAvatarSheet) {
+        GhostModalSheet(
+            onDismiss = { showAvatarSheet = false },
+            title = userAlias.ifBlank { strings.appName }
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                AvatarView(
+                    title = userAlias.ifBlank { strings.appName },
+                    seed = myPgpKeys?.dropId ?: userAlias,
+                    avatarBase64 = myAvatarBase64,
+                    isVerifiedRing = true,
+                    size = 148.dp
+                )
+                Text(
+                    text = strings.editAvatarHint,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+                PrimaryActionButton(
+                    text = strings.changePhotoBtn,
+                    onClick = {
+                        showAvatarSheet = false
+                        MainActivity.isExternalPickerActive = true
+                        avatarPicker.launch("image/*")
+                    }
+                )
+            }
         }
     }
 

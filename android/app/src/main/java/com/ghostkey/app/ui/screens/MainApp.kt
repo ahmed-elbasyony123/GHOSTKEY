@@ -129,8 +129,10 @@ internal fun MainApp(
                         strings.unverifiedRequestNotice
                     } else if (activeContact?.outgoingRequestPending == true) {
                         strings.waitingForContactAcceptance
+                    } else if (activeContact?.isVerified == true) {
+                        "${strings.peerVerifiedBadge} · ${strings.directSessionSubtitle}"
                     } else {
-                        "${(activeContact?.fingerprint ?: "").take(8)} · ${strings.directSessionSubtitle}"
+                        strings.directSessionSubtitle
                     }
                     val otherContacts = remember(state.contacts, activeContact) {
                         state.contacts.filter { it.dropId != activeContact?.dropId && !it.isSelfChat }
@@ -215,8 +217,6 @@ internal fun MainApp(
                         allowContactRequests = state.allowContactRequests,
                         allowUnverifiedMessages = state.allowUnverifiedMessages,
                         scrambleKeypad = state.scrambleKeypad,
-                        contactRequests = state.contactRequests,
-                        requestMessages = allMessages.filter { it.isUnverifiedRequest },
                         language = state.language,
                         themeMode = state.themeMode,
                         relayStatus = state.relayStatus,
@@ -226,7 +226,6 @@ internal fun MainApp(
                         onToggleAllowContactRequests = viewModel::setAllowContactRequests,
                         onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
                         onToggleScrambleKeypad = viewModel::setScrambleKeypad,
-                        onOpenContactRequest = viewModel::selectContactRequest,
                         onOpenSecurityDiagnostics = { viewModel.setShowSecurityDiagnostics(true) },
                         onShowToast = { msg, isErr -> toastState.show(msg, isErr) },
                         onSaveSettings = viewModel::saveAllSettings,
@@ -273,8 +272,8 @@ internal fun MainApp(
                             }
                         },
                         onShowMyQr = { viewModel.setShowMyQrDialog(true) },
+                        onQuickPair = { viewModel.openQuickPairDialog(0) },
                         onPairContactQr = { viewModel.setShowPairContactDialog(true) },
-                        onOpenOfflineShare = { showOfflineShareDialog = true },
                         onEmergencyPanic = {
                             GhostBitmapCache.clear()
                             onEmergencyPanic()

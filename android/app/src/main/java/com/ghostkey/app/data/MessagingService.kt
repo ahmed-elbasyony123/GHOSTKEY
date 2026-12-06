@@ -59,6 +59,85 @@ internal class MessagingService(
         private const val MAX_SEEN_IDS = 2000
         private const val MAX_SENT_CIPHERTEXT_HASHES = 1000
         private const val MAX_OUTBOX_SIZE = 128
+
+        internal fun buildContactPolicyPayload(
+            recipientDropId: String,
+            policy: String,
+            userAlias: String
+        ): ByteArray = WireFormat.buildProfileUpdate(
+            contactPolicy = policy,
+            policyForDropId = recipientDropId,
+            senderAlias = userAlias.ifBlank { null }
+        )
+
+        internal fun decodeWireContent(wire: WireMessage?, rawPlainBytes: ByteArray): MessageContent {
+            if (wire == null) {
+                if (WireFormat.isStructuredEnvelope(rawPlainBytes)) {
+                    return MessageContent.Text("⚠️ This message is not supported on your version of GhostKey.")
+                }
+                return MessageContent.Text(String(rawPlainBytes, Charsets.UTF_8))
+            }
+            return when {
+                wire.isGroupInvite -> MessageContent.GroupInvite(
+                    groupId = wire.groupId ?: "",
+                    groupName = wire.groupName ?: "Encrypted Group",
+                    groupDropId = wire.groupDropId ?: "",
+                    groupReadToken = wire.groupReadToken ?: "",
+                    sharedKey = wire.sharedKey ?: "",
+                    members = wire.groupMembers.orEmpty()
+                )
+                wire.isIntroduction -> MessageContent.ContactIntro(
+                    alias = wire.introAlias ?: "Peer",
+                    dropId = wire.introDropId ?: "",
+                    armoredKey = wire.introArmoredKey ?: "",
+                    safetyCode = wire.introSafetyCode
+                )
+                wire.isProfileUpdate -> MessageContent.ProfileUpdate(
+                    alias = wire.profileAlias,
+                    avatarHash = wire.avatarHash,
+                    avatarBytes = wire.avatarBase64?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+                )
+                wire.isGroupControl -> MessageContent.GroupControl(
+                    groupId = wire.groupId ?: "",
+                    action = wire.groupControlAction ?: "",
+                    targetDropId = wire.groupControlTargetDropId,
+                    newSharedKey = wire.groupControlNewKey
+                )
+                wire.isClearChat -> MessageContent.ClearChat
+                wire.isContactRequest -> MessageContent.ContactRequest(
+                    alias = wire.requestAlias ?: "Peer",
+                    dropId = wire.requestDropId ?: "",
+                    fingerprint = wire.requestFingerprint ?: "",
+                    publicKeyArmored = wire.requestPublicKeyArmored ?: "",
+                    avatarHash = wire.avatarHash,
+                    avatarBase64 = wire.avatarBase64
+                )
+                wire.isPoll -> MessageContent.Poll(
+                    question = wire.pollQuestion ?: "",
+                    options = wire.pollOptions.orEmpty().map { (id, text) ->
+                        MessageContent.PollOption(id, text)
+                    },
+                    pollId = wire.pollId ?: wire.msgId ?: ""
+                )
+                wire.isPollVote -> MessageContent.PollVote(
+                    pollId = wire.pollId ?: "",
+                    optionId = wire.pollOptionId ?: ""
+                )
+                wire.isMedia -> {
+                    val mimeType = wire.mimeType ?: "application/octet-stream"
+                    val filename = wire.filename ?: "attachment"
+                    val raw = runCatching { WireFormat.decodeMediaData(wire) }.getOrDefault(ByteArray(0))
+                    when {
+                        mimeType.startsWith("image/") -> MessageContent.ImageMedia(mimeType, filename, raw)
+                        mimeType.startsWith("audio/") -> MessageContent.AudioNote(
+                            mimeType, filename, raw, MediaSanitizer.extractAudioDurationMs(raw)
+                        )
+                        else -> MessageContent.FileMedia(mimeType, filename, raw.size, raw)
+                    }
+                }
+                else -> MessageContent.Text(wire.text ?: String(rawPlainBytes, Charsets.UTF_8))
+            }
+        }
     }
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -379,74 +458,6 @@ internal class MessagingService(
         }
     }
 
-    private fun decodeWireContent(wire: WireMessage?, rawPlainBytes: ByteArray): MessageContent {
-        if (wire == null) {
-            if (WireFormat.isStructuredEnvelope(rawPlainBytes)) {
-                return MessageContent.Text("⚠️ This message is not supported on your version of GhostKey.")
-            }
-            return MessageContent.Text(String(rawPlainBytes, Charsets.UTF_8))
-        }
-        return when {
-            wire.isGroupInvite -> MessageContent.GroupInvite(
-                groupId = wire.groupId ?: "",
-                groupName = wire.groupName ?: "Encrypted Group",
-                groupDropId = wire.groupDropId ?: "",
-                groupReadToken = wire.groupReadToken ?: "",
-                sharedKey = wire.sharedKey ?: "",
-                members = wire.groupMembers.orEmpty()
-            )
-            wire.isIntroduction -> MessageContent.ContactIntro(
-                alias = wire.introAlias ?: "Peer",
-                dropId = wire.introDropId ?: "",
-                armoredKey = wire.introArmoredKey ?: "",
-                safetyCode = wire.introSafetyCode
-            )
-            wire.isProfileUpdate -> MessageContent.ProfileUpdate(
-                alias = wire.profileAlias,
-                avatarHash = wire.avatarHash,
-                avatarBytes = wire.avatarBase64?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-            )
-            wire.isGroupControl -> MessageContent.GroupControl(
-                groupId = wire.groupId ?: "",
-                action = wire.groupControlAction ?: "",
-                targetDropId = wire.groupControlTargetDropId,
-                newSharedKey = wire.groupControlNewKey
-            )
-            wire.isClearChat -> MessageContent.ClearChat
-            wire.isContactRequest -> MessageContent.ContactRequest(
-                alias = wire.requestAlias ?: "Peer",
-                dropId = wire.requestDropId ?: "",
-                fingerprint = wire.requestFingerprint ?: "",
-                publicKeyArmored = wire.requestPublicKeyArmored ?: "",
-                avatarHash = wire.avatarHash,
-                avatarBase64 = wire.avatarBase64
-            )
-            wire.isPoll -> MessageContent.Poll(
-                question = wire.pollQuestion ?: "",
-                options = wire.pollOptions.orEmpty().map { (id, text) ->
-                    MessageContent.PollOption(id, text)
-                }
-            )
-            wire.isPollVote -> MessageContent.PollVote(
-                pollId = wire.pollId ?: "",
-                optionId = wire.pollOptionId ?: ""
-            )
-            wire.isMedia -> {
-                val mimeType = wire.mimeType ?: "application/octet-stream"
-                val filename = wire.filename ?: "attachment"
-                val raw = runCatching { WireFormat.decodeMediaData(wire) }.getOrDefault(ByteArray(0))
-                when {
-                    mimeType.startsWith("image/") -> MessageContent.ImageMedia(mimeType, filename, raw)
-                    mimeType.startsWith("audio/") -> MessageContent.AudioNote(
-                        mimeType, filename, raw, MediaSanitizer.extractAudioDurationMs(raw)
-                    )
-                    else -> MessageContent.FileMedia(mimeType, filename, raw.size, raw)
-                }
-            }
-            else -> MessageContent.Text(wire.text ?: String(rawPlainBytes, Charsets.UTF_8))
-        }
-    }
-
     suspend fun sendText(
         target: ChatTarget,
         text: String,
@@ -473,18 +484,20 @@ internal class MessagingService(
         val groupId = (target as? ChatTarget.Group)?.group?.id
         val pollId = WireFormat.randomHex16()
         val options = optionTexts.map { MessageContent.PollOption(WireFormat.randomHex16(), it.trim()) }
-        val payload = WireFormat.buildPoll(
-            question,
-            options.map { it.id to it.text },
-            userAlias,
-            groupId,
-            ttl,
-            pollId
-        )
+        val payload = runCatching {
+            WireFormat.buildPoll(
+                question,
+                options.map { it.id to it.text },
+                userAlias,
+                groupId,
+                ttl,
+                pollId
+            )
+        }.getOrElse { return@withContext Result.failure(it) }
         sendBuiltPayload(
             target = target,
             payload = payload,
-            content = MessageContent.Poll(question.trim(), options),
+            content = MessageContent.Poll(question.trim(), options, pollId),
             myKeys = myKeys,
             userAlias = userAlias,
             msgId = pollId,
@@ -502,7 +515,9 @@ internal class MessagingService(
         val ttl = (target as? ChatTarget.Direct)?.contact?.disappearingTtlSeconds
         val groupId = (target as? ChatTarget.Group)?.group?.id
         val msgId = WireFormat.randomHex16()
-        val payload = WireFormat.buildPollVote(pollId, optionId, userAlias, groupId, ttl, msgId)
+        val payload = runCatching {
+            WireFormat.buildPollVote(pollId, optionId, userAlias, groupId, ttl, msgId)
+        }.getOrElse { return@withContext Result.failure(it) }
         sendBuiltPayload(
             target = target,
             payload = payload,
@@ -743,10 +758,10 @@ internal class MessagingService(
         policy: String,
         userAlias: String
     ): Result<DeliveryState> = withContext(Dispatchers.Default) {
-        val payload = WireFormat.buildProfileUpdate(
-            contactPolicy = policy,
-            policyForDropId = myKeys.dropId,
-            senderAlias = userAlias.ifBlank { null }
+        val payload = buildContactPolicyPayload(
+            recipientDropId = recipientDropId,
+            policy = policy,
+            userAlias = userAlias
         )
         runCatching {
             val (_, delivery) = encryptAndSendDirect(

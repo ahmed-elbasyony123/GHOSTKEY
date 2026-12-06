@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,10 +45,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,6 +76,7 @@ import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
 import com.ghostkey.app.data.calculatePollResults
 import com.ghostkey.app.data.localPollVoteOptionId
+import com.ghostkey.app.data.resolvedPollId
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.BubblePosition
@@ -216,7 +220,6 @@ fun ChatViewScreen(
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var mediaViewerItems by remember { mutableStateOf<List<MediaViewerContent>>(emptyList()) }
     var mediaViewerStartIndex by remember { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
     val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isPollVote) }
 
     val chatMediaGallery = remember(visibleMessages, chatTitle, strings.youLabel) {
@@ -246,10 +249,15 @@ fun ChatViewScreen(
 
     val messagesById = remember(messages) { messages.associateBy { it.id } }
     val pollResults = remember(messages) { calculatePollResults(messages) }
+    val initialKnownIds = remember(chatId) { visibleMessages.mapTo(HashSet()) { it.id } }
+    val animatedOnceIds = remember(chatId) { HashSet<String>() }
 
     val renderItems = remember(visibleMessages, strings.todayLabel, strings.yesterdayLabel) {
         buildChatRenderItems(visibleMessages, strings.todayLabel, strings.yesterdayLabel)
     }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (renderItems.size - 1).coerceAtLeast(0)
+    )
 
     val hasExpiring = remember(messages) { messages.any { it.expiresAt != null } }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -265,6 +273,7 @@ fun ChatViewScreen(
     // Smart auto-scroll + unread count while scrolled up
     var lastSeenCount by remember(chatId) { mutableIntStateOf(visibleMessages.size) }
     var unseenWhileScrolledUp by remember(chatId) { mutableIntStateOf(0) }
+    var didInitialAnchor by remember(chatId) { mutableStateOf(false) }
 
     val isNearBottom by remember {
         derivedStateOf {
@@ -281,12 +290,24 @@ fun ChatViewScreen(
         if (isNearBottom) unseenWhileScrolledUp = 0
     }
 
-    LaunchedEffect(visibleMessages.size, renderItems.size) {
+    val imeDensity = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(imeDensity)
+    LaunchedEffect(imeBottomPx) {
+        if (imeBottomPx > 0 && isNearBottom && renderItems.isNotEmpty()) {
+            listState.scrollToItem(renderItems.lastIndex)
+        }
+    }
+
+    LaunchedEffect(chatId, visibleMessages.size, renderItems.size) {
         if (renderItems.isNotEmpty()) {
             val added = (visibleMessages.size - lastSeenCount).coerceAtLeast(0)
             lastSeenCount = visibleMessages.size
             val latest = visibleMessages.lastOrNull()
-            if (isNearBottom || latest?.isOutgoing == true || added == 0) {
+            if (!didInitialAnchor) {
+                didInitialAnchor = true
+                listState.scrollToItem(renderItems.lastIndex)
+                unseenWhileScrolledUp = 0
+            } else if (isNearBottom || latest?.isOutgoing == true || added == 0) {
                 listState.animateScrollToItem(renderItems.lastIndex)
                 unseenWhileScrolledUp = 0
             } else {
@@ -664,10 +685,17 @@ fun ChatViewScreen(
                                         DatePillRow(label = item.dayLabel)
                                     }
                                     is ChatRenderItem.AlbumCluster -> {
+                                        val albumHighlighted = item.messages.any { it.id == highlightedMessageId }
+                                        val albumAnimate = item.messages.firstOrNull()?.let {
+                                            it.id !in initialKnownIds && animatedOnceIds.add(it.id)
+                                        } ?: false
                                         MediaAlbumBubble(
                                             messages = item.messages,
                                             position = item.position,
                                             nowMs = nowMs,
+                                            isHighlighted = albumHighlighted,
+                                            animateEntrance = albumAnimate,
+                                            onReplyToMessage = { replyingTo = it },
                                             onOpenImage = { msg, bytes, title ->
                                                 val time = GhostKeyUtils.formatClockTime(msg.timestamp)
                                                 val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
@@ -678,6 +706,8 @@ fun ChatViewScreen(
                                     }
                                     is ChatRenderItem.SingleBubble -> {
                                         val msg = item.message
+                                        val msgPollId = msg.resolvedPollId()
+                                        val shouldAnimate = msg.id !in initialKnownIds && animatedOnceIds.add(msg.id)
                                         MessageBubble(
                                             message = msg,
                                             position = item.position,
@@ -685,6 +715,7 @@ fun ChatViewScreen(
                                             playbackState = playbackState,
                                             nowMs = nowMs,
                                             isHighlighted = highlightedMessageId == msg.id,
+                                            animateEntrance = shouldAnimate,
                                             onManualDecrypt = { onManualDecrypt(msg) },
                                             onAudioPlayPause = onAudioPlayPause,
                                             onAudioSeek = onAudioSeek,
@@ -693,8 +724,8 @@ fun ChatViewScreen(
                                             onJumpToMessage = ::jumpToMessage,
                                             onFileClick = { messageInfoTarget = it },
                                             onAcceptIntroduction = onAcceptIntroduction,
-                                            pollResult = pollResults[msg.id] ?: PollResult(emptyMap(), 0),
-                                            votedOptionId = localPollVoteOptionId(messages, msg.id),
+                                            pollResult = msgPollId?.let { pollResults[it] } ?: PollResult(emptyMap(), 0),
+                                            votedOptionId = msgPollId?.let { localPollVoteOptionId(messages, it) },
                                             onPollVote = onPollVote,
                                             onOpenImage = { bytes, title ->
                                                 val time = GhostKeyUtils.formatClockTime(msg.timestamp)
@@ -745,7 +776,7 @@ fun ChatViewScreen(
                                         }
                                     },
                                     shape = CircleShape,
-                                    color = palette.frostedBar,
+                                    color = palette.surfaceElevated,
                                     shadowElevation = 6.dp,
                                     modifier = Modifier
                                         .padding(top = if (unseenWhileScrolledUp > 0) 8.dp else 0.dp)
@@ -831,6 +862,7 @@ fun ChatViewScreen(
 
                 val canCompose = (!isMessageRequest || canReplyToMessageRequest) &&
                     (!isOutgoingRequestPending || canSendUnverified)
+                HorizontalDivider(color = palette.divider.copy(alpha = 0.5f), thickness = 0.5.dp)
                 if (canCompose) {
                     ChatComposerBar(
                         inputText = inputText,
@@ -866,7 +898,7 @@ fun ChatViewScreen(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxHeight()
-                .width(24.dp)
+                .width(32.dp)
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = mediaViewerItems.isEmpty() && contextMenuMessage == null &&
@@ -1067,58 +1099,58 @@ private fun ChatWallpaperCanvas(
     tint: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val step = 68.dp.toPx()
-        val stroke = Stroke(width = 1.25.dp.toPx())
-        val cols = (size.width / step).toInt() + 2
-        val rows = (size.height / step).toInt() + 2
-        for (row in 0..rows) {
-            val rowOffset = if (row % 2 == 0) 0f else step * 0.5f
-            for (col in -1..cols) {
-                val cx = col * step + rowOffset
-                val cy = row * step
-                when ((row * 3 + col).mod(4)) {
-                    0 -> {
-                        // Subtle Tor onion ring motif
-                        drawCircle(tint, radius = 10.dp.toPx(), center = Offset(cx, cy), style = stroke)
-                        drawCircle(tint, radius = 5.5.dp.toPx(), center = Offset(cx, cy), style = stroke)
-                    }
-                    1 -> {
-                        // Subtle minimalist lock motif
-                        val w = 11.dp.toPx()
-                        val h = 8.5.dp.toPx()
-                        drawArc(
-                            color = tint,
-                            startAngle = 180f,
-                            sweepAngle = 180f,
-                            useCenter = false,
-                            topLeft = Offset(cx - w * 0.3f, cy - h * 0.9f),
-                            size = Size(w * 0.6f, h * 0.9f),
-                            style = stroke
-                        )
-                        drawRoundRect(
-                            color = tint,
-                            topLeft = Offset(cx - w / 2f, cy - h * 0.35f),
-                            size = Size(w, h),
-                            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
-                            style = stroke
-                        )
-                    }
-                    2 -> {
-                        // Subtle key motif
-                        drawCircle(tint, radius = 4.5.dp.toPx(), center = Offset(cx - 5.dp.toPx(), cy), style = stroke)
-                        drawLine(tint, Offset(cx - 0.5.dp.toPx(), cy), Offset(cx + 8.dp.toPx(), cy), strokeWidth = stroke.width)
-                        drawLine(tint, Offset(cx + 5.dp.toPx(), cy), Offset(cx + 5.dp.toPx(), cy + 3.dp.toPx()), strokeWidth = stroke.width)
-                    }
-                    else -> {
-                        // Subtle Owly geometric eyes motif
-                        drawCircle(tint, radius = 4.2.dp.toPx(), center = Offset(cx - 4.2.dp.toPx(), cy), style = stroke)
-                        drawCircle(tint, radius = 4.2.dp.toPx(), center = Offset(cx + 4.2.dp.toPx(), cy), style = stroke)
+    Box(
+        modifier = modifier.drawWithCache {
+            val step = 88.dp.toPx()
+            val stroke = Stroke(width = 1.dp.toPx())
+            onDrawBehind {
+                val cols = (size.width / step).toInt() + 2
+                val rows = (size.height / step).toInt() + 2
+                for (row in 0..rows) {
+                    val rowOffset = if (row % 2 == 0) 0f else step * 0.5f
+                    for (col in -1..cols) {
+                        val cx = col * step + rowOffset
+                        val cy = row * step
+                        when ((row * 3 + col).mod(4)) {
+                            0 -> {
+                                drawCircle(tint, radius = 9.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                                drawCircle(tint, radius = 4.8.dp.toPx(), center = Offset(cx, cy), style = stroke)
+                            }
+                            1 -> {
+                                val w = 10.dp.toPx()
+                                val h = 7.8.dp.toPx()
+                                drawArc(
+                                    color = tint,
+                                    startAngle = 180f,
+                                    sweepAngle = 180f,
+                                    useCenter = false,
+                                    topLeft = Offset(cx - w * 0.3f, cy - h * 0.9f),
+                                    size = Size(w * 0.6f, h * 0.9f),
+                                    style = stroke
+                                )
+                                drawRoundRect(
+                                    color = tint,
+                                    topLeft = Offset(cx - w / 2f, cy - h * 0.35f),
+                                    size = Size(w, h),
+                                    cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+                                    style = stroke
+                                )
+                            }
+                            2 -> {
+                                drawCircle(tint, radius = 4.dp.toPx(), center = Offset(cx - 4.5.dp.toPx(), cy), style = stroke)
+                                drawLine(tint, Offset(cx - 0.5.dp.toPx(), cy), Offset(cx + 7.dp.toPx(), cy), strokeWidth = stroke.width)
+                                drawLine(tint, Offset(cx + 4.5.dp.toPx(), cy), Offset(cx + 4.5.dp.toPx(), cy + 2.5.dp.toPx()), strokeWidth = stroke.width)
+                            }
+                            else -> {
+                                drawCircle(tint, radius = 3.8.dp.toPx(), center = Offset(cx - 3.8.dp.toPx(), cy), style = stroke)
+                                drawCircle(tint, radius = 3.8.dp.toPx(), center = Offset(cx + 3.8.dp.toPx(), cy), style = stroke)
+                            }
+                        }
                     }
                 }
             }
         }
-    }
+    )
 }
 
 @Composable
@@ -1138,7 +1170,7 @@ private fun DateHeaderBadge(label: String) {
     val palette = GhostTheme.colors
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = palette.frostedBar,
+        color = palette.surfaceElevated,
         shadowElevation = 2.dp,
         modifier = Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
     ) {
@@ -1619,36 +1651,47 @@ private fun ChatComposerBar(
                         Icon(AppIcons.AttachFile, contentDescription = strings.attachmentTitle, tint = palette.textSecondary)
                     }
 
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = onInputChange,
-                        textStyle = TextStyle(
-                            fontSize = 15.sp,
-                            textDirection = TextDirection.Content
-                        ),
-                        placeholder = {
-                            Text(
-                                text = strings.messageInputPlaceholder,
-                                color = palette.textTertiary,
-                                fontSize = 14.sp,
-                                style = TextStyle(textDirection = TextDirection.Content)
-                            )
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(autoCorrect = false),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = palette.surface,
-                            unfocusedContainerColor = palette.surface,
-                            focusedBorderColor = palette.divider,
-                            unfocusedBorderColor = palette.divider.copy(alpha = 0.6f),
-                            focusedTextColor = palette.textPrimary,
-                            unfocusedTextColor = palette.textPrimary
-                        ),
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.surface,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 46.dp)
-                    )
+                            .heightIn(min = 42.dp)
+                            .border(0.5.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            BasicTextField(
+                                value = inputText,
+                                onValueChange = onInputChange,
+                                textStyle = TextStyle(
+                                    color = palette.textPrimary,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    textDirection = TextDirection.Content
+                                ),
+                                cursorBrush = SolidColor(palette.accent),
+                                maxLines = 4,
+                                keyboardOptions = KeyboardOptions(autoCorrect = false),
+                                modifier = Modifier.fillMaxWidth(),
+                                decorationBox = { innerTextField ->
+                                    if (inputText.isEmpty()) {
+                                        Text(
+                                            text = strings.messageInputPlaceholder,
+                                            color = palette.textTertiary,
+                                            fontSize = 14.5.sp,
+                                            style = TextStyle(textDirection = TextDirection.Content)
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.width(8.dp))
 

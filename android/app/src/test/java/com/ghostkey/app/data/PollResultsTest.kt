@@ -1,6 +1,7 @@
 package com.ghostkey.app.data
 
 import com.ghostkey.app.crypto.SignatureStatus
+import com.ghostkey.app.crypto.WireFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,6 +47,45 @@ class PollResultsTest {
         assertEquals(firstOption, localPollVoteOptionId(messages, pollId))
         assertFalse(hasLocalPollVote(messages, "another-poll"))
         assertEquals(null, localPollVoteOptionId(messages, "another-poll"))
+    }
+
+    @Test
+    fun incomingPollWithRelayUuidUsesWirePollIdForResultsAndVoting() {
+        val wirePollId = "0123456789abcdef0123456789abcdef"
+        val optionA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val optionB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val wire = WireFormat.parse(
+            WireFormat.buildPoll(
+                question = "Relay poll?",
+                options = listOf(optionA to "Yes", optionB to "No"),
+                pollId = wirePollId
+            )
+        )!!
+        val decodedContent = MessagingService.decodeWireContent(wire, ByteArray(0)) as MessageContent.Poll
+        val incomingPollMsg = ChatMessage(
+            id = "550e8400-e29b-41d4-a716-446655440000",
+            isOutgoing = false,
+            content = decodedContent,
+            timestamp = 10L
+        )
+        val resolvedId = incomingPollMsg.resolvedPollId()!!
+        assertEquals(wirePollId, resolvedId)
+        assertEquals(wirePollId, WireFormat.parse(WireFormat.buildPollVote(resolvedId, optionA))?.pollId)
+
+        val messages = listOf(
+            incomingPollMsg,
+            vote("peer-vote", resolvedId, optionB, "fingerprint-peer", 11L),
+            ChatMessage(
+                id = "self-vote",
+                isOutgoing = true,
+                content = MessageContent.PollVote(resolvedId, optionA),
+                timestamp = 12L
+            )
+        )
+        val result = calculatePollResults(messages)[resolvedId]
+        assertEquals(2, result?.totalVotes)
+        assertEquals(mapOf(optionA to 1, optionB to 1), result?.countsByOption)
+        assertEquals(optionA, localPollVoteOptionId(messages, resolvedId))
     }
 
     private fun vote(

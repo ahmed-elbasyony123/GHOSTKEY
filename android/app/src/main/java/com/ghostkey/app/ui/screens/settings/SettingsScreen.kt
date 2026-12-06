@@ -38,8 +38,6 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
-import com.ghostkey.app.data.ChatMessage
-import com.ghostkey.app.data.ContactRequest
 import com.ghostkey.app.net.ArtiTorManager
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.net.mesh.MeshPermissions
@@ -47,7 +45,6 @@ import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.*
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
-import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.statusColor
 import com.ghostkey.app.ui.theme.statusLabel
@@ -70,8 +67,6 @@ fun SettingsScreen(
     allowContactRequests: Boolean = true,
     allowUnverifiedMessages: Boolean = false,
     scrambleKeypad: Boolean = false,
-    contactRequests: List<ContactRequest> = emptyList(),
-    requestMessages: List<ChatMessage> = emptyList(),
     language: AppLanguage,
     themeMode: AppThemeMode,
     relayStatus: RelayStatus,
@@ -81,7 +76,6 @@ fun SettingsScreen(
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
     onToggleScrambleKeypad: (Boolean) -> Unit = {},
-    onOpenContactRequest: (String) -> Unit = {},
     onOpenSecurityDiagnostics: () -> Unit = {},
     onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onSaveSettings: (
@@ -184,7 +178,6 @@ fun SettingsScreen(
             color = palette.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .staggeredEntrance(0)
                 .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
         ) {
             Row(
@@ -226,8 +219,7 @@ fun SettingsScreen(
 
         // Appearance & Language
         SettingsSectionCard(
-            title = strings.appearanceSection,
-            modifier = Modifier.staggeredEntrance(1)
+            title = strings.appearanceSection
         ) {
             Text(strings.languageTitle, color = palette.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
             SegmentedPillToggle(
@@ -251,8 +243,7 @@ fun SettingsScreen(
 
         // Tor Network & Relay
         SettingsSectionCard(
-            title = strings.networkSection,
-            modifier = Modifier.staggeredEntrance(2)
+            title = strings.networkSection
         ) {
             Spacer(modifier = Modifier.height(4.dp))
             Row(
@@ -310,7 +301,10 @@ fun SettingsScreen(
                 title = strings.routeViaTorTitle,
                 subtitle = strings.routeViaTorSubtitle,
                 checked = useTorSocks,
-                onCheckedChange = { useTorSocks = it },
+                onCheckedChange = {
+                    useTorSocks = it
+                    commitSettings(showFeedback = false)
+                },
                 iconTint = palette.accent
             )
             Spacer(modifier = Modifier.height(10.dp))
@@ -339,8 +333,7 @@ fun SettingsScreen(
 
         // Background & Stealth
         SettingsSectionCard(
-            title = strings.notificationsSection,
-            modifier = Modifier.staggeredEntrance(3)
+            title = strings.notificationsSection
         ) {
             SettingsToggleRow(
                 icon = Icons.Default.Notifications,
@@ -365,8 +358,7 @@ fun SettingsScreen(
 
         // Privacy & Lock
         SettingsSectionCard(
-            title = strings.privacySection,
-            modifier = Modifier.staggeredEntrance(4)
+            title = strings.privacySection
         ) {
             SettingsToggleRow(
                 icon = AppIcons.Fingerprint,
@@ -435,29 +427,9 @@ fun SettingsScreen(
             )
         }
 
-        if (contactRequests.isNotEmpty()) {
-            SettingsSectionCard(
-                title = "${strings.messageRequestsTitle} (${contactRequests.size})",
-                modifier = Modifier.staggeredEntrance(5)
-            ) {
-                contactRequests.forEachIndexed { index, request ->
-                    val latest = requestMessages.lastOrNull { it.chatId == request.dropId }
-                    SettingsActionRow(
-                        icon = AppIcons.Handshake,
-                        title = request.alias,
-                        subtitle = latest?.previewText() ?: request.fingerprint.take(12),
-                        onClick = { onOpenContactRequest(request.dropId) },
-                        iconTint = palette.accent
-                    )
-                    if (index != contactRequests.lastIndex) SettingsDivider()
-                }
-            }
-        }
-
         // Cryptography & Backup
         SettingsSectionCard(
-            title = strings.cryptoBackupSection,
-            modifier = Modifier.staggeredEntrance(5)
+            title = strings.cryptoBackupSection
         ) {
             SettingsActionRow(
                 icon = AppIcons.Key,
@@ -493,8 +465,7 @@ fun SettingsScreen(
 
         // Offline Mesh (Opt-in with runtime permission checks)
         SettingsSectionCard(
-            title = strings.offlineMeshSection,
-            modifier = Modifier.staggeredEntrance(6)
+            title = strings.offlineMeshSection
         ) {
             Box(
                 modifier = Modifier
