@@ -1,0 +1,148 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --chat-bg: #e6eef6;
+  --surface: #f5f7fa;
+  --surface-variant: #ebf0f5;
+  --surface-elevated: #ffffff;
+  --frosted: rgba(255, 255, 255, 0.84);
+  --border: #dce3eb;
+  --text: #17212b;
+  --muted: #5f6f7f;
+  --tertiary: #8d9cab;
+  --accent: #2aabee;
+  --accent-strong: #1790d6;
+  --accent-soft: rgba(42, 171, 238, 0.14);
+  --ok: #22b853;
+  --warn: #f5a623;
+  --danger: #e53935;
+  --grid-dot: rgba(23, 33, 43, 0.06);
+  --hero-glow: rgba(42, 171, 238, 0.18);
+  --gold-glow: rgba(245, 166, 35, 0.16);
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1621;
+  --chat-bg: #0b121a;
+  --surface: #17212b;
+  --surface-variant: #202e3c;
+  --surface-elevated: #1e2b38;
+  --frosted: rgba(14, 22, 33, 0.84);
+  --border: #253444;
+  --text: #f5f8fa;
+  --muted: #8ea0b2;
+  --tertiary: #5b6b7c;
+  --accent: #3fa9f5;
+  --accent-strong: #22b2f5;
+  --accent-soft: rgba(63, 169, 245, 0.16);
+  --ok: #30d158;
+  --warn: #ffb020;
+  --danger: #ff453a;
+  --grid-dot: rgba(230, 240, 250, 0.055);
+  --hero-glow: rgba(34, 178, 245, 0.22);
+  --gold-glow: rgba(245, 166, 35, 0.18);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html[dir="rtl"] body {
+  font-family: var(--font-arabic), var(--font-sans), system-ui, sans-serif;
+}
+
+html[dir="ltr"] body {
+  font-family: var(--font-sans), var(--font-arabic), system-ui, sans-serif;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Subtle GhostKey topological dot grid */
+.bg-cipher-grid {
+  background-image: radial-gradient(var(--grid-dot) 1.2px, transparent 1.2px);
+  background-size: 24px 24px;
+}
+
+/* Radial spotlight tracking inside interactive cards */
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background: radial-gradient(
+    420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--accent-soft),
+    transparent 65%
+  );
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+.spotlight-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ghostkey.app",
+      "sha256_cert_fingerprints": [
+        "53:78:94:39:A7:55:12:8A:47:62:FD:04:CE:38:31:76:D4:E2:C9:FE:7D:06:9F:E8:20:E5:5C:34:C8:A2:F9:86"
+      ]
+    }
+  }
+]

@@ -1,0 +1,207 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { motion } from "framer-motion";
+import { CheckCircle2, Download, ExternalLink, FileCode2, Package, ShieldCheck } from "lucide-react";
+import { useSite } from "@/components/providers/SiteProvider";
+import { RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
+import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
+import {
+  FDROID_METADATA_URL,
+  GITHUB_LATEST_API,
+  GITHUB_RELEASES_URL,
+} from "@/lib/i18n";
+
+interface ReleaseData {
+  tag: string;
+  publishedAt: string;
+  apkUrl: string;
+  apkName: string;
+  apkSizeMb: string;
+}
+
+export default function DownloadPage() {
+  const { t, lang } = useSite();
+  const [release, setRelease] = useState<ReleaseData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch(GITHUB_LATEST_API, { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((json) => {
+        if (!active) return;
+        const assets: Array<{ name: string; browser_download_url: string; size: number }> =
+          Array.isArray(json.assets) ? json.assets : [];
+        const apk = assets.find((a) => a.name.toLowerCase().endsWith(".apk")) || assets[0];
+        if (!apk) throw new Error("No APK asset");
+        setRelease({
+          tag: json.tag_name || "latest",
+          publishedAt: json.published_at
+            ? new Date(json.published_at).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US")
+            : "-",
+          apkUrl: apk.browser_download_url,
+          apkName: apk.name,
+          apkSizeMb: `${(apk.size / (1024 * 1024)).toFixed(1)} MB`,
+        });
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setFailed(true);
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lang]);
+
+  return (
+    <div className="bg-cipher-grid">
+      <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14 space-y-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <RevealBlock className="lg:col-span-8 space-y-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-border text-xs font-bold text-accent">
+              <Download className="w-3.5 h-3.5" />
+              <span>{t.downloadPage.tag}</span>
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-text">
+              {t.downloadPage.title}
+            </h1>
+            <p className="text-sm sm:text-base text-muted leading-relaxed max-w-2xl">
+              {t.downloadPage.sub}
+            </p>
+          </RevealBlock>
+          <div className="lg:col-span-4 flex justify-center">
+            <OwlyGuardian mood="KEYGEN" size={185} interactive />
+          </div>
+        </div>
+
+        {/* Main Release Card + F-Droid Card */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <SpotlightCard className="space-y-5 flex flex-col justify-between">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-text flex items-center gap-2">
+                  <Package className="w-5 h-5 text-accent" />
+                  <span>{t.downloadPage.latestCardTitle}</span>
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-ok/15 text-ok">
+                  arm64-v8a
+                </span>
+              </div>
+
+              {loading && (
+                <div className="rounded-2xl bg-bg border border-border p-4 text-xs text-muted animate-pulse">
+                  {t.downloadPage.loadingRelease}
+                </div>
+              )}
+
+              {!loading && release && (
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl bg-bg border border-border p-3">
+                    <div className="text-[11px] text-muted">{t.downloadPage.versionLabel}</div>
+                    <div dir="ltr" className="font-mono font-bold text-sm text-accent mt-0.5">
+                      {release.tag}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-bg border border-border p-3">
+                    <div className="text-[11px] text-muted">{t.downloadPage.sizeLabel}</div>
+                    <div dir="ltr" className="font-mono font-bold text-sm text-text mt-0.5">
+                      {release.apkSizeMb}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-bg border border-border p-3">
+                    <div className="text-[11px] text-muted">{t.downloadPage.dateLabel}</div>
+                    <div className="font-bold text-xs text-text mt-1">{release.publishedAt}</div>
+                  </div>
+                </div>
+              )}
+
+              {!loading && failed && (
+                <div className="rounded-2xl bg-bg border border-border p-4 text-xs text-muted">
+                  {t.downloadPage.fallbackNote}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <motion.a
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                href={release?.apkUrl || GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm bg-accent hover:bg-[var(--accent-strong)] text-white shadow-lg transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t.downloadPage.downloadApkBtn}</span>
+              </motion.a>
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl font-semibold text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+              >
+                <span>{t.downloadPage.viewAllReleases}</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+          </SpotlightCard>
+
+          {/* F-Droid Inclusion Card */}
+          <SpotlightCard delay={0.08} className="space-y-4 flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-extrabold text-text flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-owly-gold" />
+                  <span>{t.downloadPage.fdroidTitle}</span>
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-owly-gold/15 text-owly-gold">
+                  {t.downloadPage.fdroidBadge}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-muted leading-relaxed">
+                {t.downloadPage.fdroidDesc}
+              </p>
+            </div>
+
+            <a
+              href={FDROID_METADATA_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl font-bold text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+            >
+              <FileCode2 className="w-4 h-4 text-accent" />
+              <span>{t.downloadPage.fdroidBtn}</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </SpotlightCard>
+        </div>
+
+        {/* Build from Source & Verification */}
+        <RevealBlock className="rounded-3xl bg-surface border border-border p-6 sm:p-8 space-y-4">
+          <h2 className="text-lg font-extrabold text-text flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-ok" />
+            <span>{t.downloadPage.verifyTitle}</span>
+          </h2>
+          <ul className="space-y-2.5 text-xs sm:text-sm text-muted leading-relaxed">
+            {t.downloadPage.verifySteps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+          <pre
+            dir="ltr"
+            className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 font-mono text-xs overflow-x-auto"
+          >{`git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
+cd GHOSTKEY/android
+./gradlew assembleRelease`}</pre>
+        </RevealBlock>
+      </section>
+    </div>
+  );
+}
