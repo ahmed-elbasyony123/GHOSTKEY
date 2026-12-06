@@ -38,8 +38,8 @@ fun RelayStatus.statusColor(palette: GhostKeyPalette): Color = when (this) {
     RelayStatus.BUILDING_CIRCUIT -> palette.connecting
     RelayStatus.ORBOT_NOT_RUNNING,
     RelayStatus.TIMED_OUT,
-    RelayStatus.AUTH_FAILED -> palette.error
-    RelayStatus.DISCONNECTED -> palette.textSecondary
+    RelayStatus.AUTH_FAILED,
+    RelayStatus.DISCONNECTED -> palette.error
 }
 
 fun RelayStatus.statusLabel(strings: AppStrings): String = when (this) {

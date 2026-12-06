@@ -78,6 +78,7 @@ class TorRelayClient(
     private val socketGeneration = AtomicInteger(0)
 
     @Volatile private var isSubscribed = false
+    val isLiveSubscribed: Boolean get() = isSubscribed
     @Volatile private var authFailed = false
     @Volatile private var subscriptionConfirmed = false
     @Volatile private var reconnectAttempt = 0
@@ -383,6 +384,15 @@ class TorRelayClient(
         this.isSubscribed = true
         this.authFailed = false
         this.reconnectAttempt = 0
+        startWebSocketConnection()
+    }
+
+    /** Immediately reset reconnect backoff and open a fresh socket if subscribed but not yet connected. */
+    fun reconnectNow() {
+        if (!isSubscribed || authFailed || serverBaseUrl.isBlank() || subscriptionConfirmed) return
+        reconnectAttempt = 0
+        reconnectJob?.cancel()
+        reconnectJob = null
         startWebSocketConnection()
     }
 

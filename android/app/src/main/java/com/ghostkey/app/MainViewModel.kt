@@ -24,6 +24,7 @@ import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import com.ghostkey.app.util.shredCameraCacheDirectory
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -143,6 +144,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     private var isForeground = false
     private var pendingPairUri: String? = null
+    private var settingsReconnectJob: Job? = null
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -272,6 +274,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         isForeground = true
         MainActivity.isExternalPickerActive = false
         PushNotificationManager.clearMessageNotifications(appContext)
+        val st = _uiState.value
+        if (!st.isOnboarding && !st.isLocked && st.myPgpKeys != null) {
+            torCoordinator.ensureConnectedOnResume()
+        }
     }
 
     fun onPauseActivity() {
@@ -299,7 +305,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun onAppUnlocked() {
         _uiState.value = _uiState.value.copy(isLocked = false)
         if (_uiState.value.myPgpKeys == null) bootstrapIdentity()
-        else processPendingPairUriIfReady()
+        else {
+            processPendingPairUriIfReady()
+            torCoordinator.ensureConnectedOnResume()
+        }
     }
 
     fun onDeviceLockUnavailable(): Boolean {
@@ -1148,10 +1157,28 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(newUrl)
         val cleanAlias = GhostKeyUtils.sanitizeAlias(newAlias)
         val current = _uiState.value
-        _uiState.value = current.copy(relayServerUrl = cleanUrl, userAlias = cleanAlias)
+        val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, cleanUrl)
+        _uiState.value = current.copy(
+            relayServerUrl = cleanUrl,
+            userAlias = cleanAlias,
+            useTorSocks = effectiveTor
+        )
         if (!current.ephemeralMode) {
-            identityRepo.saveRelayAndAliasPrefs(cleanUrl, cleanAlias, ephemeralMode = false, markOnboarded = true)
+            identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, current.keepAlive, false, current.lockEnabled)
             persistIdentityAsync()
+        }
+        settingsReconnectJob?.cancel()
+        if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+            settingsReconnectJob = viewModelScope.launch {
+                delay(750L)
+                if (torCoordinator.isNetworkConfigChanged(cleanUrl, effectiveTor)) {
+                    torCoordinator.applyNetworkConfig()
+                    torCoordinator.ensureTorEngineRunning()
+                    _uiState.value.myPgpKeys?.let {
+                        torCoordinator.connectOrAwaitTor(it, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
+                    }
+                }
+            }
         }
     }
 

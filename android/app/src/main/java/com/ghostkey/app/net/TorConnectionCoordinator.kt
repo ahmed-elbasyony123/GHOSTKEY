@@ -68,6 +68,7 @@ internal class TorConnectionCoordinator(
                 }
             }
             is ArtiTorState.Connected -> {
+                artiRetryCount = 0
                 socksPort = state.socksPort
                 applyNetworkConfig()
                 val params = getParams()
@@ -138,11 +139,38 @@ internal class TorConnectionCoordinator(
     ) {
         val params = getParams()
         val needTor = requiresTor(params.useTorSocks, params.relayServerUrl)
-        if (needTor && ArtiTorManager.isAvailable && latestArtiState !is ArtiTorState.Connected) {
+        val liveArti = ArtiTorManager.state.value
+        if (needTor && ArtiTorManager.isAvailable && liveArti !is ArtiTorState.Connected) {
             onRelayState(RelayStatus.BUILDING_CIRCUIT, null)
             transport.startOfflineMesh(keys.dropId, enableBle = enableBle, enableWifiDirect = enableWifiDirect)
         } else {
+            if (liveArti is ArtiTorState.Connected && socksPort != liveArti.socksPort) {
+                socksPort = liveArti.socksPort
+                applyNetworkConfig()
+            }
             connectToRelayMailbox(keys, groups, enableBle, enableWifiDirect)
+        }
+    }
+
+    /** Called when returning to foreground or unlocking PIN so stalled backoff / idle Tor recovers immediately. */
+    fun ensureConnectedOnResume() {
+        applyNetworkConfig()
+        ensureTorEngineRunning()
+        val params = getParams()
+        val keys = params.keys ?: return
+        if (params.relayServerUrl.isBlank()) return
+        val needTor = requiresTor(params.useTorSocks, params.relayServerUrl)
+        val liveArti = ArtiTorManager.state.value
+        if (!needTor || !ArtiTorManager.isAvailable || liveArti is ArtiTorState.Connected) {
+            if (liveArti is ArtiTorState.Connected && socksPort != liveArti.socksPort) {
+                socksPort = liveArti.socksPort
+                applyNetworkConfig()
+            }
+            if (transport.torClient.isLiveSubscribed) {
+                transport.torClient.reconnectNow()
+            } else {
+                connectToRelayMailbox(keys, params.groups, params.offlineBleMeshEnabled, params.offlineWifiDirectEnabled)
+            }
         }
     }
 

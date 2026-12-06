@@ -5,6 +5,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 sealed class ArtiTorState {
@@ -25,8 +27,10 @@ object ArtiTorManager {
 
     private var activePort: Int = 0
     private var progressJob: Job? = null
+    private var stopJob: Job? = null
     private var isLibraryLoaded = false
     private val artiScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val lifecycleMutex = Mutex()
 
     init {
         try {
@@ -65,17 +69,21 @@ object ArtiTorManager {
 
         val stateDir = stateDirFile.absolutePath
         val cacheDir = cacheDirFile.absolutePath
+        val priorStop = stopJob
 
         _state.value = ArtiTorState.Starting(0, socksPort = 0)
 
-        // Run startNative asynchronously on background IO dispatcher to avoid UI ANR
+        // Run startNative asynchronously on background IO dispatcher, serialized after any in-flight stopNative()
         progressJob?.cancel()
-        progressJob = scope.launch(Dispatchers.IO) {
-            val port = try {
-                startNative(stateDir, cacheDir)
-            } catch (t: Throwable) {
-                android.util.Log.e("GhostKey-Arti", "startNative threw exception: ${t.message}", t)
-                -1
+        progressJob = artiScope.launch {
+            priorStop?.join()
+            val port = lifecycleMutex.withLock {
+                try {
+                    startNative(stateDir, cacheDir)
+                } catch (t: Throwable) {
+                    android.util.Log.e("GhostKey-Arti", "startNative threw exception: ${t.message}", t)
+                    -1
+                }
             }
 
             if (port <= 0) {
@@ -130,11 +138,13 @@ object ArtiTorManager {
         progressJob = null
         if (isLibraryLoaded) {
             // Run stopNative asynchronously on background IO dispatcher to avoid blocking UI thread / ANR
-            artiScope.launch(Dispatchers.IO) {
-                try {
-                    stopNative()
-                } catch (t: Throwable) {
-                    android.util.Log.e("GhostKey-Arti", "Error stopping native Arti engine: ${t.message}", t)
+            stopJob = artiScope.launch {
+                lifecycleMutex.withLock {
+                    try {
+                        stopNative()
+                    } catch (t: Throwable) {
+                        android.util.Log.e("GhostKey-Arti", "Error stopping native Arti engine: ${t.message}", t)
+                    }
                 }
             }
         }
