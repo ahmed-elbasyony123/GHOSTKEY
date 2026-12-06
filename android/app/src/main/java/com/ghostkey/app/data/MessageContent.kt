@@ -121,6 +121,12 @@ sealed interface MessageContent {
         val optionId: String
     ) : MessageContent
 
+    @Immutable
+    data class Reaction(
+        val targetMsgId: String,
+        val emoji: String
+    ) : MessageContent
+
     data class ContactIntro(
         val alias: String,
         val dropId: String,

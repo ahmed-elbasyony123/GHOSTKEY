@@ -71,11 +71,14 @@ import com.ghostkey.app.audio.PlaybackState
 import com.ghostkey.app.crypto.SignatureStatus
 import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.Contact
+import com.ghostkey.app.data.DEFAULT_QUICK_REACTIONS
 import com.ghostkey.app.data.DeliveryState
 import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
+import com.ghostkey.app.data.calculateMessageReactions
 import com.ghostkey.app.data.calculatePollResults
 import com.ghostkey.app.data.localPollVoteOptionId
+import com.ghostkey.app.data.localReactionEmoji
 import com.ghostkey.app.data.resolvedPollId
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
@@ -181,6 +184,7 @@ fun ChatViewScreen(
     onSendMedia: (List<Uri>, String) -> Unit,
     onSendPoll: (question: String, options: List<String>) -> Unit,
     onPollVote: (pollId: String, optionId: String) -> Unit,
+    onReactMessage: (ChatMessage, String) -> Unit = { _, _ -> },
     onMicClick: () -> Unit,
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit,
@@ -220,7 +224,7 @@ fun ChatViewScreen(
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var mediaViewerItems by remember { mutableStateOf<List<MediaViewerContent>>(emptyList()) }
     var mediaViewerStartIndex by remember { mutableIntStateOf(0) }
-    val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isPollVote) }
+    val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isAuxiliaryEvent) }
 
     val chatMediaGallery = remember(visibleMessages, chatTitle, strings.youLabel) {
         visibleMessages.mapNotNull { m ->
@@ -247,8 +251,16 @@ fun ChatViewScreen(
         }
     }
 
-    val messagesById = remember(messages) { messages.associateBy { it.id } }
+    val messagesById = remember(visibleMessages) {
+        buildMap(visibleMessages.size * 2) {
+            for (m in visibleMessages) {
+                put(m.id, m)
+                m.wireMsgId?.takeIf { it.isNotBlank() }?.let { put(it, m) }
+            }
+        }
+    }
     val pollResults = remember(messages) { calculatePollResults(messages) }
+    val reactionsByMessageId = remember(messages) { calculateMessageReactions(messages) }
     val initialKnownIds = remember(chatId) { visibleMessages.mapTo(HashSet()) { it.id } }
     val animatedOnceIds = remember(chatId) { HashSet<String>() }
 
@@ -689,12 +701,16 @@ fun ChatViewScreen(
                                         val albumAnimate = item.messages.firstOrNull()?.let {
                                             it.id !in initialKnownIds && animatedOnceIds.add(it.id)
                                         } ?: false
+                                        val albumReactionTarget = item.messages.firstOrNull { !reactionsByMessageId[it.id].isNullOrEmpty() }
+                                            ?: item.messages.first()
                                         MediaAlbumBubble(
                                             messages = item.messages,
                                             position = item.position,
                                             nowMs = nowMs,
                                             isHighlighted = albumHighlighted,
                                             animateEntrance = albumAnimate,
+                                            reactions = reactionsByMessageId[albumReactionTarget.id].orEmpty(),
+                                            onToggleReaction = { emoji -> onReactMessage(albumReactionTarget, emoji) },
                                             onReplyToMessage = { replyingTo = it },
                                             onOpenImage = { msg, bytes, title ->
                                                 val time = GhostKeyUtils.formatClockTime(msg.timestamp)
@@ -727,6 +743,8 @@ fun ChatViewScreen(
                                             pollResult = msgPollId?.let { pollResults[it] } ?: PollResult(emptyMap(), 0),
                                             votedOptionId = msgPollId?.let { localPollVoteOptionId(messages, it) },
                                             onPollVote = onPollVote,
+                                            reactions = reactionsByMessageId[msg.id].orEmpty(),
+                                            onToggleReaction = { emoji -> onReactMessage(msg, emoji) },
                                             onOpenImage = { bytes, title ->
                                                 val time = GhostKeyUtils.formatClockTime(msg.timestamp)
                                                 val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
@@ -940,9 +958,14 @@ fun ChatViewScreen(
                 MessageContextMenuOverlay(
                     message = targetMsg,
                     replyTargetMessage = targetMsg.replyToId?.let { messagesById[it] },
+                    selectedReaction = localReactionEmoji(messages, targetMsg),
                     playbackState = playbackState,
                     nowMs = nowMs,
                     onDismiss = { contextMenuMessage = null },
+                    onReact = { emoji ->
+                        contextMenuMessage = null
+                        onReactMessage(targetMsg, emoji)
+                    },
                     onReply = {
                         contextMenuMessage = null
                         replyingTo = targetMsg
@@ -1188,9 +1211,11 @@ private fun DateHeaderBadge(label: String) {
 private fun MessageContextMenuOverlay(
     message: ChatMessage,
     replyTargetMessage: ChatMessage?,
+    selectedReaction: String?,
     playbackState: PlaybackState,
     nowMs: Long,
     onDismiss: () -> Unit,
+    onReact: (String) -> Unit,
     onReply: () -> Unit,
     onCopy: () -> Unit,
     onInfo: () -> Unit,
@@ -1218,6 +1243,50 @@ private fun MessageContextMenuOverlay(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = if (isOut) Alignment.End else Alignment.Start
         ) {
+            if (message.isDecrypted) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = palette.surfaceElevated,
+                    shadowElevation = 14.dp,
+                    modifier = Modifier
+                        .border(0.75.dp, palette.divider, RoundedCornerShape(28.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DEFAULT_QUICK_REACTIONS.forEach { emoji ->
+                            val isSelected = selectedReaction == emoji
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) palette.accent.copy(alpha = 0.18f) else Color.Transparent
+                                    )
+                                    .then(
+                                        if (isSelected) Modifier.border(1.dp, palette.accent, CircleShape) else Modifier
+                                    )
+                                    .clickable {
+                                        haptics.confirm()
+                                        onReact(emoji)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = emoji, fontSize = 20.sp)
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
             // Non-interactive preview of the selected bubble
             MessageBubble(
                 message = message,

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { getPollResults, renderBubble, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const doc = dom.window.document;
@@ -159,4 +159,38 @@ test('reply quotes, group invites, and introductions render without active marku
     assertNoActiveContent(unsupportedNode);
     assert.match(unsupportedNode.textContent, /not supported on this version/i);
     assert.ok(!unsupportedNode.textContent.includes('future_secret'));
+});
+
+test('reactions aggregate per verified sender, clear on empty emoji, and render safely', () => {
+    const wireId = '0123456789abcdef0123456789abcdef';
+    const targetMsg = {
+        id: 'server-uuid-1',
+        isOutgoing: false,
+        payload: { type: 'text', text: 'Hi', msgId: wireId }
+    };
+    const stream = [
+        targetMsg,
+        { id: 'r1', isOutgoing: false, signatureStatus: 'VERIFIED', signerFingerprint: 'AAAA', timestamp: 1, payload: { type: 'reaction', targetMsgId: wireId, emoji: '👍' } },
+        { id: 'r2', isOutgoing: false, signatureStatus: 'VERIFIED', signerFingerprint: 'AAAA', timestamp: 2, payload: { type: 'reaction', targetMsgId: wireId, emoji: '❤️' } },
+        { id: 'r3', isOutgoing: false, signatureStatus: 'UNSIGNED', signerFingerprint: 'BBBB', timestamp: 3, payload: { type: 'reaction', targetMsgId: wireId, emoji: '🔥' } },
+        { id: 'r4', isOutgoing: true, timestamp: 4, payload: { type: 'reaction', targetMsgId: wireId, emoji: '❤️' } }
+    ];
+    const groups = getMessageReactions(stream, targetMsg);
+    assert.deepEqual(groups, [{ emoji: '❤️', count: 2, reactedByMe: true }]);
+
+    const bubbleNode = renderBubble(doc, targetMsg, {
+        ...ctx,
+        getMessageReactions: (m) => getMessageReactions(stream, m),
+        onReact: () => {}
+    });
+    assertNoActiveContent(bubbleNode);
+    const chip = bubbleNode.querySelector('.reaction-chip.active');
+    assert.ok(chip);
+    assert.equal(chip.textContent, '❤️ 2');
+
+    const cleared = getMessageReactions([
+        ...stream,
+        { id: 'r5', isOutgoing: true, timestamp: 5, payload: { type: 'reaction', targetMsgId: wireId, emoji: '' } }
+    ], targetMsg);
+    assert.deepEqual(cleared, [{ emoji: '❤️', count: 1, reactedByMe: false }]);
 });

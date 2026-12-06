@@ -770,6 +770,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun reactToMessage(targetMessage: ChatMessage, emoji: String) {
+        if (hasPendingRequestForActiveChat()) {
+            toast(requestPolicyMessage(specialContent = true), Toast.LENGTH_LONG)
+            return
+        }
+        val cleanEmoji = emoji.trim()
+        val currentEmoji = localReactionEmoji(messagingService.messages.value, targetMessage)
+        val nextEmoji = if (cleanEmoji.isNotEmpty() && currentEmoji == cleanEmoji) "" else cleanEmoji
+        val targetId = targetMessage.resolvedWireId()
+        launchSendToActiveChat { target, keys, alias ->
+            messagingService.sendReaction(target, targetId, nextEmoji, keys, alias)
+        }
+    }
+
     fun startRecordingAudio() {
         val st = _uiState.value
         val outgoingContact = st.activeChatContact?.let { contact ->

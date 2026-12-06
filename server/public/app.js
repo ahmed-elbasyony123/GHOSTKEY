@@ -4,7 +4,7 @@
 // bilingual EN/AR (RTL/LTR), and Light/Dark themes.
 
 import { createCore } from './ghostkey-core.mjs';
-import { getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload } from './ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload } from './ghostkey-ui.mjs';
 import { getStrings } from './ghostkey-i18n.mjs';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -295,6 +295,8 @@ export function startApp(env) {
         getPollResults: (pollId) => getPollResults(activeMessagesList(), pollId),
         hasPendingPollVote: (pollId) => state.pendingPollVotes.has(`${activeChatId()}:${pollId}`),
         onPollVote: (pollId, optionId) => sendPollVote(pollId, optionId),
+        getMessageReactions: (targetMsg) => getMessageReactions(activeMessagesList(), targetMsg),
+        onReact: (targetMsg, emoji) => sendReaction(targetMsg, emoji),
         strings: getStrings(state.lang)
     };
 
@@ -321,7 +323,7 @@ export function startApp(env) {
         container.textContent = '';
 
         const list = activeMessagesList();
-        const visibleMessages = list.filter((msg) => msg.payload?.type !== 'poll_vote');
+        const visibleMessages = list.filter((msg) => !isAuxiliaryPayload(msg.payload));
         if (visibleMessages.length === 0) {
             const empty = doc.createElement('div');
             empty.className = 'empty';
@@ -505,8 +507,12 @@ export function startApp(env) {
         }
     }
 
+    function isAuxiliaryPayload(payload) {
+        return payload?.type === 'poll_vote' || payload?.type === 'reaction';
+    }
+
     function chatPreview(messages, fallback) {
-        const last = [...messages].reverse().find((message) => message.payload?.type !== 'poll_vote');
+        const last = [...messages].reverse().find((message) => !isAuxiliaryPayload(message.payload));
         if (!last) return fallback;
         const payload = last.payload;
         if (payload?.type === 'poll') return `${getStrings(state.lang).pollBtn}: ${payload.question}`;
@@ -977,7 +983,7 @@ export function startApp(env) {
                 failed: false
             });
 
-            if (targetChatId !== activeChatId() && payload?.type !== 'poll_vote') {
+            if (targetChatId !== activeChatId() && !isAuxiliaryPayload(payload)) {
                 state.unreadByChat.set(targetChatId, (state.unreadByChat.get(targetChatId) || 0) + 1);
             }
             state.seen.set(record.id, 'done');
@@ -1365,6 +1371,32 @@ export function startApp(env) {
         renderMessages(false);
         void queueSend(() => sendToActiveChat(payloadBytes, destination)).finally(() => {
             state.pendingPollVotes.delete(pendingKey);
+            if (chatId === activeChatId()) renderMessages(false);
+        });
+    }
+
+    function sendReaction(targetMsg, emoji) {
+        if (!targetMsg) return;
+        const chatId = activeChatId();
+        if (!chatId || !state.identity) return;
+        const activeGroup = getActiveGroup();
+        const activeContact = getActiveContact();
+        if (!activeGroup && (!activeContact || !activeContact.dropId)) return;
+
+        const targetMsgId = targetMsg.payload?.msgId || targetMsg.id;
+        if (!targetMsgId) return;
+        const cleanEmoji = String(emoji || '').trim();
+        const existing = getMessageReactions(activeMessagesList(), targetMsg);
+        const currentMine = existing.find((r) => r.reactedByMe)?.emoji || null;
+        const nextEmoji = cleanEmoji && currentMine === cleanEmoji ? '' : cleanEmoji;
+
+        const destination = { group: activeGroup, contact: activeContact, chatId };
+        const payloadBytes = core.buildReaction(targetMsgId, nextEmoji, {
+            senderAlias: state.userAlias || undefined,
+            groupId: activeGroup ? activeGroup.id : undefined,
+            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+        });
+        void queueSend(() => sendToActiveChat(payloadBytes, destination)).then(() => {
             if (chatId === activeChatId()) renderMessages(false);
         });
     }
@@ -2106,7 +2138,7 @@ export function startApp(env) {
     }
 
     function notifyIncoming(payload) {
-        if (payload?.type === 'poll_vote') return;
+        if (isAuxiliaryPayload(payload)) return;
         if (doc.visibilityState !== 'visible') {
             playIncomingChime();
             unreadTitleCount++;

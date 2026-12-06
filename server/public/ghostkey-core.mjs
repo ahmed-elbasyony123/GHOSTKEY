@@ -765,11 +765,36 @@ export function createCore(openpgp, options = {}) {
         });
     }
 
+    function isReactionTargetId(value) {
+        return typeof value === 'string' && /^[a-z0-9_-]{1,64}$/i.test(value.trim());
+    }
+
+    function sanitizeReactionEmoji(raw) {
+        if (typeof raw !== 'string') return null;
+        const trimmed = raw.trim();
+        if (!trimmed) return '';
+        if (trimmed.length > 16) return null;
+        if (/[\u0000-\u001f\u007f<>&"']/.test(trimmed)) return null;
+        return trimmed;
+    }
+
     function buildPollVote(pollId, optionId, opts = {}) {
         if (!isMessageId(pollId) || !isMessageId(optionId)) {
             throw new Error('Invalid poll or option ID');
         }
         return buildEnvelope('poll_vote', opts, { pollId, optionId });
+    }
+
+    function buildReaction(targetMsgId, emoji, opts = {}) {
+        const cleanTarget = String(targetMsgId || '').trim();
+        if (!isReactionTargetId(cleanTarget)) {
+            throw new Error('Invalid reaction target message ID');
+        }
+        const cleanEmoji = sanitizeReactionEmoji(typeof emoji === 'string' ? emoji : '');
+        if (cleanEmoji === null) {
+            throw new Error('Invalid reaction emoji');
+        }
+        return buildEnvelope('reaction', opts, { targetMsgId: cleanTarget, emoji: cleanEmoji });
     }
 
     function buildContactRequest({ alias, dropId, fingerprint, publicKeyArmored, avatarBase64, avatarHash, senderAlias, msgId }) {
@@ -852,6 +877,14 @@ export function createCore(openpgp, options = {}) {
                 const optionId = optSafeString(obj, 'optionId');
                 if (!isMessageId(pollId || '') || !isMessageId(optionId || '')) return null;
                 return { type: 'poll_vote', pollId, optionId, ...common };
+            }
+            if (obj.type === 'reaction') {
+                const targetMsgId = optSafeString(obj, 'targetMsgId');
+                if (!isReactionTargetId(targetMsgId || '')) return null;
+                if (!Object.prototype.hasOwnProperty.call(obj, 'emoji') || typeof obj.emoji !== 'string') return null;
+                const emoji = sanitizeReactionEmoji(obj.emoji);
+                if (emoji === null) return null;
+                return { type: 'reaction', targetMsgId, emoji, ...common };
             }
             if (obj.type === 'group_invite') {
                 const groupDropId = optSafeString(obj, 'groupDropId')?.toLowerCase();
@@ -1202,6 +1235,7 @@ export function createCore(openpgp, options = {}) {
         buildMedia,
         buildPoll,
         buildPollVote,
+        buildReaction,
         buildGroupInvite,
         buildIntroduction,
         buildProfileUpdate,

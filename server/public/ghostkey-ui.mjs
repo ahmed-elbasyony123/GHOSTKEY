@@ -103,15 +103,54 @@ function renderSignature(doc, msg) {
     return null;
 }
 
+export const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏', '🔥'];
+
 export function summarizePayload(payload) {
     if (!payload) return 'Message';
     if (payload.type === 'text') return payload.text.slice(0, 80);
     if (payload.type === 'media') return `[File: ${payload.filename || 'attachment'}]`;
     if (payload.type === 'poll') return `[Poll: ${payload.question || 'Poll'}]`;
     if (payload.type === 'poll_vote') return 'Voted in a poll';
+    if (payload.type === 'reaction') return payload.emoji ? `Reacted ${payload.emoji}` : 'Reaction removed';
     if (payload.type === 'group_invite') return `[Group Invite: ${payload.groupName || 'Group'}]`;
     if (payload.type === 'introduction') return `[Introduction: ${payload.introAlias || 'Peer'}]`;
     return `[${payload.type || 'message'}]`;
+}
+
+export function getMessageReactions(messages, targetMsg) {
+    if (!targetMsg) return [];
+    const refs = new Set([targetMsg.id, targetMsg.payload?.msgId].filter(Boolean));
+    if (refs.size === 0) return [];
+
+    const latest = new Map();
+    for (const [index, message] of messages.entries()) {
+        const p = message.payload;
+        if (message.failed || p?.type !== 'reaction' || !refs.has(p.targetMsgId)) continue;
+
+        let reactorId = null;
+        if (message.isOutgoing) {
+            reactorId = 'self';
+        } else if (message.signatureStatus === 'VERIFIED' && message.signerFingerprint) {
+            reactorId = `fingerprint:${message.signerFingerprint.toUpperCase()}`;
+        }
+        if (!reactorId) continue;
+
+        const ts = Number(message.timestamp || p.ts || 0);
+        const prev = latest.get(reactorId);
+        if (!prev || ts > prev.ts || (ts === prev.ts && index > prev.index)) {
+            latest.set(reactorId, { emoji: String(p.emoji || '').trim(), ts, index });
+        }
+    }
+
+    const counts = new Map();
+    for (const [reactorId, entry] of latest.entries()) {
+        if (!entry.emoji) continue;
+        const bucket = counts.get(entry.emoji) || { emoji: entry.emoji, count: 0, reactedByMe: false };
+        bucket.count += 1;
+        if (reactorId === 'self') bucket.reactedByMe = true;
+        counts.set(entry.emoji, bucket);
+    }
+    return [...counts.values()].sort((a, b) => (b.count - a.count) || (Number(b.reactedByMe) - Number(a.reactedByMe)));
 }
 
 export function getPollResults(messages, pollId) {
@@ -296,7 +335,7 @@ export function renderBubble(doc, msg, ctx) {
         bubble.appendChild(renderMedia(doc, msg.payload, ctx));
     } else if (msg.payload && msg.payload.type === 'poll') {
         bubble.appendChild(renderPollCard(doc, msg, msg.payload, ctx));
-    } else if (msg.payload && msg.payload.type === 'poll_vote') {
+    } else if (msg.payload && (msg.payload.type === 'poll_vote' || msg.payload.type === 'reaction')) {
         bubble.appendChild(el(doc, 'p', 'text', ''));
     } else if (msg.payload && (msg.payload.type === 'group_invite' || msg.payload.type === 'introduction' || msg.payload.type === 'group_control' || msg.payload.type === 'profile_update')) {
         const card = renderSpecialCard(doc, msg, msg.payload, ctx);
@@ -306,7 +345,34 @@ export function renderBubble(doc, msg, ctx) {
         bubble.appendChild(el(doc, 'p', 'text', text));
     }
 
+    const reactions = typeof ctx.getMessageReactions === 'function' ? ctx.getMessageReactions(msg) : [];
+    if (reactions.length > 0) {
+        const bar = el(doc, 'div', 'reaction-bar');
+        for (const r of reactions) {
+            const chip = el(doc, 'button', 'reaction-chip' + (r.reactedByMe ? ' active' : ''));
+            chip.type = 'button';
+            chip.textContent = `${r.emoji} ${r.count}`;
+            chip.addEventListener('click', () => {
+                if (typeof ctx.onReact === 'function') ctx.onReact(msg, r.emoji);
+            });
+            bar.appendChild(chip);
+        }
+        bubble.appendChild(bar);
+    }
+
     const foot = el(doc, 'div', 'bubble-foot');
+    if (!msg.failed && !msg.unsupportedWire && typeof ctx.onReact === 'function') {
+        const picker = el(doc, 'span', 'reaction-quick-row');
+        const myEmoji = reactions.find((r) => r.reactedByMe)?.emoji || null;
+        for (const emoji of QUICK_REACTIONS.slice(0, 5)) {
+            const qBtn = el(doc, 'button', 'reaction-quick-btn' + (myEmoji === emoji ? ' active' : ''), emoji);
+            qBtn.type = 'button';
+            qBtn.title = `React ${emoji}`;
+            qBtn.addEventListener('click', () => ctx.onReact(msg, emoji));
+            picker.appendChild(qBtn);
+        }
+        foot.appendChild(picker);
+    }
     if (!msg.failed && typeof ctx.onReply === 'function') {
         const replyBtn = el(doc, 'button', 'link-btn', 'Reply');
         replyBtn.type = 'button';

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -69,6 +70,7 @@ import com.ghostkey.app.data.ChatMessage
 import com.ghostkey.app.data.DeliveryState
 import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
+import com.ghostkey.app.data.ReactionGroup
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.GhostBitmapCache
@@ -119,6 +121,8 @@ fun MessageBubble(
     pollResult: PollResult = PollResult(emptyMap(), 0),
     votedOptionId: String? = null,
     onPollVote: (pollId: String, optionId: String) -> Unit = { _, _ -> },
+    reactions: List<ReactionGroup> = emptyList(),
+    onToggleReaction: (String) -> Unit = {},
     onOpenImage: (bytes: ByteArray, title: String) -> Unit = { _, _ -> },
     onOpenVideo: (bytes: ByteArray, title: String) -> Unit = { _, _ -> }
 ) {
@@ -468,6 +472,20 @@ fun MessageBubble(
                     }
                 }
             }
+            if (reactions.isNotEmpty()) {
+                ReactionChipsRow(
+                    reactions = reactions,
+                    isOutgoing = isOut,
+                    isInteractive = isInteractive,
+                    onToggleReaction = onToggleReaction,
+                    modifier = Modifier.padding(
+                        start = tailPaddingStart,
+                        end = tailPaddingEnd,
+                        top = 4.dp,
+                        bottom = 3.dp
+                    )
+                )
+            }
         }
     }
 }
@@ -602,6 +620,8 @@ fun MediaAlbumBubble(
     nowMs: Long = System.currentTimeMillis(),
     isHighlighted: Boolean = false,
     animateEntrance: Boolean = false,
+    reactions: List<ReactionGroup> = emptyList(),
+    onToggleReaction: (String) -> Unit = {},
     onReplyToMessage: (ChatMessage) -> Unit = {},
     onOpenImage: (message: ChatMessage, bytes: ByteArray, title: String) -> Unit,
     onLongPressMenu: (ChatMessage) -> Unit
@@ -631,53 +651,132 @@ fun MediaAlbumBubble(
         animateEntrance = animateEntrance,
         onReply = { onReplyToMessage(lead) }
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(min = 210.dp, max = 284.dp)
-                .clip(shape)
-                .background(bubbleBg)
-                .padding(3.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = if (isOut) Alignment.End else Alignment.Start
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val rows = shown.chunked(2)
-                rows.forEachIndexed { rowIdx, rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        rowItems.forEachIndexed { colIdx, msg ->
-                            val img = msg.content as? MessageContent.ImageMedia
-                            if (img != null) {
-                                val isLastCell = rowIdx == rows.lastIndex && colIdx == rowItems.lastIndex
-                                AlbumCell(
-                                    message = msg,
-                                    content = img,
-                                    extraCount = if (isLastCell) overflow else 0,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(if (rowItems.size == 1) 1.45f else 1f),
-                                    onClick = {
-                                        haptics.tap()
-                                        onOpenImage(msg, img.imageBytes, img.filename)
-                                    },
-                                    onLongClick = {
-                                        haptics.heavy()
-                                        onLongPressMenu(msg)
-                                    }
-                                )
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 210.dp, max = 284.dp)
+                    .clip(shape)
+                    .background(bubbleBg)
+                    .padding(3.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val rows = shown.chunked(2)
+                    rows.forEachIndexed { rowIdx, rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            rowItems.forEachIndexed { colIdx, msg ->
+                                val img = msg.content as? MessageContent.ImageMedia
+                                if (img != null) {
+                                    val isLastCell = rowIdx == rows.lastIndex && colIdx == rowItems.lastIndex
+                                    AlbumCell(
+                                        message = msg,
+                                        content = img,
+                                        extraCount = if (isLastCell) overflow else 0,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(if (rowItems.size == 1) 1.45f else 1f),
+                                        onClick = {
+                                            haptics.tap()
+                                            onOpenImage(msg, img.imageBytes, img.filename)
+                                        },
+                                        onLongClick = {
+                                            haptics.heavy()
+                                            onLongPressMenu(msg)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                FloatingMediaTimestampPill(
+                    message = tailMsg,
+                    nowMs = nowMs,
+                    isOut = isOut,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(7.dp)
+                )
             }
-            FloatingMediaTimestampPill(
-                message = tailMsg,
-                nowMs = nowMs,
-                isOut = isOut,
+            if (reactions.isNotEmpty()) {
+                ReactionChipsRow(
+                    reactions = reactions,
+                    isOutgoing = isOut,
+                    isInteractive = true,
+                    onToggleReaction = onToggleReaction,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReactionChipsRow(
+    reactions: List<ReactionGroup>,
+    isOutgoing: Boolean,
+    isInteractive: Boolean,
+    onToggleReaction: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    val haptics = rememberGhostHaptics()
+    FlowRow(
+        modifier = modifier.widthIn(max = 284.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, if (isOutgoing) Alignment.End else Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        reactions.forEach { reaction ->
+            val bg = if (reaction.reactedByMe) {
+                palette.accentSoft.compositeOver(palette.surfaceElevated)
+            } else {
+                palette.surfaceElevated
+            }
+            val border = if (reaction.reactedByMe) palette.accent else palette.divider
+            val countColor = if (reaction.reactedByMe) {
+                if (palette.isDark) palette.accent else Color(0xFF0284C7)
+            } else {
+                palette.textSecondary
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = bg,
+                border = androidx.compose.foundation.BorderStroke(
+                    width = if (reaction.reactedByMe) 1.dp else 0.75.dp,
+                    color = border
+                ),
+                shadowElevation = 0.dp,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(7.dp)
-            )
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(
+                        if (isInteractive) {
+                            Modifier.clickable {
+                                haptics.tick()
+                                onToggleReaction(reaction.emoji)
+                            }
+                        } else Modifier
+                    )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(text = reaction.emoji, fontSize = 13.sp)
+                    Text(
+                        text = reaction.count.toString(),
+                        color = countColor,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (reaction.reactedByMe) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }

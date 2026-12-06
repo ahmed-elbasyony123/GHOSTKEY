@@ -310,4 +310,19 @@ test('rendezvous seal/open, link extraction, and signed contact_request round-tr
     assert.equal(parsedReq.dropId, bob.dropId);
     assert.equal(parsedReq.fp, bob.fingerprint);
     assert.equal(parsedReq.alias, 'Bob');
+
+    const msgId = core.randomHex16();
+    const reactBytes = core.buildReaction(msgId, '🔥', { senderAlias: 'Alice' });
+    const parsedReact = core.parseWire(reactBytes);
+    assert.equal(parsedReact.type, 'reaction');
+    assert.equal(parsedReact.targetMsgId, msgId);
+    assert.equal(parsedReact.emoji, '🔥');
+
+    const clearBytes = core.buildReaction(msgId, '');
+    const parsedClear = core.parseWire(clearBytes);
+    assert.equal(parsedClear.type, 'reaction');
+    assert.equal(parsedClear.emoji, '');
+
+    assert.throws(() => core.buildReaction(msgId, '<script>'));
+    assert.equal(core.parseWire(JSON.stringify({ v: 2, type: 'reaction', targetMsgId: msgId, emoji: '<b>' })), null);
 });

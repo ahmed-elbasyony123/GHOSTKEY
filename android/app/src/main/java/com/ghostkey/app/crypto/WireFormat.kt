@@ -45,7 +45,9 @@ class WireMessage(
     val pollQuestion: String? = null,
     val pollOptions: List<Pair<String, String>>? = null,
     val pollId: String? = null,
-    val pollOptionId: String? = null
+    val pollOptionId: String? = null,
+    val reactionTargetMsgId: String? = null,
+    val reactionEmoji: String? = null
 ) {
     val isMedia: Boolean get() = type == TYPE_MEDIA
     val isGroupInvite: Boolean get() = type == TYPE_GROUP_INVITE
@@ -56,6 +58,7 @@ class WireMessage(
     val isContactRequest: Boolean get() = type == TYPE_CONTACT_REQUEST
     val isPoll: Boolean get() = type == TYPE_POLL
     val isPollVote: Boolean get() = type == TYPE_POLL_VOTE
+    val isReaction: Boolean get() = type == TYPE_REACTION
 
     companion object {
         const val TYPE_TEXT = "text"
@@ -68,6 +71,7 @@ class WireMessage(
         const val TYPE_CONTACT_REQUEST = "contact_request"
         const val TYPE_POLL = "poll"
         const val TYPE_POLL_VOTE = "poll_vote"
+        const val TYPE_REACTION = "reaction"
 
         const val GROUP_ACTION_LEAVE = "leave"
         const val GROUP_ACTION_KEY_ROTATE = "key_rotate"
@@ -182,6 +186,25 @@ object WireFormat {
         return buildEnvelope(WireMessage.TYPE_POLL_VOTE, senderAlias, groupId, ttlSeconds, msgId = msgId) {
             put("pollId", pollId)
             put("optionId", optionId)
+        }
+    }
+
+    /** Builds a reaction event for [targetMsgId]; an empty [emoji] clears the sender's prior reaction. */
+    fun buildReaction(
+        targetMsgId: String,
+        emoji: String,
+        senderAlias: String? = null,
+        groupId: String? = null,
+        ttlSeconds: Long? = null,
+        msgId: String? = null
+    ): ByteArray {
+        val cleanTarget = targetMsgId.trim()
+        require(isReactionTargetId(cleanTarget)) { "Invalid reaction target message id" }
+        val cleanEmoji = sanitizeReactionEmoji(emoji)
+            ?: throw IllegalArgumentException("Invalid reaction emoji")
+        return buildEnvelope(WireMessage.TYPE_REACTION, senderAlias, groupId, ttlSeconds, msgId = msgId) {
+            put("targetMsgId", cleanTarget)
+            put("emoji", cleanEmoji)
         }
     }
 
@@ -318,6 +341,19 @@ object WireFormat {
 
     private fun isMessageId(value: String): Boolean =
         value.length == 32 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    private fun isReactionTargetId(value: String): Boolean =
+        value.length in 1..64 && value.all {
+            it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' || it == '-' || it == '_'
+        }
+
+    private fun sanitizeReactionEmoji(raw: String?): String? {
+        val trimmed = (raw ?: "").trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.length > 16) return null
+        if (trimmed.any { it.code < 0x20 || it.code == 0x7F || it in "<>&\"'" }) return null
+        return trimmed
+    }
 
     private fun isValidAes256Key(key: String?): Boolean {
         if (key.isNullOrBlank()) return false
@@ -571,6 +607,24 @@ object WireFormat {
                         ttlSeconds = ttlSeconds,
                         pollId = pollId,
                         pollOptionId = optionId
+                    )
+                }
+                WireMessage.TYPE_REACTION -> {
+                    val targetMsgId = optSafeString(obj, "targetMsgId") ?: return null
+                    if (!isReactionTargetId(targetMsgId)) return null
+                    if (!obj.has("emoji") || obj.isNull("emoji")) return null
+                    val rawEmoji = obj.opt("emoji")?.toString() ?: return null
+                    val emoji = sanitizeReactionEmoji(rawEmoji) ?: return null
+                    WireMessage(
+                        type = type,
+                        timestamp = ts,
+                        nonce = nonce,
+                        msgId = msgId,
+                        senderAlias = senderAlias,
+                        groupId = groupId,
+                        ttlSeconds = ttlSeconds,
+                        reactionTargetMsgId = targetMsgId,
+                        reactionEmoji = emoji
                     )
                 }
                 else -> null

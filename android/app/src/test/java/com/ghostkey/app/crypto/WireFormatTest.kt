@@ -310,4 +310,31 @@ class WireFormatTest {
         assertEquals(avatarHash, parsed.avatarHash)
         assertEquals(avatarB64, parsed.avatarBase64)
     }
+
+    @Test
+    fun reaction_roundTripsAndRejectsUnsafeEmojiOrInvalidTarget() {
+        val targetId = "0123456789abcdef0123456789abcdef"
+        val raw = WireFormat.buildReaction(targetId, "❤️", senderAlias = "Alice")
+        val parsed = WireFormat.parse(raw)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isReaction)
+        assertEquals(targetId, parsed.reactionTargetMsgId)
+        assertEquals("❤️", parsed.reactionEmoji)
+
+        val clearRaw = WireFormat.buildReaction(targetId, "")
+        val clearParsed = WireFormat.parse(clearRaw)
+        assertNotNull(clearParsed)
+        assertEquals("", clearParsed!!.reactionEmoji)
+
+        // Malicious markup in emoji field must fail to build & fail to parse
+        var failed = false
+        try {
+            WireFormat.buildReaction(targetId, "<script>")
+        } catch (_: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+        assertNull(WireFormat.parse("""{"v":2,"type":"reaction","targetMsgId":"$targetId","emoji":"<b>"}""".toByteArray()))
+        assertNull(WireFormat.parse("""{"v":2,"type":"reaction","targetMsgId":"bad/id!","emoji":"🔥"}""".toByteArray()))
+    }
 }

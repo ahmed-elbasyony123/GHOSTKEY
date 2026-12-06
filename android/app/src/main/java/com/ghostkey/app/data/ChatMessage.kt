@@ -23,6 +23,7 @@ data class ChatMessage(
     val isGroup: Boolean = false,
     val isUnverifiedRequest: Boolean = false,
     val replyToId: String? = null,
+    val wireMsgId: String? = null,
     val expiresAt: Long? = null,
     val ttlSeconds: Long? = null
 ) {
@@ -32,6 +33,10 @@ data class ChatMessage(
         content is MessageContent.FileMedia ||
         content is MessageContent.AudioNote
     val isPollVote: Boolean get() = content is MessageContent.PollVote
+    val isReaction: Boolean get() = content is MessageContent.Reaction
+    val isAuxiliaryEvent: Boolean get() = isPollVote || isReaction
+
+    fun resolvedWireId(): String = wireMsgId?.ifBlank { null } ?: id
 
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean =
         expiresAt != null && now >= expiresAt
@@ -46,6 +51,7 @@ data class ChatMessage(
         is MessageContent.FileMedia -> "📎 ${content.filename.ifBlank { "Attachment" }}"
         is MessageContent.Poll -> "📊 Poll: ${content.question}"
         is MessageContent.PollVote -> "Poll vote"
+        is MessageContent.Reaction -> if (content.emoji.isBlank()) "Reaction removed" else "Reacted ${content.emoji}"
         is MessageContent.ContactIntro -> "🤝 Introduced contact: ${content.alias}"
         is MessageContent.GroupInvite -> "👥 Group invitation: ${content.groupName}"
         is MessageContent.GroupControl -> "👥 Group update (${content.action})"

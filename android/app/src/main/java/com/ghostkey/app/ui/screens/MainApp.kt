@@ -164,6 +164,7 @@ internal fun MainApp(
                         onSendMedia = viewModel::sendMediaToActiveChat,
                         onSendPoll = viewModel::sendPollToActiveChat,
                         onPollVote = viewModel::voteInActivePoll,
+                        onReactMessage = viewModel::reactToMessage,
                         onMicClick = onMicClick,
                         onStopRecording = viewModel::onStopAudioRecording,
                         onCancelRecording = viewModel::onCancelAudioRecording,

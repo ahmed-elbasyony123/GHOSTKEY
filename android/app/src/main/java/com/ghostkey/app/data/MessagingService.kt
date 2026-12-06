@@ -123,6 +123,10 @@ internal class MessagingService(
                     pollId = wire.pollId ?: "",
                     optionId = wire.pollOptionId ?: ""
                 )
+                wire.isReaction -> MessageContent.Reaction(
+                    targetMsgId = wire.reactionTargetMsgId ?: "",
+                    emoji = wire.reactionEmoji ?: ""
+                )
                 wire.isMedia -> {
                     val mimeType = wire.mimeType ?: "application/octet-stream"
                     val filename = wire.filename ?: "attachment"
@@ -410,6 +414,7 @@ internal class MessagingService(
             isUnverifiedRequest = isUnverifiedRequest,
             senderAlias = wire?.senderAlias ?: matchedContact?.alias,
             replyToId = wire?.replyTo,
+            wireMsgId = wire?.msgId,
             expiresAt = expiresAt,
             ttlSeconds = wireTtl
         )
@@ -522,6 +527,30 @@ internal class MessagingService(
             target = target,
             payload = payload,
             content = MessageContent.PollVote(pollId, optionId),
+            myKeys = myKeys,
+            userAlias = userAlias,
+            msgId = msgId,
+            ttlSeconds = ttl
+        )
+    }
+
+    suspend fun sendReaction(
+        target: ChatTarget,
+        targetMsgId: String,
+        emoji: String,
+        myKeys: PgpKeyPairArmored,
+        userAlias: String
+    ): Result<DeliveryState> = withContext(Dispatchers.Default) {
+        val ttl = (target as? ChatTarget.Direct)?.contact?.disappearingTtlSeconds
+        val groupId = (target as? ChatTarget.Group)?.group?.id
+        val msgId = WireFormat.randomHex16()
+        val payload = runCatching {
+            WireFormat.buildReaction(targetMsgId, emoji, userAlias, groupId, ttl, msgId)
+        }.getOrElse { return@withContext Result.failure(it) }
+        sendBuiltPayload(
+            target = target,
+            payload = payload,
+            content = MessageContent.Reaction(targetMsgId.trim(), emoji.trim()),
             myKeys = myKeys,
             userAlias = userAlias,
             msgId = msgId,
@@ -842,6 +871,7 @@ internal class MessagingService(
             signatureStatus = SignatureStatus.VERIFIED,
             signerFingerprint = myKeys.fingerprint,
             replyToId = replyToId,
+            wireMsgId = msgId,
             expiresAt = expires,
             ttlSeconds = ttlSeconds
         )
@@ -953,13 +983,13 @@ internal class MessagingService(
 
         fun countUnread(chatId: String): Int {
             val lastRead = lastReadByChat[chatId] ?: 0L
-            return allMessages.count { !it.isOutgoing && !it.isPollVote && it.chatId == chatId && it.timestamp > lastRead }
+            return allMessages.count { !it.isOutgoing && !it.isAuxiliaryEvent && it.chatId == chatId && it.timestamp > lastRead }
         }
 
         for (g in groups) {
             knownChatIds.add(g.id)
             knownChatIds.add(g.groupDropId)
-            val lastMsg = allMessages.lastOrNull { it.chatId == g.id && !it.isPollVote }
+            val lastMsg = allMessages.lastOrNull { it.chatId == g.id && !it.isAuxiliaryEvent }
             list.add(
                 ChatSummary(
                     chatId = g.id,
@@ -979,7 +1009,7 @@ internal class MessagingService(
 
         for (c in contacts) {
             knownChatIds.add(c.dropId)
-            val lastMsg = allMessages.lastOrNull { it.chatId == c.dropId && !it.isPollVote }
+            val lastMsg = allMessages.lastOrNull { it.chatId == c.dropId && !it.isAuxiliaryEvent }
             list.add(
                 ChatSummary(
                     chatId = c.dropId,
@@ -1004,7 +1034,7 @@ internal class MessagingService(
         }
 
         val unknownByChat = allMessages.filter {
-            it.chatId !in knownChatIds && !it.isOutgoing && !it.isUnverifiedRequest && !it.isPollVote
+            it.chatId !in knownChatIds && !it.isOutgoing && !it.isUnverifiedRequest && !it.isAuxiliaryEvent
         }.groupBy { it.chatId }
         for ((cid, msgs) in unknownByChat) {
             val lastMsg = msgs.lastOrNull() ?: continue

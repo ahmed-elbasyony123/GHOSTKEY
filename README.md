@@ -1,6 +1,6 @@
 # GHOSTKEY // E2EE Messaging Suite
 
-> **End-to-End Encrypted • Embedded Tor (Arti Rust Engine) • Ed25519/X25519 • Signed Group Fanout & AES-256-GCM • Blind Dead-Drop Relay • Quick Pair Links (`owly.software`) & QR Pairing • Polls & Saved Messages • BLE Mesh & Wi-Fi Direct • Opus PTT Voice • Bilingual AR/EN**
+> **End-to-End Encrypted • Embedded Tor (Arti Rust Engine) • Ed25519/X25519 • Signed Group Fanout & AES-256-GCM • Blind Dead-Drop Relay • Quick Pair Links (`owly.software`) & QR Pairing • Polls, Reactions & Saved Messages • BLE Mesh & Wi-Fi Direct • Opus PTT Voice • Bilingual AR/EN**
 
 ---
 
@@ -12,7 +12,7 @@
 > **Latest Highlights:**
 > - **Telegram-Grade UI/UX & Owly Mascot Stage:** Unified light/dark palette with translucent surface overlays and soft semantic containers, persistent **Owly** stage across onboarding & lock screens (`WAVING`, `CURIOUS`, `VERIFIED`, `LOCKED`, `SHY_PIN`, `KEYGEN`), floating `NavigationIsland` (`Chats · Profile · Settings`) with unread badges, procedural `Canvas` vector chat wallpaper, grouped bubbles with curved tails & 2–4+ media collage albums, floating date pills, scroll-to-bottom FAB, Telegram-style long-press context menu, and full `GhostModalSheet` / `GhostDialogCard` modal architecture.
 > - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker with shimmer placeholders and caption composer, clickable-breadcrumb in-app File Browser with type filters, thumb-zone in-app Camera (flash, tap-to-focus ring, photo review & zero-overwrite temp shredding), and multi-media `HorizontalPager` fullscreen viewer with up/down swipe-to-dismiss, double-tap zoom, and `±5s` video seek.
-> - **In-Chat Polls & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`) across Android and Web, plus private local **Saved Messages** (Self Chat).
+> - **In-Chat Polls, Reactions & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`), react to messages (`reaction`) via long-press quick bar or tap-to-toggle chips across Android and Web, plus private local **Saved Messages** (Self Chat).
 > - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, compact Contact Requests review sheet with optional unverified message preview (`allowUnverifiedMessages`), Owly-branded QR Identity Pass, and optional scrambled Lock Screen keypad.
 > - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings are maintained in `fastlane/metadata/android/`; until listed on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
@@ -319,7 +319,7 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 | **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
 | **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity. |
-| **Testing** | ✅ 42/42 Server + 8 Android test suites | Automated CI on every push. |
+| **Testing** | ✅ 43/43 Server + 9 Android test suites | Automated CI on every push. |
 
 ---
 
