@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -31,9 +32,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.*
@@ -49,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -67,7 +67,10 @@ import com.ghostkey.app.ui.components.SegmentedPillToggle
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Telegram-inspired branded "GhostKey Identity Pass" QR card with Owly crest.
@@ -106,9 +109,7 @@ fun MyQrCodeDialog(
         headerIconTint = palette.accent
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -171,8 +172,8 @@ fun MyQrCodeDialog(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("${strings.dropIdLabel}: ${myDropId.take(18)}...", color = palette.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                    Text("${strings.fingerprintLabel}: ${myFingerprint.chunked(4).take(5).joinToString(" ")}...", color = palette.textSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                    Text("${strings.dropIdLabel}: ${myDropId.take(18)}...", color = palette.textSecondary, style = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+                    Text("${strings.fingerprintLabel}: ${myFingerprint.chunked(4).take(5).joinToString(" ")}...", color = palette.textSecondary, style = LocalTextStyle.current.copy(fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
                 }
             }
 
@@ -237,35 +238,51 @@ fun PairContactDialog(
         }
     }
 
+    var pendingQrImageUri by remember { mutableStateOf<Uri?>(null) }
+
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
+            pendingQrImageUri = uri
+        }
+    }
+
+    LaunchedEffect(pendingQrImageUri) {
+        val uri = pendingQrImageUri ?: return@LaunchedEffect
+        val decodeOutcome = withContext(Dispatchers.Default) {
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     val bitmap = BitmapFactory.decodeStream(stream)
-                    val text = bitmap?.let { InPersonPairing.decodeQrFromBitmap(it) }
-                    if (text != null) {
-                        val card = InPersonPairing.parseContactCard(text)
-                        if (card != null) {
-                            haptics.confirm()
-                            parsedCard = card
-                            customAlias = card.alias
-                            errorText = null
-                        } else {
-                            haptics.reject()
-                            errorText = strings.connectionFailedPrefix
-                        }
-                    } else {
-                        haptics.reject()
-                        errorText = strings.attachmentNoMedia
-                    }
+                    bitmap?.let { InPersonPairing.decodeQrFromBitmap(it) }
                 }
-            }.onFailure {
-                haptics.reject()
-                errorText = it.message
             }
         }
+        pendingQrImageUri = null
+        decodeOutcome.onSuccess { text ->
+            if (text != null) {
+                val card = InPersonPairing.parseContactCard(text)
+                if (card != null) {
+                    haptics.confirm()
+                    parsedCard = card
+                    customAlias = card.alias
+                    errorText = null
+                } else {
+                    haptics.reject()
+                    errorText = strings.connectionFailedPrefix
+                }
+            } else {
+                haptics.reject()
+                errorText = strings.attachmentNoMedia
+            }
+        }.onFailure {
+            haptics.reject()
+            errorText = it.message
+        }
+    }
+
+    BackHandler(enabled = parsedCard != null) {
+        parsedCard = null
     }
 
     val sasCode = remember(parsedCard, myFingerprint) {
@@ -282,9 +299,7 @@ fun PairContactDialog(
         headerIconTint = if (parsedCard != null) palette.connected else palette.accent
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (parsedCard == null) {
@@ -307,6 +322,8 @@ fun PairContactDialog(
                             if (hasCameraPermission) {
                                 val lifecycleOwner = LocalLifecycleOwner.current
                                 val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+                                val scannedOnce = remember { AtomicBoolean(false) }
+                                val disposedFlag = remember { AtomicBoolean(false) }
                                 var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
                                 val infinite = rememberInfiniteTransition(label = "QrBeam")
                                 val beamY by infinite.animateFloat(
@@ -317,7 +334,10 @@ fun PairContactDialog(
                                 )
 
                                 DisposableEffect(Unit) {
+                                    disposedFlag.set(false)
+                                    scannedOnce.set(false)
                                     onDispose {
+                                        disposedFlag.set(true)
                                         runCatching { boundProvider?.unbindAll() }
                                         analysisExecutor.shutdownNow()
                                     }
@@ -341,7 +361,9 @@ fun PairContactDialog(
                                             }
                                             val future = ProcessCameraProvider.getInstance(ctx)
                                             future.addListener({
-                                                val cameraProvider = future.get()
+                                                if (disposedFlag.get()) return@addListener
+                                                val cameraProvider = runCatching { future.get() }.getOrNull() ?: return@addListener
+                                                if (disposedFlag.get()) return@addListener
                                                 boundProvider = cameraProvider
                                                 val preview = Preview.Builder().build().also {
                                                     it.setSurfaceProvider(previewView.surfaceProvider)
@@ -352,14 +374,16 @@ fun PairContactDialog(
                                                 analysis.setAnalyzer(analysisExecutor) { proxy ->
                                                     val scanned = InPersonPairing.decodeQrFromImageProxy(proxy)
                                                     proxy.close()
-                                                    if (scanned != null && parsedCard == null) {
+                                                    if (scanned != null && !disposedFlag.get()) {
                                                         val card = InPersonPairing.parseContactCard(scanned)
-                                                        if (card != null) {
+                                                        if (card != null && scannedOnce.compareAndSet(false, true)) {
                                                             ContextCompat.getMainExecutor(ctx).execute {
-                                                                haptics.confirm()
-                                                                parsedCard = card
-                                                                customAlias = card.alias
-                                                                errorText = null
+                                                                if (!disposedFlag.get()) {
+                                                                    haptics.confirm()
+                                                                    parsedCard = card
+                                                                    customAlias = card.alias
+                                                                    errorText = null
+                                                                }
                                                             }
                                                         }
                                                     }

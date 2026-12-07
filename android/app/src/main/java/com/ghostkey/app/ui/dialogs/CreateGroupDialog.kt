@@ -1,18 +1,18 @@
 package com.ghostkey.app.ui.dialogs
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.crypto.GroupCrypto
@@ -49,10 +49,7 @@ fun CreateGroupDialog(
         headerIconTint = palette.accent
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 440.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
@@ -60,6 +57,7 @@ fun CreateGroupDialog(
                 onValueChange = { groupName = it; errorText = null },
                 label = { Text(strings.groupNameLabel) },
                 singleLine = true,
+                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -94,11 +92,15 @@ fun CreateGroupDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isSelected) palette.selectionHighlight else palette.surface)
-                            .clickable {
-                                haptics.tick()
-                                if (isSelected) selectedDropIds.remove(contact.dropId)
-                                else selectedDropIds.add(contact.dropId)
-                            }
+                            .toggleable(
+                                value = isSelected,
+                                role = Role.Checkbox,
+                                onValueChange = { checked ->
+                                    haptics.tick()
+                                    if (checked) selectedDropIds.add(contact.dropId)
+                                    else selectedDropIds.remove(contact.dropId)
+                                }
+                            )
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         AvatarView(
@@ -115,16 +117,12 @@ fun CreateGroupDialog(
                                 "${contact.dropId.take(10)}...",
                                 color = palette.textSecondary,
                                 fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace
+                                style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr)
                             )
                         }
                         Checkbox(
                             checked = isSelected,
-                            onCheckedChange = { checked ->
-                                haptics.tick()
-                                if (checked) selectedDropIds.add(contact.dropId)
-                                else selectedDropIds.remove(contact.dropId)
-                            },
+                            onCheckedChange = null,
                             colors = CheckboxDefaults.colors(checkedColor = palette.accent)
                         )
                     }

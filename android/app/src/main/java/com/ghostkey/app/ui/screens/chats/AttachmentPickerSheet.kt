@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
@@ -57,15 +58,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.motion.GhostBitmapCache
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.ghostShimmer
 import com.ghostkey.app.ui.motion.pressBounce
@@ -139,12 +143,6 @@ fun AttachmentPickerSheet(
     ) { granted ->
         showCamera = granted
         cameraError = !granted
-    }
-
-    LaunchedEffect(Unit) {
-        if (!hasMediaAccess) {
-            mediaPermissionLauncher.launch(mediaPermissions())
-        }
     }
 
     LaunchedEffect(hasMediaAccess) {
@@ -263,7 +261,12 @@ fun AttachmentPickerSheet(
                     enter = expandVertically(tween(200)) + fadeIn(tween(180)),
                     exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
                 ) {
-                    val albumOptions = remember(assets, strings.attachmentAllMedia) {
+                    val albumOptions = remember(
+                        assets,
+                        strings.attachmentAllMedia,
+                        strings.attachmentPhotos,
+                        strings.attachmentVideos
+                    ) {
                         listOf(strings.attachmentAllMedia, strings.attachmentPhotos, strings.attachmentVideos) +
                             assets.map { it.album }.filter(String::isNotBlank).distinct().sorted()
                     }
@@ -337,36 +340,104 @@ fun AttachmentPickerSheet(
                             onSwitchToGallery = { sheetMode = AttachmentSheetMode.GALLERY },
                             onOpenSystemPicker = onOpenFiles
                         )
-                    } else if (visibleAssets.isEmpty() && !hasMediaAccess) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                strings.attachmentPermissionRationale,
-                                color = palette.textSecondary,
-                                fontSize = 14.sp
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            TextButton(
-                                onClick = {
-                                    haptics.tap()
-                                    MainActivity.isExternalPickerActive = true
-                                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                }
+                    } else if (!hasMediaAccess && visibleAssets.isEmpty()) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp),
+                                contentPadding = PaddingValues(3.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Text(strings.attachmentUsePhotoPicker, color = palette.accent)
+                                item(key = "camera-tile") {
+                                    CameraTile(
+                                        onClick = {
+                                            haptics.tap()
+                                            cameraError = false
+                                            if (ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.CAMERA
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                showCamera = true
+                                            } else {
+                                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    strings.attachmentPermissionRationale,
+                                    color = palette.textSecondary,
+                                    fontSize = 14.sp
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            mediaPermissionLauncher.launch(mediaPermissions())
+                                        }
+                                    ) {
+                                        Text(strings.attachmentAllMedia, color = palette.textPrimary)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            haptics.tap()
+                                            MainActivity.isExternalPickerActive = true
+                                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                        }
+                                    ) {
+                                        Text(strings.attachmentUsePhotoPicker, color = palette.accent)
+                                    }
+                                }
                             }
                         }
                     } else if (visibleAssets.isEmpty()) {
-                        Box(
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
                             modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
+                            contentPadding = PaddingValues(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(strings.attachmentNoMedia, color = palette.textSecondary, fontSize = 14.sp)
+                            item(key = "camera-tile") {
+                                CameraTile(
+                                    onClick = {
+                                        haptics.tap()
+                                        cameraError = false
+                                        if (ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.CAMERA
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            showCamera = true
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    }
+                                )
+                            }
+                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .padding(12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(strings.attachmentNoMedia, color = palette.textSecondary, fontSize = 14.sp)
+                                }
+                            }
                         }
                     } else {
                         LazyVerticalGrid(
@@ -773,21 +844,23 @@ private fun SelectedMediaStrip(
     onMove: (Int, Int) -> Unit,
     onRemove: (Uri) -> Unit
 ) {
+    val context = LocalContext.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .height(82.dp),
+            .height(86.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(uris, key = { _, uri -> uri.toString() }) { index, uri ->
             Box(
                 modifier = Modifier
-                    .width(70.dp)
+                    .width(74.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(10.dp))
             ) {
-                MediaThumbnail(uri, isVideoUri(uri), Modifier.fillMaxSize())
+                MediaThumbnail(uri, isVideoUri(context, uri), Modifier.fillMaxSize())
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -798,20 +871,22 @@ private fun SelectedMediaStrip(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = AppIcons.ChevronLeft,
+                        imageVector = if (isRtl) AppIcons.ChevronRight else AppIcons.ChevronLeft,
                         contentDescription = GhostTheme.strings.attachmentMoveEarlier,
                         tint = if (index > 0) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(24.dp)
                             .clickable(enabled = index > 0) { onMove(index, index - 1) }
+                            .padding(2.dp)
                     )
                     Icon(
-                        imageVector = AppIcons.ChevronRight,
+                        imageVector = if (isRtl) AppIcons.ChevronLeft else AppIcons.ChevronRight,
                         contentDescription = GhostTheme.strings.attachmentMoveLater,
                         tint = if (index < uris.lastIndex) Color.White else Color.White.copy(alpha = 0.3f),
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(24.dp)
                             .clickable(enabled = index < uris.lastIndex) { onMove(index, index + 1) }
+                            .padding(2.dp)
                     )
                 }
                 IconButton(
@@ -819,7 +894,7 @@ private fun SelectedMediaStrip(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(2.dp)
-                        .size(22.dp)
+                        .size(26.dp)
                         .background(Color.Black.copy(alpha = 0.62f), CircleShape)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = GhostTheme.strings.attachmentRemove, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -832,12 +907,20 @@ private fun SelectedMediaStrip(
 @Composable
 private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
-        value = withContext(Dispatchers.IO) { loadThumbnail(context, uri, isVideo) }
+    val cacheKey = remember(uri) { "thumb_${uri}" }
+    val cached = remember(cacheKey) { GhostBitmapCache.get(cacheKey) }
+    val imageBitmap by produceState(initialValue = cached, uri) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                loadThumbnail(context, uri, isVideo)?.asImageBitmap()?.also {
+                    GhostBitmapCache.put(cacheKey, it)
+                }
+            }
+        }
     }
-    if (bitmap != null) {
+    if (imageBitmap != null) {
         Image(
-            bitmap = bitmap!!.asImageBitmap(),
+            bitmap = imageBitmap!!,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier
@@ -888,6 +971,7 @@ private fun loadGalleryAssets(context: Context): List<GalleryAsset> {
         MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
     )
     for (collection in collections) {
+        var countForCollection = 0
         try {
             resolver.query(collection, projection, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -895,7 +979,7 @@ private fun loadGalleryAssets(context: Context): List<GalleryAsset> {
                 val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
                 val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
                 val albumColumn = cursor.getColumnIndex(MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
-                while (cursor.moveToNext() && result.size < 300) {
+                while (cursor.moveToNext() && countForCollection < 200) {
                     val id = cursor.getLong(idColumn)
                     val mime = cursor.getString(mimeColumn) ?: continue
                     val contentUri = ContentUris.withAppendedId(collection, id)
@@ -906,6 +990,7 @@ private fun loadGalleryAssets(context: Context): List<GalleryAsset> {
                         album = albumColumn.takeIf { it >= 0 }?.let(cursor::getString).orEmpty(),
                         dateAdded = cursor.getLong(dateColumn)
                     )
+                    countForCollection++
                 }
             }
         } catch (_: SecurityException) {
@@ -945,7 +1030,15 @@ private fun loadThumbnail(context: Context, uri: Uri, isVideo: Boolean): Bitmap?
                     ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
                 }
             } else {
-                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 4 })
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 360 || bounds.outHeight / sample > 360) {
+                    sample *= 2
+                }
+                val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?: return null
+                rotateBitmapByExif(bmp, path)
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             context.contentResolver.loadThumbnail(uri, Size(180, 180), null)
@@ -972,6 +1065,29 @@ private fun loadThumbnail(context: Context, uri: Uri, isVideo: Boolean): Bitmap?
     }
 }
 
-private fun isVideoUri(uri: Uri): Boolean =
-    uri.toString().substringBefore('?').endsWith(".mp4", ignoreCase = true) ||
-        uri.toString().substringBefore('?').endsWith(".webm", ignoreCase = true)
+private fun rotateBitmapByExif(bitmap: Bitmap, path: String): Bitmap {
+    val orientation = runCatching {
+        ExifInterface(path).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val degrees = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    if (degrees == 0f) return bitmap
+    val matrix = android.graphics.Matrix().apply { postRotate(degrees) }
+    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    if (rotated !== bitmap) bitmap.recycle()
+    return rotated
+}
+
+private fun isVideoUri(context: Context, uri: Uri): Boolean {
+    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    if (mime?.startsWith("video/", ignoreCase = true) == true) return true
+    val raw = uri.toString().substringBefore('?')
+    return raw.endsWith(".mp4", ignoreCase = true) || raw.endsWith(".webm", ignoreCase = true)
+}

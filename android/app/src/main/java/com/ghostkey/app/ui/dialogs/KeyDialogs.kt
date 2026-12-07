@@ -2,16 +2,18 @@ package com.ghostkey.app.ui.dialogs
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
@@ -56,7 +58,8 @@ fun SafetyCodeDialog(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.4.sp,
-                    lineHeight = 25.sp
+                    lineHeight = 25.sp,
+                    textDirection = TextDirection.Ltr
                 ),
                 color = palette.textPrimary,
                 textAlign = TextAlign.Center
@@ -71,18 +74,19 @@ fun SafetyCodeDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (isPeerVerified) palette.connectedSoft else palette.surface)
-                    .clickable {
-                        haptics.confirm()
-                        onVerificationChanged(!isPeerVerified)
-                    }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .toggleable(
+                        value = isPeerVerified,
+                        role = Role.Checkbox,
+                        onValueChange = { checked ->
+                            haptics.confirm()
+                            onVerificationChanged(checked)
+                        }
+                    )
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
                 Checkbox(
                     checked = isPeerVerified,
-                    onCheckedChange = { checked ->
-                        haptics.confirm()
-                        onVerificationChanged(checked)
-                    },
+                    onCheckedChange = null,
                     colors = CheckboxDefaults.colors(checkedColor = palette.connected)
                 )
                 Spacer(modifier = Modifier.width(6.dp))

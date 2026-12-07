@@ -94,9 +94,10 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(palette.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 112.dp),
+            .padding(bottom = 104.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -197,11 +198,11 @@ fun ProfileScreen(
                                     isEditingName = false
                                 },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .background(palette.accent)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = Color.White)
+                                Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = palette.accentText)
                             }
                         }
                     } else {
@@ -313,7 +314,7 @@ fun ProfileScreen(
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
+                .heightIn(min = 52.dp)
                 .pressBounce(panicInteraction, pressedScale = 0.96f)
         ) {
             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))

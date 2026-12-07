@@ -7,6 +7,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.view.Surface
 import android.view.TextureView
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -185,6 +186,15 @@ fun MediaViewerDialog(
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
         DisposableEffect(dialogWindow) {
             if (dialogWindow != null) {
+                dialogWindow.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                dialogWindow.addFlags(
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                )
+                dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 dialogWindow.setDimAmount(0f)
                 dialogWindow.setBackgroundDrawableResource(android.R.color.transparent)
                 WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)

@@ -110,7 +110,13 @@ fun SettingsScreen(
     var lockEnabled by remember { mutableStateOf(initialLockEnabled) }
     var alias by remember { mutableStateOf(userAlias) }
 
-    LaunchedEffect(initialRelayUrl) { if (relayUrl.isBlank() && initialRelayUrl.isNotBlank()) relayUrl = initialRelayUrl }
+    var syncedInitialRelay by remember { mutableStateOf(initialRelayUrl) }
+    LaunchedEffect(initialRelayUrl) {
+        if (initialRelayUrl != syncedInitialRelay) {
+            syncedInitialRelay = initialRelayUrl
+            relayUrl = initialRelayUrl
+        }
+    }
     LaunchedEffect(userAlias) { alias = userAlias }
     LaunchedEffect(initialEphemeralMode) { ephemeralMode = initialEphemeralMode }
     LaunchedEffect(initialUseTorSocks) { useTorSocks = initialUseTorSocks }
@@ -156,9 +162,10 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(palette.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 112.dp),
+            .padding(bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
@@ -279,7 +286,6 @@ fun SettingsScreen(
                                 relayUrl = pasted
                                 if (relayUrl.contains(".onion", ignoreCase = true)) useTorSocks = true
                                 onAutoSave(relayUrl, alias)
-                                onShowToast(strings.copiedNotice, false)
                             }
                         }) {
                             Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
@@ -772,6 +778,7 @@ private fun BackupExportSheet(
                     color = palette.textSecondary,
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
+                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
@@ -822,7 +829,11 @@ private fun BackupImportSheet(
                 minLines = 3,
                 maxLines = 5,
                 shape = RoundedCornerShape(14.dp),
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                textStyle = LocalTextStyle.current.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    textDirection = TextDirection.Ltr
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedButton(

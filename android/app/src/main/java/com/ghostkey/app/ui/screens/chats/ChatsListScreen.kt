@@ -26,9 +26,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -159,6 +161,12 @@ fun ChatsListScreen(
     LaunchedEffect(showSegmentToggle) {
         if (!showSegmentToggle && filterTab != ChatFilterTab.ALL) {
             filterTab = ChatFilterTab.ALL
+        }
+    }
+
+    LaunchedEffect(archivedChats.isEmpty(), viewingArchived) {
+        if (viewingArchived && archivedChats.isEmpty()) {
+            viewingArchived = false
         }
     }
 
@@ -295,16 +303,32 @@ fun ChatsListScreen(
                     )
                 }
 
-                if (visibleChats.isEmpty() && !viewingArchived) {
+                val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                if (!viewingArchived && !searchActive && activeChats.isEmpty()) {
                     EmptyChatsState(
                         onQuickPair = onQuickPairClick,
                         onScanQr = onPairContactQr,
                         onAddContact = onNewDirectChat
                     )
+                } else if (visibleChats.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 32.dp)
+                            .padding(bottom = navBottomPad + 104.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (searchActive) strings.searchPlaceholder else strings.fileBrowserNoFiles,
+                            color = palette.textSecondary,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 118.dp)
+                        contentPadding = PaddingValues(bottom = navBottomPad + 104.dp)
                     ) {
                         items(visibleChats, key = { it.chatId }) { chat ->
                             val isSelected = chat.chatId in selectedIds
@@ -523,7 +547,7 @@ private fun HomeTopBar(
     }
 
     AnimatedContent(
-        targetState = searchActive && !viewingArchived,
+        targetState = searchActive,
         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
         label = "HomeHeaderMorph"
     ) { searching ->
@@ -1171,8 +1195,10 @@ private fun EmptyChatsState(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(horizontal = 32.dp)
-            .padding(bottom = 96.dp),
+            .padding(bottom = 104.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

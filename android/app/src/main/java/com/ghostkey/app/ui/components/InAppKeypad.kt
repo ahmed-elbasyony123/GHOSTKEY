@@ -27,6 +27,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -124,6 +128,7 @@ fun InAppNumericKeypad(
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
+    val cancelLabel = GhostTheme.strings.cancelBtn
     val haptics = rememberGhostHaptics()
     val digits = remember(digitsOrder) {
         if (digitsOrder != null && digitsOrder.size == 10) digitsOrder
@@ -182,7 +187,8 @@ fun InAppNumericKeypad(
                                 )
                                 .clickable(
                                     interactionSource = interactionSource,
-                                    indication = null
+                                    indication = null,
+                                    role = Role.Button
                                 ) {
                                     when (key) {
                                         "BIO" -> {
@@ -201,6 +207,11 @@ fun InAppNumericKeypad(
                                             haptics.tap()
                                             onDigit(key)
                                         }
+                                    }
+                                }
+                                .semantics {
+                                    if (key == "C") {
+                                        contentDescription = cancelLabel
                                     }
                                 },
                             contentAlignment = Alignment.Center

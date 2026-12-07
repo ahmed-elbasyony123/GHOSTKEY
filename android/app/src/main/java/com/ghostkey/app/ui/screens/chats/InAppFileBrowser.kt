@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -114,6 +115,18 @@ internal fun InAppFileBrowser(
                 cursor = cursor.parentFile
             }
             addAll(segments.reversed())
+        }
+    }
+
+    BackHandler(enabled = currentDir != null) {
+        val parent = currentDir?.parentFile
+        val root = currentRoot
+        if (parent != null && root != null && parent.absolutePath.startsWith(root.absolutePath) && currentDir != root) {
+            currentDir = parent
+        } else {
+            currentDir = null
+            currentRoot = null
+            rootLabel = null
         }
     }
 

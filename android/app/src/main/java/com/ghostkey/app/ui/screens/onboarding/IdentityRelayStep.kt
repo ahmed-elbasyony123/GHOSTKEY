@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,9 +24,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.RelayTestState
@@ -71,6 +74,7 @@ internal fun IdentityRelayStep(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .padding(horizontal = 24.dp, vertical = 12.dp)
     ) {
         Column(
@@ -130,7 +134,11 @@ internal fun IdentityRelayStep(
                     label = { Text(strings.relayUrlLabel) },
                     placeholder = { Text(strings.relayUrlPlaceholder, color = palette.textTertiary) },
                     singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
+                    textStyle = LocalTextStyle.current.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        textDirection = TextDirection.Ltr
+                    ),
                     trailingIcon = {
                         IconButton(onClick = {
                             GhostKeyUtils.readClipboardText(context)?.trim()?.takeIf { it.isNotBlank() }?.let {
@@ -236,7 +244,16 @@ internal fun IdentityRelayStep(
                     .staggeredEntrance(3)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .toggleable(
+                            value = ephemeralMode,
+                            role = Role.Switch,
+                            onValueChange = {
+                                haptics.tick()
+                                onEphemeralChange(it)
+                            }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -256,12 +273,9 @@ internal fun IdentityRelayStep(
                     Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = ephemeralMode,
-                        onCheckedChange = {
-                            haptics.tick()
-                            onEphemeralChange(it)
-                        },
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
+                            checkedThumbColor = palette.accentText,
                             checkedTrackColor = palette.accent,
                             uncheckedThumbColor = palette.textSecondary,
                             uncheckedTrackColor = palette.surfaceVariant

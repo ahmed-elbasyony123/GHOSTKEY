@@ -9,8 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,9 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.crypto.InPersonPairing
@@ -97,8 +99,11 @@ fun OfflineShareDialog(
                     Text(
                         text = url,
                         color = palette.accent,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = LocalTextStyle.current.copy(
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textDirection = TextDirection.Ltr
+                        ),
                         textAlign = TextAlign.Center
                     )
                     OutlinedButton(
@@ -128,19 +133,20 @@ fun OfflineShareDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(palette.surface)
-                        .clickable {
-                            haptics.tick()
-                            useWifiDirectGroup = !useWifiDirectGroup
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .toggleable(
+                            value = useWifiDirectGroup,
+                            role = Role.Checkbox,
+                            onValueChange = { checked ->
+                                haptics.tick()
+                                useWifiDirectGroup = checked
+                            }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = useWifiDirectGroup,
-                        onCheckedChange = {
-                            haptics.tick()
-                            useWifiDirectGroup = it
-                        },
+                        onCheckedChange = null,
                         colors = CheckboxDefaults.colors(checkedColor = palette.accent)
                     )
                     Spacer(Modifier.width(6.dp))

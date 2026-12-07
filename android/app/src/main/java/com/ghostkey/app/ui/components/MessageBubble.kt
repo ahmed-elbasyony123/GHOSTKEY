@@ -2,8 +2,11 @@ package com.ghostkey.app.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import java.io.ByteArrayInputStream
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -1140,7 +1143,7 @@ private fun PollBubble(
 private data class ImageBubbleMeta(val bitmap: ImageBitmap, val aspectRatio: Float)
 
 private data class VideoBubbleMeta(
-    val thumbnail: Bitmap?,
+    val thumbnail: ImageBitmap?,
     val aspectRatio: Float,
     val durationMs: Long
 )
@@ -1149,13 +1152,36 @@ private fun decodeImageMeta(bytes: ByteArray): ImageBubbleMeta? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-    val aspect = (bounds.outWidth.toFloat() / bounds.outHeight.toFloat()).coerceIn(0.68f, 1.85f)
+    val orientation = runCatching {
+        ByteArrayInputStream(bytes).use { stream ->
+            ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val degrees = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    val orientedW = if (degrees == 90f || degrees == 270f) bounds.outHeight else bounds.outWidth
+    val orientedH = if (degrees == 90f || degrees == 270f) bounds.outWidth else bounds.outHeight
+    val aspect = (orientedW.toFloat() / orientedH.toFloat()).coerceIn(0.68f, 1.85f)
     val opts = BitmapFactory.Options().apply {
         inSampleSize = GhostKeyUtils.calculateInSampleSize(bounds.outWidth, bounds.outHeight, 1024)
     }
-    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-        ?: return@runCatching null
-    ImageBubbleMeta(bmp, aspect)
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@runCatching null
+    val finalBmp = if (degrees == 0f) {
+        decoded
+    } else {
+        val m = Matrix().apply { postRotate(degrees) }
+        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+        if (rotated !== decoded) decoded.recycle()
+        rotated
+    }
+    ImageBubbleMeta(finalBmp.asImageBitmap(), aspect)
 }.getOrNull()
 
 @Composable
@@ -1198,6 +1224,7 @@ private fun MessageTimestampRow(
             val rem = message.remainingSeconds(nowMs)
             val remText = rem?.let {
                 when {
+                    it >= 86400 -> "${it / 86400}d"
                     it >= 3600 -> "${it / 3600}h"
                     it >= 60 -> "${it / 60}m"
                     else -> "${it}s"
@@ -1246,11 +1273,23 @@ private fun VideoAttachmentCard(
 ) {
     val haptics = rememberGhostHaptics()
     val videoInteraction = remember { MutableInteractionSource() }
-    var meta by remember(messageId, bytes?.size) { mutableStateOf(VideoBubbleMeta(null, 16f / 10f, 0L)) }
+    val cachedThumb = remember(messageId) { GhostBitmapCache.get("vid_$messageId") }
+    var meta by remember(messageId, bytes?.size) {
+        mutableStateOf(
+            if (cachedThumb != null) {
+                val ratio = (cachedThumb.width.toFloat() / cachedThumb.height.coerceAtLeast(1).toFloat()).coerceIn(0.68f, 1.85f)
+                VideoBubbleMeta(cachedThumb, ratio, 0L)
+            } else {
+                VideoBubbleMeta(null, 16f / 10f, 0L)
+            }
+        )
+    }
 
     LaunchedEffect(messageId, bytes?.size) {
-        if (bytes != null) {
-            meta = withContext(Dispatchers.IO) { decodeVideoMeta(bytes) }
+        if (bytes != null && meta.durationMs == 0L) {
+            val decoded = withContext(Dispatchers.IO) { decodeVideoMeta(bytes) }
+            decoded.thumbnail?.let { GhostBitmapCache.put("vid_$messageId", it) }
+            meta = decoded
         }
     }
 
@@ -1269,7 +1308,7 @@ private fun VideoAttachmentCard(
         val currentThumbnail = meta.thumbnail
         if (currentThumbnail != null) {
             Image(
-                bitmap = currentThumbnail.asImageBitmap(),
+                bitmap = currentThumbnail,
                 contentDescription = filename,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1345,7 +1384,7 @@ private fun decodeVideoMeta(bytes: ByteArray): VideoBubbleMeta {
             retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         }
-        VideoBubbleMeta(thumb, aspect, durationMs)
+        VideoBubbleMeta(thumb?.asImageBitmap(), aspect, durationMs)
     } catch (_: Exception) {
         VideoBubbleMeta(null, 16f / 10f, 0L)
     } finally {

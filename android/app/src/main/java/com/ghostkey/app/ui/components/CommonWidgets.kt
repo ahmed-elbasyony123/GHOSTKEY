@@ -17,8 +17,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
@@ -38,8 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -87,7 +94,7 @@ fun PrimaryActionButton(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .pressBounce(interactionSource, pressedScale = 0.96f)
     ) {
         AnimatedContent(
@@ -108,7 +115,9 @@ fun PrimaryActionButton(
                 Text(
                     text = text,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -150,14 +159,16 @@ fun <T> SegmentedPillToggle(
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
-                .height(34.dp),
+                .height(40.dp),
             shape = RoundedCornerShape(18.dp),
             color = palette.surfaceElevated,
             shadowElevation = 2.dp
         ) {}
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             options.forEach { (value, label) ->
@@ -166,15 +177,19 @@ fun <T> SegmentedPillToggle(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(34.dp)
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .clickable {
-                            if (!isSelected) {
-                                haptics.tick()
-                                onSelect(value)
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = {
+                                if (!isSelected) {
+                                    haptics.tick()
+                                    onSelect(value)
+                                }
                             }
-                        }
-                        .padding(horizontal = 6.dp),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -183,7 +198,8 @@ fun <T> SegmentedPillToggle(
                         color = if (isSelected) palette.textPrimary else palette.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (badge > 0) {
                         Spacer(modifier = Modifier.width(5.dp))
@@ -197,7 +213,7 @@ fun <T> SegmentedPillToggle(
                         ) {
                             Text(
                                 text = if (badge > 99) "99+" else badge.toString(),
-                                color = Color.White,
+                                color = palette.accentText,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -258,6 +274,15 @@ fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = {
+                    haptics.tick()
+                    onCheckedChange(it)
+                }
+            )
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -298,12 +323,9 @@ fun SettingsToggleRow(
         Spacer(modifier = Modifier.width(8.dp))
         Switch(
             checked = checked,
-            onCheckedChange = {
-                haptics.tick()
-                onCheckedChange(it)
-            },
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = palette.accentText,
                 checkedTrackColor = palette.accent,
                 uncheckedThumbColor = palette.textSecondary,
                 uncheckedTrackColor = palette.surfaceVariant
@@ -394,6 +416,7 @@ fun GhostModalSheet(
     headerIcon: ImageVector? = null,
     headerIconTint: Color? = null,
     skipPartiallyExpanded: Boolean = true,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -415,6 +438,7 @@ fun GhostModalSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)
         ) {
@@ -569,9 +593,16 @@ fun GhostDialogCard(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Text(cancelText, color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = cancelText,
+                                    color = palette.textSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                             Button(
                                 onClick = {
@@ -581,13 +612,19 @@ fun GhostDialogCard(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = tint,
-                                    contentColor = Color.White
+                                    contentColor = if (isDestructive) Color.White else palette.accentText
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(46.dp)
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Text(confirmText, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = confirmText,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }

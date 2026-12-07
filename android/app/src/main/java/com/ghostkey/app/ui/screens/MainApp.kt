@@ -381,12 +381,13 @@ internal fun MainApp(
         )
     }
 
-    if (state.showPairContactDialog) {
+    val myKeysForPair = state.myPgpKeys
+    if (state.showPairContactDialog && myKeysForPair != null) {
         PairContactDialog(
             myAlias = state.userAlias,
-            myDropId = state.myPgpKeys?.dropId.orEmpty(),
-            myFingerprint = state.myPgpKeys?.fingerprint.orEmpty(),
-            myPublicKeyArmored = state.myPgpKeys?.publicKeyArmored.orEmpty(),
+            myDropId = myKeysForPair.dropId,
+            myFingerprint = myKeysForPair.fingerprint,
+            myPublicKeyArmored = myKeysForPair.publicKeyArmored,
             onDismiss = { viewModel.setShowPairContactDialog(false) },
             onContactVerified = { contact ->
                 viewModel.setShowPairContactDialog(false)

@@ -4,10 +4,9 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -20,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.QuickPairUiState
@@ -55,7 +55,19 @@ internal fun QuickPairDialog(
     var customAlias by remember(state.previewContact?.dropId) {
         mutableStateOf(state.previewContact?.alias.orEmpty())
     }
-    var remainingSec by remember(state.expiresAtMs) { mutableLongStateOf(0L) }
+    var remainingSec by remember(state.expiresAtMs) {
+        mutableLongStateOf(
+            state.expiresAtMs?.let { ((it - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L) } ?: 0L
+        )
+    }
+    var copiedFeedbackTarget by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(copiedFeedbackTarget) {
+        if (copiedFeedbackTarget != null) {
+            delay(1_800L)
+            copiedFeedbackTarget = null
+        }
+    }
 
     LaunchedEffect(state.expiresAtMs) {
         val exp = state.expiresAtMs ?: return@LaunchedEffect
@@ -82,9 +94,7 @@ internal fun QuickPairDialog(
         headerIconTint = if (preview != null) palette.connected else palette.accent
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (preview != null) {
@@ -207,7 +217,12 @@ internal fun QuickPairDialog(
                             Text(
                                 text = state.generatedCode,
                                 color = palette.textPrimary,
-                                style = TabularMonoStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                style = TabularMonoStyle.copy(
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp,
+                                    textDirection = TextDirection.Ltr
+                                )
                             )
                             val mins = remainingSec / 60L
                             val secs = remainingSec % 60L
@@ -232,8 +247,11 @@ internal fun QuickPairDialog(
                             Text(
                                 text = shareLink,
                                 color = palette.textSecondary,
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = LocalTextStyle.current.copy(
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    textDirection = TextDirection.Ltr
+                                ),
                                 textAlign = TextAlign.Center
                             )
                             Row(
@@ -244,25 +262,53 @@ internal fun QuickPairDialog(
                                     onClick = {
                                         haptics.confirm()
                                         onCopyText("Invite Link", shareLink)
+                                        copiedFeedbackTarget = "link"
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
-                                    Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Icon(
+                                        imageVector = if (copiedFeedbackTarget == "link") Icons.Default.Check else AppIcons.ContentCopy,
+                                        contentDescription = null,
+                                        tint = if (copiedFeedbackTarget == "link") palette.connected else palette.accent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                     Spacer(Modifier.width(4.dp))
-                                    Text(strings.quickPairCopyLink, fontSize = 11.5.sp)
+                                    Text(
+                                        text = if (copiedFeedbackTarget == "link") strings.copiedNotice else strings.quickPairCopyLink,
+                                        color = if (copiedFeedbackTarget == "link") palette.connected else palette.textPrimary,
+                                        fontSize = 11.5.sp
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = {
                                         haptics.confirm()
                                         onCopyText("Invite Code", state.generatedCode)
+                                        copiedFeedbackTarget = "code"
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
-                                    Text(strings.quickPairCopyCode, fontSize = 11.5.sp)
+                                    if (copiedFeedbackTarget == "code") {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = palette.connected,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = if (copiedFeedbackTarget == "code") strings.copiedNotice else strings.quickPairCopyCode,
+                                        color = if (copiedFeedbackTarget == "code") palette.connected else palette.textPrimary,
+                                        fontSize = 11.5.sp
+                                    )
                                 }
                             }
                             Button(
@@ -300,6 +346,7 @@ internal fun QuickPairDialog(
                             value = redeemInput,
                             onValueChange = { redeemInput = it },
                             label = { Text("XXXXX-XXXXX / Link") },
+                            textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             shape = RoundedCornerShape(14.dp),
                             singleLine = true,
                             modifier = Modifier.weight(1f)

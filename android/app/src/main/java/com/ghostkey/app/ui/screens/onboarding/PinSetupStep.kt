@@ -8,6 +8,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -75,75 +77,84 @@ internal fun PinSetupStep(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        AnimatedContent(
-            targetState = isConfirming,
-            transitionSpec = {
-                if (targetState) {
-                    (slideInHorizontally(tween(220)) { slideSign * (it / 2) } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(180)) { -slideSign * (it / 2) } + fadeOut(tween(150)))
-                } else {
-                    (slideInHorizontally(tween(220)) { -slideSign * (it / 2) } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(180)) { slideSign * (it / 2) } + fadeOut(tween(150)))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            AnimatedContent(
+                targetState = isConfirming,
+                transitionSpec = {
+                    if (targetState) {
+                        (slideInHorizontally(tween(220)) { slideSign * (it / 2) } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(180)) { -slideSign * (it / 2) } + fadeOut(tween(150)))
+                    } else {
+                        (slideInHorizontally(tween(220)) { -slideSign * (it / 2) } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(180)) { slideSign * (it / 2) } + fadeOut(tween(150)))
+                    }
+                },
+                label = "PinSetupHeader"
+            ) { confirming ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (confirming) strings.pinConfirmTitle else strings.pinTitle,
+                        color = palette.textPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = if (confirming) strings.pinConfirmSubtitle else strings.pinSubtitle,
+                        color = palette.textSecondary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
-            },
-            label = "PinSetupHeader"
-        ) { confirming ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (confirming) strings.pinConfirmTitle else strings.pinTitle,
-                    color = palette.textPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
+            }
 
-                Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-                Text(
-                    text = if (confirming) strings.pinConfirmSubtitle else strings.pinSubtitle,
-                    color = palette.textSecondary,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center
-                )
+            PinCodeBoxes(
+                pinLength = ONBOARDING_PIN_LENGTH,
+                enteredLength = currentInput.length,
+                isError = isMismatchError,
+                errorKey = errorCount,
+                modifier = Modifier.staggeredEntrance(0)
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            AnimatedContent(
+                targetState = isMismatchError,
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                label = "PinSetupNote"
+            ) { mismatch ->
+                if (mismatch) {
+                    Text(
+                        text = strings.pinMismatchError,
+                        color = palette.error,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                } else {
+                    Text(
+                        text = strings.pinSecurityNote,
+                        color = palette.textTertiary,
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-
-        PinCodeBoxes(
-            pinLength = ONBOARDING_PIN_LENGTH,
-            enteredLength = currentInput.length,
-            isError = isMismatchError,
-            errorKey = errorCount,
-            modifier = Modifier.staggeredEntrance(0)
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        AnimatedContent(
-            targetState = isMismatchError,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-            label = "PinSetupNote"
-        ) { mismatch ->
-            if (mismatch) {
-                Text(
-                    text = strings.pinMismatchError,
-                    color = palette.error,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-            } else {
-                Text(
-                    text = strings.pinSecurityNote,
-                    color = palette.textTertiary,
-                    fontSize = 11.5.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(12.dp))
 
         InAppNumericKeypad(
             onDigit = ::handleDigit,

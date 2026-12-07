@@ -40,7 +40,8 @@ fun IntroduceContactDialog(
         title = strings.introduceContactAction,
         subtitle = "${strings.introduceGuidePrefix} $currentContactAlias",
         headerIcon = AppIcons.Handshake,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        scrollable = false
     ) {
         if (availableContacts.isEmpty()) {
             Text(

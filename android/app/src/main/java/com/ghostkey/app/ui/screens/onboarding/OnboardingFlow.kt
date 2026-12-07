@@ -148,6 +148,16 @@ fun OnboardingFlow(
         label = "KeygenOrbit"
     )
 
+    BackHandler(enabled = step > 0 && !isGeneratingKey) {
+        if (step == 2 && pinFirst != null) {
+            pinFirst = null
+            pinInput = ""
+            pinMismatchError = false
+        } else {
+            step = (step - 1).coerceAtLeast(0)
+        }
+    }
+
     Scaffold(
         containerColor = palette.background
     ) { innerPadding ->

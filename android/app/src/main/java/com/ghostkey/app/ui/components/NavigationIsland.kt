@@ -12,9 +12,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,10 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.AppNavScreen
@@ -90,13 +94,15 @@ fun NavigationIsland(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
                     .width(slotWidth)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(25.dp))
                     .background(palette.accentSoft)
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { (screen, icon, label) ->
@@ -130,6 +136,7 @@ private fun RowScope.IslandNavItem(
     onClick: () -> Unit
 ) {
     val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
     val interactionSource = remember { MutableInteractionSource() }
     val tint by animateColorAsState(
         targetValue = if (selected) palette.navActive else palette.navInactive,
@@ -145,14 +152,17 @@ private fun RowScope.IslandNavItem(
     Box(
         modifier = Modifier
             .weight(1f)
-            .height(48.dp)
+            .heightIn(min = 50.dp)
             .pressBounce(interactionSource, pressedScale = 0.92f)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(
+            .clip(RoundedCornerShape(25.dp))
+            .selectable(
+                selected = selected,
                 interactionSource = interactionSource,
                 indication = null,
+                role = Role.Tab,
                 onClick = onClick
-            ),
+            )
+            .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -162,7 +172,7 @@ private fun RowScope.IslandNavItem(
             Box(contentAlignment = Alignment.TopEnd) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = label,
+                    contentDescription = null,
                     tint = tint,
                     modifier = Modifier
                         .padding(horizontal = 8.dp)
@@ -193,7 +203,7 @@ private fun RowScope.IslandNavItem(
                         ) { countText ->
                             Text(
                                 text = countText,
-                                color = Color.White,
+                                color = palette.accentText,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -212,6 +222,7 @@ private fun RowScope.IslandNavItem(
                             .clip(CircleShape)
                             .background(palette.connecting)
                             .border(1.dp, palette.navIsland, CircleShape)
+                            .semantics { contentDescription = strings.securityHealthTitle }
                     )
                 }
             }
@@ -221,7 +232,8 @@ private fun RowScope.IslandNavItem(
                 color = tint,
                 fontSize = 10.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

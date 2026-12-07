@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -116,8 +119,34 @@ fun InAppCameraPanel(
     var reviewPhotoFile by remember { mutableStateOf<File?>(null) }
 
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var focusTapGen by remember { mutableIntStateOf(0) }
     val focusRingScale = remember { Animatable(1.35f) }
     val focusRingAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(focusTapGen) {
+        if (focusTapGen == 0) return@LaunchedEffect
+        focusRingScale.snapTo(1.35f)
+        focusRingAlpha.snapTo(1f)
+        focusRingScale.animateTo(1f, tween(200))
+        delay(420L)
+        focusRingAlpha.animateTo(0f, tween(180))
+        focusPoint = null
+    }
+
+    BackHandler(enabled = true) {
+        val pending = reviewPhotoFile
+        if (pending != null) {
+            shredAndDeleteFile(pending)
+            reviewPhotoFile = null
+        } else {
+            if (isRecording) {
+                discardVideoState.value = true
+                recordingState.value?.stop()
+            }
+            shredAndDeleteFile(recordingFileState.value)
+            onBack()
+        }
+    }
 
     val flipRotation by animateFloatAsState(
         targetValue = if (lensFacing == CameraSelector.LENS_FACING_FRONT) 180f else 0f,
@@ -265,88 +294,17 @@ fun InAppCameraPanel(
         }
     }
 
-    // Post-Capture Quick Review Overlay
-    val pendingPhoto = reviewPhotoFile
-    if (pendingPhoto != null) {
-        val previewBitmap by produceState<Bitmap?>(initialValue = null, pendingPhoto.absolutePath) {
-            value = withContext(Dispatchers.IO) {
-                BitmapFactory.decodeFile(pendingPhoto.absolutePath)
-            }
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.84f)
-                .navigationBarsPadding()
-                .padding(bottom = 14.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                if (previewBitmap != null) {
-                    Image(
-                        bitmap = previewBitmap!!.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        haptics.tick()
-                        shredAndDeleteFile(pendingPhoto)
-                        reviewPhotoFile = null
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text(strings.retakePhotoBtn, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = {
-                        haptics.confirm()
-                        reviewPhotoFile = null
-                        onCaptured(Uri.fromFile(pendingPhoto))
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.accentText),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.usePhotoBtn, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        return
-    }
-
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight(0.84f)
             .navigationBarsPadding()
-            .padding(bottom = 12.dp)
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 12.dp)
+        ) {
         // Top minimal chrome: Back + Flash toggle
         Row(
             modifier = Modifier
@@ -384,7 +342,11 @@ fun InAppCameraPanel(
                             ImageCapture.FLASH_MODE_AUTO -> ExtraIcons.FlashAuto
                             else -> ExtraIcons.FlashOff
                         },
-                        contentDescription = null,
+                        contentDescription = when (flashMode) {
+                            ImageCapture.FLASH_MODE_ON -> "Flash on"
+                            ImageCapture.FLASH_MODE_AUTO -> "Flash auto"
+                            else -> "Flash off"
+                        },
                         tint = if (flashMode == ImageCapture.FLASH_MODE_OFF) palette.textSecondary else palette.accent
                     )
                 }
@@ -404,17 +366,10 @@ fun InAppCameraPanel(
                         if (!cameraReady) return@detectTapGestures
                         haptics.tick()
                         focusPoint = tapOffset
+                        focusTapGen += 1
                         val point = previewView.meteringPointFactory.createPoint(tapOffset.x, tapOffset.y)
                         val action = FocusMeteringAction.Builder(point).build()
                         runCatching { boundCameraState.value?.cameraControl?.startFocusAndMetering(action) }
-                        scope.launch {
-                            focusRingScale.snapTo(1.35f)
-                            focusRingAlpha.snapTo(1f)
-                            focusRingScale.animateTo(1f, tween(200))
-                            delay(420L)
-                            focusRingAlpha.animateTo(0f, tween(180))
-                            focusPoint = null
-                        }
                     }
                 },
             contentAlignment = Alignment.Center
@@ -478,7 +433,7 @@ fun InAppCameraPanel(
                                 scaleY = recDotScale
                             }
                             .clip(CircleShape)
-                            .background(Color.Red)
+                            .background(palette.error)
                     )
                     Spacer(Modifier.width(7.dp))
                     Text(
@@ -497,12 +452,10 @@ fun InAppCameraPanel(
             animationSpec = tween(200),
             label = "ShutterBg"
         )
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             IconButton(
                 onClick = {
@@ -515,13 +468,14 @@ fun InAppCameraPanel(
                 },
                 enabled = !isRecording,
                 modifier = Modifier
-                    .size(46.dp)
+                    .align(Alignment.CenterStart)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(palette.surfaceVariant)
             ) {
                 Icon(
                     imageVector = AppIcons.FlipCamera,
-                    contentDescription = null,
+                    contentDescription = strings.attachmentTakePhoto,
                     tint = if (!isRecording) palette.textPrimary else palette.textTertiary,
                     modifier = Modifier.graphicsLayer { rotationY = flipRotation }
                 )
@@ -536,6 +490,7 @@ fun InAppCameraPanel(
                     enabled = cameraReady,
                     interactionSource = shutterInteraction,
                     modifier = Modifier
+                        .align(Alignment.Center)
                         .size(68.dp)
                         .pressBounce(shutterInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
@@ -576,6 +531,7 @@ fun InAppCameraPanel(
                     enabled = cameraReady,
                     interactionSource = shutterInteraction,
                     modifier = Modifier
+                        .align(Alignment.Center)
                         .size(68.dp)
                         .pressBounce(shutterInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
@@ -588,6 +544,7 @@ fun InAppCameraPanel(
             // Thumb-zone Photo / Video mode pill
             Row(
                 modifier = Modifier
+                    .align(Alignment.CenterEnd)
                     .clip(RoundedCornerShape(20.dp))
                     .background(palette.surfaceVariant)
                     .padding(3.dp),
@@ -629,5 +586,104 @@ fun InAppCameraPanel(
                 }
             }
         }
+        }
+
+        // Post-Capture Quick Review Overlay (keeps PreviewView mounted underneath so CameraX stays bound cleanly)
+        val pendingPhoto = reviewPhotoFile
+        if (pendingPhoto != null) {
+            val previewBitmap by produceState<Bitmap?>(initialValue = null, pendingPhoto.absolutePath) {
+                value = withContext(Dispatchers.IO) {
+                    decodeSampledRotatedBitmap(pendingPhoto.absolutePath, 1440)
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.surface)
+                    .padding(bottom = 14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (previewBitmap != null) {
+                        Image(
+                            bitmap = previewBitmap!!.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            haptics.tick()
+                            shredAndDeleteFile(pendingPhoto)
+                            reviewPhotoFile = null
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(strings.retakePhotoBtn, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            haptics.confirm()
+                            reviewPhotoFile = null
+                            onCaptured(Uri.fromFile(pendingPhoto))
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.accentText),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.usePhotoBtn, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
+
+private fun decodeSampledRotatedBitmap(path: String, maxDimPx: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = GhostKeyUtils.calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+    }
+    val raw = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
+    val orientation = runCatching {
+        ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val degrees = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    if (degrees == 0f) raw else {
+        val m = Matrix().apply { postRotate(degrees) }
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        if (rotated !== raw) raw.recycle()
+        rotated
+    }
+}.getOrNull()

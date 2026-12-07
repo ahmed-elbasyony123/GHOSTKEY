@@ -74,13 +74,18 @@ fun AudioBubble(
     val buttonInteraction = remember { MutableInteractionSource() }
     val isThisActive = playbackState.activeMessageId == message.id
     val isThisPlaying = isThisActive && playbackState.isPlaying
-    val infinite = rememberInfiniteTransition(label = "AudioWave")
-    val wavePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "AudioWavePhase"
-    )
+    val wavePhase = if (isThisPlaying) {
+        val infinite = rememberInfiniteTransition(label = "AudioWave")
+        val phase by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+            label = "AudioWavePhase"
+        )
+        phase
+    } else {
+        0f
+    }
 
     val noteContent = message.content as? MessageContent.AudioNote
     val noteDurationMs = noteContent?.durationMs ?: 0L
@@ -122,7 +127,7 @@ fun AudioBubble(
                 },
                 interactionSource = buttonInteraction,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .pressBounce(buttonInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
                     .background(if (isOutgoing) fgColor else activeAccent)

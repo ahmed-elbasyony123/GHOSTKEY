@@ -1,10 +1,8 @@
 package com.ghostkey.app.ui.screens.chats
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -12,7 +10,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
@@ -31,11 +33,22 @@ fun PollCreateDialog(
     val haptics = rememberGhostHaptics()
     var question by remember { mutableStateOf("") }
     var options by remember { mutableStateOf(listOf("", "")) }
+    var focusNewestOption by remember { mutableStateOf(false) }
+    val newestOptionFocusRequester = remember { FocusRequester() }
     val normalizedOptions = options.map(String::trim)
+    val nonBlankLower = normalizedOptions.filter(String::isNotBlank).map(String::lowercase)
+    val hasDuplicates = nonBlankLower.distinct().size != nonBlankLower.size
     val isValid = question.isNotBlank() &&
         normalizedOptions.size in 2..10 &&
         normalizedOptions.all(String::isNotBlank) &&
-        normalizedOptions.map(String::lowercase).distinct().size == normalizedOptions.size
+        !hasDuplicates
+
+    LaunchedEffect(options.size, focusNewestOption) {
+        if (focusNewestOption) {
+            focusNewestOption = false
+            runCatching { newestOptionFocusRequester.requestFocus() }
+        }
+    }
 
     GhostModalSheet(
         onDismiss = onDismiss,
@@ -44,10 +57,7 @@ fun PollCreateDialog(
         headerIconTint = palette.accent
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
@@ -55,12 +65,19 @@ fun PollCreateDialog(
                 onValueChange = { if (it.length <= 300) question = it },
                 label = { Text(strings.pollQuestion) },
                 singleLine = true,
+                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                 shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Next
+                ),
                 colors = pollFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             options.forEachIndexed { index, option ->
+                val isLast = index == options.lastIndex
+                val trimmedLower = option.trim().lowercase()
+                val isDuplicate = trimmedLower.isNotEmpty() && nonBlankLower.count { it == trimmedLower } > 1
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = option,
@@ -71,10 +88,17 @@ fun PollCreateDialog(
                         },
                         label = { Text("${strings.pollOptionPlaceholder} ${index + 1}") },
                         singleLine = true,
+                        isError = isDuplicate,
+                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                         shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = if (isLast) ImeAction.Done else ImeAction.Next
+                        ),
                         colors = pollFieldColors(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(if (isLast) Modifier.focusRequester(newestOptionFocusRequester) else Modifier)
                     )
                     if (options.size > 2) {
                         IconButton(
@@ -97,6 +121,7 @@ fun PollCreateDialog(
                     onClick = {
                         haptics.tap()
                         options = options + ""
+                        focusNewestOption = true
                     },
                     modifier = Modifier.align(Alignment.Start)
                 ) {

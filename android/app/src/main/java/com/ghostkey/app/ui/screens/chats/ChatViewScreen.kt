@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -56,7 +58,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -101,8 +105,9 @@ import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.Base64
 import java.util.Calendar
 import java.util.Date
@@ -209,21 +214,23 @@ fun ChatViewScreen(
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
-    var inputText by remember { mutableStateOf("") }
-    var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
-    var showOverflow by remember { mutableStateOf(false) }
-    var showPeerInfoSheet by remember { mutableStateOf(false) }
-    var showTtlSheet by remember { mutableStateOf(false) }
-    var showIntroduceDialog by remember { mutableStateOf(false) }
-    var showAttachmentSheet by remember { mutableStateOf(false) }
-    var showPollDialog by remember { mutableStateOf(false) }
-    var showClearBothConfirm by remember { mutableStateOf(false) }
-    var contextMenuMessage by remember { mutableStateOf<ChatMessage?>(null) }
-    var messageInfoTarget by remember { mutableStateOf<ChatMessage?>(null) }
-    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
-    var mediaViewerItems by remember { mutableStateOf<List<MediaViewerContent>>(emptyList()) }
-    var mediaViewerStartIndex by remember { mutableIntStateOf(0) }
+    var inputText by remember(chatId) { mutableStateOf("") }
+    var replyingTo by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
+    var showOverflow by remember(chatId) { mutableStateOf(false) }
+    var showPeerInfoSheet by remember(chatId) { mutableStateOf(false) }
+    var showTtlSheet by remember(chatId) { mutableStateOf(false) }
+    var showIntroduceDialog by remember(chatId) { mutableStateOf(false) }
+    var showAttachmentSheet by remember(chatId) { mutableStateOf(false) }
+    var showPollDialog by remember(chatId) { mutableStateOf(false) }
+    var showClearBothConfirm by remember(chatId) { mutableStateOf(false) }
+    var contextMenuMessage by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
+    var messageInfoTarget by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
+    var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
+    var mediaViewerItems by remember(chatId) { mutableStateOf<List<MediaViewerContent>>(emptyList()) }
+    var mediaViewerStartIndex by remember(chatId) { mutableIntStateOf(0) }
     val visibleMessages = remember(messages) { messages.filterNot(ChatMessage::isAuxiliaryEvent) }
 
     val chatMediaGallery = remember(visibleMessages, chatTitle, strings.youLabel) {
@@ -267,9 +274,12 @@ fun ChatViewScreen(
     val renderItems = remember(visibleMessages, strings.todayLabel, strings.yesterdayLabel) {
         buildChatRenderItems(visibleMessages, strings.todayLabel, strings.yesterdayLabel)
     }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = (renderItems.size - 1).coerceAtLeast(0)
-    )
+    val currentRenderItems by rememberUpdatedState(renderItems)
+    val listState = key(chatId) {
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = (renderItems.size - 1).coerceAtLeast(0)
+        )
+    }
 
     val hasExpiring = remember(messages) { messages.any { it.expiresAt != null } }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -287,9 +297,9 @@ fun ChatViewScreen(
     var unseenWhileScrolledUp by remember(chatId) { mutableIntStateOf(0) }
     var didInitialAnchor by remember(chatId) { mutableStateOf(false) }
 
-    val isNearBottom by remember {
+    val isNearBottom by remember(chatId) {
         derivedStateOf {
-            val total = renderItems.size
+            val total = currentRenderItems.size
             if (total == 0) true
             else {
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -303,11 +313,15 @@ fun ChatViewScreen(
     }
 
     val imeDensity = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(imeDensity)
-    LaunchedEffect(imeBottomPx) {
-        if (imeBottomPx > 0 && isNearBottom && renderItems.isNotEmpty()) {
-            listState.scrollToItem(renderItems.lastIndex)
-        }
+    val imeInsets = WindowInsets.ime
+    LaunchedEffect(chatId, imeInsets, imeDensity) {
+        snapshotFlow { imeInsets.getBottom(imeDensity) > 0 }
+            .distinctUntilChanged()
+            .collect { imeOpen ->
+                if (imeOpen && isNearBottom && currentRenderItems.isNotEmpty()) {
+                    listState.scrollToItem(currentRenderItems.lastIndex)
+                }
+            }
     }
 
     LaunchedEffect(chatId, visibleMessages.size, renderItems.size) {
@@ -319,29 +333,30 @@ fun ChatViewScreen(
                 didInitialAnchor = true
                 listState.scrollToItem(renderItems.lastIndex)
                 unseenWhileScrolledUp = 0
-            } else if (isNearBottom || latest?.isOutgoing == true || added == 0) {
+            } else if (isNearBottom || (added > 0 && latest?.isOutgoing == true)) {
                 listState.animateScrollToItem(renderItems.lastIndex)
                 unseenWhileScrolledUp = 0
-            } else {
+            } else if (added > 0) {
                 unseenWhileScrolledUp += added
             }
         }
     }
 
     // Floating sticky date pill visibility while scrolling
-    var showFloatingDate by remember { mutableStateOf(false) }
+    var showFloatingDate by remember(chatId) { mutableStateOf(false) }
     LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && renderItems.isNotEmpty()) {
+        if (listState.isScrollInProgress && currentRenderItems.isNotEmpty()) {
             showFloatingDate = true
         } else if (showFloatingDate) {
             delay(1200L)
             showFloatingDate = false
         }
     }
-    val topVisibleDayLabel by remember {
+    val topVisibleDayLabel by remember(chatId) {
         derivedStateOf {
-            val idx = listState.firstVisibleItemIndex.coerceIn(0, (renderItems.size - 1).coerceAtLeast(0))
-            renderItems.getOrNull(idx)?.dayLabel.orEmpty()
+            val items = currentRenderItems
+            val idx = listState.firstVisibleItemIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+            items.getOrNull(idx)?.dayLabel.orEmpty()
         }
     }
 
@@ -887,7 +902,11 @@ fun ChatViewScreen(
                         onInputChange = { inputText = it },
                         isRecordingAudio = isRecordingAudio,
                         recordElapsedMs = recordElapsedMs,
-                        onAttachClick = { showAttachmentSheet = true },
+                        onAttachClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            showAttachmentSheet = true
+                        },
                         onMicClick = onMicClick,
                         onSendClick = {
                             val toSend = inputText
@@ -911,12 +930,13 @@ fun ChatViewScreen(
             }
         }
 
-        // Telegram-style interactive edge swipe-back strip with tactile threshold detent
+        // Telegram-style interactive edge swipe-back strip (constrained above composer bar so Attach button is never covered)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxHeight()
-                .width(32.dp)
+                .padding(top = 68.dp, bottom = 112.dp)
+                .width(24.dp)
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = mediaViewerItems.isEmpty() && contextMenuMessage == null &&
@@ -1236,7 +1256,9 @@ private fun MessageContextMenuOverlay(
                 indication = null,
                 onClick = onDismiss
             )
-            .padding(horizontal = 14.dp, vertical = 28.dp),
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -1714,7 +1736,7 @@ private fun ChatComposerBar(
                         },
                         interactionSource = attachInteraction,
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(48.dp)
                             .pressBounce(attachInteraction, pressedScale = 0.88f)
                     ) {
                         Icon(AppIcons.AttachFile, contentDescription = strings.attachmentTitle, tint = palette.textSecondary)
@@ -1871,16 +1893,19 @@ private fun buildChatRenderItems(
     if (messages.isEmpty()) return emptyList()
     val out = ArrayList<ChatRenderItem>(messages.size + 4)
     val todayCal = Calendar.getInstance()
+    val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val msgCal = Calendar.getInstance()
-    val dateFormatter = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+    val dateFormatter = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+
+    val todayKey = todayCal.get(Calendar.YEAR) * 1000 + todayCal.get(Calendar.DAY_OF_YEAR)
+    val yesterdayKey = yesterdayCal.get(Calendar.YEAR) * 1000 + yesterdayCal.get(Calendar.DAY_OF_YEAR)
 
     fun dayKeyAndLabel(ts: Long): Pair<Int, String> {
         msgCal.timeInMillis = ts
         val key = msgCal.get(Calendar.YEAR) * 1000 + msgCal.get(Calendar.DAY_OF_YEAR)
-        val todayKey = todayCal.get(Calendar.YEAR) * 1000 + todayCal.get(Calendar.DAY_OF_YEAR)
-        val label = when {
-            key == todayKey -> todayLabel
-            todayKey - key == 1 -> yesterdayLabel
+        val label = when (key) {
+            todayKey -> todayLabel
+            yesterdayKey -> yesterdayLabel
             else -> dateFormatter.format(Date(ts))
         }
         return key to label
@@ -1893,7 +1918,7 @@ private fun buildChatRenderItems(
         return dayKeyAndLabel(a.timestamp).first == dayKeyAndLabel(b.timestamp).first
     }
 
-    // Group consecutive pure ImageMedia from the same sender within 90s into albums
+    // Group consecutive pure ImageMedia from the same sender within 90s on the same day into albums
     val rawEntries = mutableListOf<RawEntry>()
     var i = 0
     while (i < messages.size) {
@@ -1907,7 +1932,9 @@ private fun buildChatRenderItems(
                     next.replyToId == null &&
                     next.isOutgoing == m.isOutgoing &&
                     next.senderAlias == m.senderAlias &&
-                    abs(next.timestamp - m.timestamp) <= 90_000L
+                    next.signerFingerprint == m.signerFingerprint &&
+                    abs(next.timestamp - m.timestamp) <= 90_000L &&
+                    dayKeyAndLabel(next.timestamp).first == dayKeyAndLabel(m.timestamp).first
                 ) {
                     batch.add(next)
                     j++

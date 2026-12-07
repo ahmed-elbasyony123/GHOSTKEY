@@ -77,7 +77,10 @@ fun AvatarView(
         value = decoded
     }
 
-    val letter = title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "G"
+    val trimmedTitle = title.trim()
+    val letter = if (trimmedTitle.isNotEmpty()) {
+        String(Character.toChars(trimmedTitle.codePointAt(0))).uppercase()
+    } else "G"
     val bgColor = remember(seed, isGroup) { avatarColorFor(seed.ifBlank { title }) }
 
     Box(

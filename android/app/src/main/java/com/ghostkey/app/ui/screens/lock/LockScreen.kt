@@ -9,6 +9,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -98,89 +100,94 @@ fun LockScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.weight(0.42f))
-
-            OwlyMascot(
-                mood = when {
-                    unlocked -> OwlyMood.VERIFIED
-                    enteredPin.isNotEmpty() -> OwlyMood.SHY_PIN
-                    else -> OwlyMood.LOCKED
-                },
-                hideEyes = enteredPin.isNotEmpty(),
-                errorTrigger = errorCount,
-                size = 88.dp,
-                modifier = Modifier.staggeredEntrance(0)
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             Column(
-                modifier = Modifier.staggeredEntrance(1),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = strings.lockScreenHeader,
-                    color = palette.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
+                OwlyMascot(
+                    mood = when {
+                        unlocked -> OwlyMood.VERIFIED
+                        enteredPin.isNotEmpty() -> OwlyMood.SHY_PIN
+                        else -> OwlyMood.LOCKED
+                    },
+                    hideEyes = enteredPin.isNotEmpty(),
+                    errorTrigger = errorCount,
+                    size = 88.dp,
+                    modifier = Modifier.staggeredEntrance(0)
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
-                    text = strings.lockScreenSubtitle,
-                    color = palette.textSecondary,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
+                Column(
+                    modifier = Modifier.staggeredEntrance(1),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = strings.lockScreenHeader,
+                        color = palette.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = strings.lockScreenSubtitle,
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                PinCodeBoxes(
+                    pinLength = maxOf(6, enteredPin.length),
+                    enteredLength = enteredPin.length,
+                    isError = isError,
+                    errorKey = errorCount,
+                    modifier = Modifier.staggeredEntrance(2)
                 )
-            }
 
-            Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            PinCodeBoxes(
-                pinLength = maxOf(6, enteredPin.length),
-                enteredLength = enteredPin.length,
-                isError = isError,
-                errorKey = errorCount,
-                modifier = Modifier.staggeredEntrance(2)
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier.height(22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedContent(
-                    targetState = isError,
-                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                    label = "LockError"
-                ) { err ->
-                    if (err) {
-                        Text(
-                            text = strings.invalidPinError,
-                            color = palette.error,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.height(1.dp))
+                Box(
+                    modifier = Modifier.heightIn(min = 22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = isError,
+                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                        label = "LockError"
+                    ) { err ->
+                        if (err) {
+                            Text(
+                                text = strings.invalidPinError,
+                                color = palette.error,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.height(1.dp))
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(0.55f))
-
-            // Compact overlay slot for manual submit (4, 5, 7, 8 digit PINs) without pushing keypad up
+            // Compact overlay slot for manual submit (any 4..8 digit PIN) without pushing keypad up
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .heightIn(min = 50.dp),
                 contentAlignment = Alignment.Center
             ) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = enteredPin.length >= 4 && enteredPin.length != 6,
+                    visible = enteredPin.length >= 4,
                     enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
                     exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
                 ) {
@@ -189,7 +196,7 @@ fun LockScreen(
                         onClick = { submitPin(enteredPin) },
                         modifier = Modifier
                             .widthIn(max = 220.dp)
-                            .height(44.dp)
+                            .heightIn(min = 48.dp)
                     )
                 }
             }
