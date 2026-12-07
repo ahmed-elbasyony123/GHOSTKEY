@@ -29,6 +29,9 @@ export const metadata: Metadata = {
   description:
     "End-to-end encrypted messaging powered by OpenPGP (Ed25519/X25519), embedded Arti Tor (Rust), blind RAM-only relays, off-grid Mesh, and zero-knowledge Quick Pair.",
   metadataBase: new URL("https://www.owly.software"),
+  icons: {
+    icon: "/owly-guardian.svg",
+  },
 };
 
 export default function RootLayout({
