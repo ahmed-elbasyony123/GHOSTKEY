@@ -106,9 +106,43 @@ class LoopbackRelayServerTest {
         assertTrue(JSONObject(root.body).getString("error").contains("Web UI disabled"))
     }
 
+    private fun rawHttpRequest(
+        method: String,
+        path: String,
+        headers: Map<String, String> = emptyMap()
+    ): HttpResp {
+        Socket("127.0.0.1", port).use { sock ->
+            sock.soTimeout = 3_000
+            val out = sock.getOutputStream()
+            val sb = StringBuilder()
+            sb.append("$method $path HTTP/1.1\r\n")
+            sb.append("Host: 127.0.0.1:$port\r\n")
+            sb.append("Connection: close\r\n")
+            for ((k, v) in headers) {
+                sb.append("$k: $v\r\n")
+            }
+            sb.append("\r\n")
+            out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+            val input = BufferedInputStream(sock.getInputStream())
+            val headLines = readHeaderBlock(input)
+            val statusCode = headLines.first().split(' ').getOrNull(1)?.toIntOrNull() ?: -1
+            val respHeaders = HashMap<String, String>()
+            for (line in headLines.drop(1)) {
+                val idx = line.indexOf(':')
+                if (idx > 0) {
+                    respHeaders[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+                }
+            }
+            val bodyBytes = input.readBytes()
+            return HttpResp(statusCode, String(bodyBytes, Charsets.UTF_8), respHeaders)
+        }
+    }
+
     @Test
     fun crossSiteContentTypeAndOversizeGuards_enforced() {
-        val crossSite = request("GET", "/api/v2/ping", headers = mapOf("Sec-Fetch-Site" to "cross-site"))
+        // Use raw Socket because JDK HttpURLConnection silently strips restricted Sec-* headers
+        val crossSite = rawHttpRequest("GET", "/api/v2/ping", headers = mapOf("Sec-Fetch-Site" to "cross-site"))
         assertEquals(403, crossSite.status)
 
         val badMedia = request(
@@ -216,7 +250,7 @@ class LoopbackRelayServerTest {
         )
         assertEquals(200, rvCreate.status)
 
-        val rvCrossSite = request(
+        val rvCrossSite = rawHttpRequest(
             "GET",
             "/api/v2/rendezvous/$slotId",
             headers = mapOf("Sec-Fetch-Site" to "cross-site")
