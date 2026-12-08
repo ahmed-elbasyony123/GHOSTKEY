@@ -7,11 +7,31 @@ class MailboxStore {
     constructor() {
         this.drops = new Map();
         this.unclaimedCount = 0;
+        this.unclaimedBytes = 0;
         this.totalBytes = 0;
         this.authFailures = new Map();
         this.activeSubscriptions = new Map();
         this.rendezvous = new Map();
+        this.registerWin = { start: Date.now(), count: 0 };
+        this.rendezvousWin = { start: Date.now(), count: 0 };
         this.gcTimer = setInterval(() => this.runGc(), cfg.GC_INTERVAL_MS);
+    }
+
+    _consumeGlobalLimit(win, maxPerMin) {
+        const now = Date.now();
+        if ((now - win.start) >= 60000) {
+            win.start = now;
+            win.count = 0;
+        }
+        if (win.count >= maxPerMin) {
+            return Math.max(1, Math.ceil((60000 - (now - win.start)) / 1000));
+        }
+        win.count++;
+        return 0;
+    }
+
+    checkRegisterRateLimit() {
+        return this._consumeGlobalLimit(this.registerWin, cfg.MAX_REGISTER_PER_MIN);
     }
 
     normId(value) {
@@ -60,6 +80,9 @@ class MailboxStore {
         for (const m of drop.queue) {
             if (shouldRemove(m)) {
                 this.totalBytes -= m.bytes;
+                if (!drop.claimed) {
+                    this.unclaimedBytes = Math.max(0, this.unclaimedBytes - m.bytes);
+                }
                 removed++;
             } else {
                 kept.push(m);
@@ -114,6 +137,9 @@ class MailboxStore {
             drop = this.newDrop(now, true);
             this.drops.set(dropId, drop);
         } else if (!drop.claimed) {
+            let claimedBytes = 0;
+            for (const m of drop.queue) claimedBytes += m.bytes;
+            this.unclaimedBytes = Math.max(0, this.unclaimedBytes - claimedBytes);
             drop.claimed = true;
             this.unclaimedCount = Math.max(0, this.unclaimedCount - 1);
         }
@@ -149,6 +175,9 @@ class MailboxStore {
         if (this.totalBytes + bytes > cfg.MAX_TOTAL_BYTES) {
             return { ok: false, status: 503, error: 'Relay at capacity' };
         }
+        if ((!drop || !drop.claimed) && (this.unclaimedBytes + bytes > cfg.MAX_UNCLAIMED_BYTES)) {
+            return { ok: false, status: 503, error: 'Relay at capacity' };
+        }
 
         if (!drop) {
             drop = this.newDrop(now, false);
@@ -166,10 +195,20 @@ class MailboxStore {
         drop.queue.push(record);
         drop.winCount++;
         this.totalBytes += bytes;
+        if (!drop.claimed) this.unclaimedBytes += bytes;
         return { ok: true, record };
     }
 
     createRendezvous(slotId, sealedBlob, ttlMs) {
+        const retryAfter = this._consumeGlobalLimit(this.rendezvousWin, cfg.MAX_RENDEZVOUS_PER_MIN);
+        if (retryAfter > 0) {
+            return {
+                ok: false,
+                status: 429,
+                error: 'Rate limit exceeded',
+                headers: { 'Retry-After': String(retryAfter) }
+            };
+        }
         const now = Date.now();
         this.purgeExpiredRendezvous(now);
         const existing = this.rendezvous.get(slotId);

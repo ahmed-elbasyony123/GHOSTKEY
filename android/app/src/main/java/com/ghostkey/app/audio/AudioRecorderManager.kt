@@ -5,6 +5,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.ghostkey.app.util.shredAndDeleteFile
 import java.io.File
 
 data class AudioRecordResult(
@@ -58,149 +59,110 @@ class AudioRecorderManager(private val context: Context) {
         fun purgeOrphanedCacheFiles(context: Context) {
             val cache = context.cacheDir ?: return
             val files = cache.listFiles { _, name -> name.startsWith(TEMP_PREFIX) } ?: return
-            for (file in files) shredFile(file)
+            for (file in files) shredAndDeleteFile(file)
         }
-
-        private fun shredFile(file: File) {
-            try {
-                if (file.exists()) {
-                    val length = file.length()
-                    if (length > 0) {
-                        java.io.RandomAccessFile(file, "rws").use { raf ->
-                            raf.seek(0)
-                            val zeroes = ByteArray(minOf(length.toInt(), 4096))
-                            var remaining = length
-                            while (remaining > 0) {
-                                val toWrite = minOf(remaining.toInt(), zeroes.size)
-                                raf.write(zeroes, 0, toWrite)
-                                remaining -= toWrite
-                            }
-                        }
-                    }
-                    file.delete()
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
-    init {
-        purgeOrphanedCacheFiles(context)
     }
 
     val isRecording: Boolean get() = mediaRecorder != null
 
     fun startRecording(): Boolean {
         if (isRecording) return false
+        var recorder: MediaRecorder? = null
+        var file: File? = null
 
         try {
             val isOpusSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             activeMimeType = if (isOpusSupported) "audio/ogg" else "audio/mp4"
             activeExt = if (isOpusSupported) "ogg" else "m4a"
 
-            val file = File(context.cacheDir, "ptt_${System.currentTimeMillis()}.$activeExt")
-            tempFile = file
+            val outFile = File(context.cacheDir, "ptt_${System.currentTimeMillis()}.$activeExt")
+            file = outFile
+            tempFile = outFile
 
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val created = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
+            recorder = created
 
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            created.setAudioSource(MediaRecorder.AudioSource.MIC)
 
             if (isOpusSupported) {
-                recorder.setOutputFormat(MediaRecorder.OutputFormat.OGG)
-                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
-                recorder.setAudioSamplingRate(48000)
-                recorder.setAudioEncodingBitRate(32000)
+                created.setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                created.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+                created.setAudioSamplingRate(48000)
+                created.setAudioEncodingBitRate(32000)
             } else {
-                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                recorder.setAudioSamplingRate(44100)
-                recorder.setAudioEncodingBitRate(64000)
+                created.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                created.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                created.setAudioSamplingRate(44100)
+                created.setAudioEncodingBitRate(64000)
             }
 
-            recorder.setOutputFile(file.absolutePath)
-            recorder.prepare()
-            recorder.start()
+            created.setOutputFile(outFile.absolutePath)
+            created.prepare()
+            created.start()
 
-            mediaRecorder = recorder
+            mediaRecorder = created
             recordStartTime = SystemClock.elapsedRealtime()
             return true
         } catch (e: Exception) {
             Log.e("AudioRecorderManager", "Failed to start recording: ${e.message}", e)
+            runCatching { recorder?.release() }
+            shredAndDeleteFile(file)
             cleanup()
             return false
         }
     }
 
-    fun getMaxAmplitude(): Int {
-        return try {
-            mediaRecorder?.maxAmplitude ?: 0
-        } catch (e: Exception) {
-            0
-        }
-    }
+    data class PendingAudioFile(
+        val file: File,
+        val mimeType: String,
+        val filename: String,
+        val durationMs: Long
+    )
 
-    fun stopRecording(): AudioRecordResult? {
+    fun stopAndDetachFile(): PendingAudioFile? {
         val recorder = mediaRecorder ?: return null
-        val file = tempFile ?: return null
-        val duration = SystemClock.elapsedRealtime() - recordStartTime
-
-        return try {
-            try {
-                recorder.stop()
-            } catch (ignored: Exception) {}
-            recorder.release()
-            mediaRecorder = null
-
-            if (!file.exists() || file.length() == 0L || duration < 500) {
-                shredFile(file)
-                cleanup()
-                return null
-            }
-
-            val audioBytes = file.readBytes()
-            val filename = "voice_${System.currentTimeMillis()}.$activeExt"
-
-            // Anti-Forensics: Shred temp file from disk immediately
-            shredFile(file)
+        val file = tempFile ?: run {
+            runCatching { recorder.release() }
             cleanup()
-
-            AudioRecordResult(
-                bytes = audioBytes,
-                mimeType = activeMimeType,
-                filename = filename,
-                durationMs = duration
-            )
-        } catch (e: Exception) {
-            Log.e("AudioRecorderManager", "Failed to stop recording: ${e.message}", e)
-            shredFile(file)
-            cleanup()
-            null
+            return null
         }
+        val duration = SystemClock.elapsedRealtime() - recordStartTime
+        val mime = activeMimeType
+        val ext = activeExt
+        try {
+            recorder.stop()
+        } catch (_: Exception) {}
+        try {
+            recorder.release()
+        } catch (_: Exception) {}
+        cleanup()
+        return PendingAudioFile(file, mime, "voice.$ext", duration)
     }
 
-    fun cancelRecording() {
+    fun cancelRecording(shredSync: Boolean = true): File? {
         val recorder = mediaRecorder
         val file = tempFile
         try {
             recorder?.stop()
-        } catch (ignored: Exception) {}
+        } catch (_: Exception) {}
         try {
             recorder?.release()
-        } catch (ignored: Exception) {}
-        mediaRecorder = null
-
-        if (file != null) {
-            shredFile(file)
-        }
+        } catch (_: Exception) {}
         cleanup()
+        if (shredSync && file != null) {
+            shredAndDeleteFile(file)
+            return null
+        }
+        return file
     }
 
     fun wipe() {
-        cancelRecording()
+        cancelRecording(shredSync = true)
         purgeOrphanedCacheFiles(context)
     }
 

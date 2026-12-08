@@ -114,6 +114,7 @@ internal fun QuickPairDialog(
                         value = customAlias,
                         onValueChange = { customAlias = it },
                         label = { Text(strings.displayNameLabel) },
+                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                         shape = RoundedCornerShape(14.dp),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -121,14 +122,20 @@ internal fun QuickPairDialog(
                     Text(
                         text = "${strings.fingerprintLabel}: ${preview.fingerprint.chunked(4).take(5).joinToString(" ")}...",
                         color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
+                        style = LocalTextStyle.current.copy(
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textDirection = TextDirection.Ltr
+                        )
                     )
                     Text(
                         text = "${strings.dropIdLabel}: ${preview.dropId.take(16)}...",
                         color = palette.textSecondary,
-                        fontSize = 10.5.sp,
-                        fontFamily = FontFamily.Monospace
+                        style = LocalTextStyle.current.copy(
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textDirection = TextDirection.Ltr
+                        )
                     )
                 }
 
@@ -147,7 +154,11 @@ internal fun QuickPairDialog(
                         Text(
                             text = sasCode,
                             color = palette.textPrimary,
-                            style = TabularMonoStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                            style = TabularMonoStyle.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                textDirection = TextDirection.Ltr
+                            ),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -175,7 +186,7 @@ internal fun QuickPairDialog(
                             onConfirmPreview(true, customAlias)
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = palette.onConnected),
                         modifier = Modifier
                             .weight(1.4f)
                             .height(50.dp)
@@ -237,7 +248,7 @@ internal fun QuickPairDialog(
                                     .clip(RoundedCornerShape(2.dp))
                             )
                             Text(
-                                text = if (remainingSec > 0) String.format(Locale.US, "%d:%02d · 1x", mins, secs) else strings.expiredLabel,
+                                text = if (remainingSec > 0) String.format(Locale.US, "%d:%02d · %s", mins, secs, strings.quickPairOneUseSuffix) else strings.expiredLabel,
                                 color = if (remainingSec > 0) palette.connected else palette.error,
                                 style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             )
@@ -295,15 +306,13 @@ internal fun QuickPairDialog(
                                         .heightIn(min = 44.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                                 ) {
-                                    if (copiedFeedbackTarget == "code") {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = palette.connected,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                    }
+                                    Icon(
+                                        imageVector = if (copiedFeedbackTarget == "code") Icons.Default.Check else AppIcons.ContentCopy,
+                                        contentDescription = null,
+                                        tint = if (copiedFeedbackTarget == "code") palette.connected else palette.accent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = if (copiedFeedbackTarget == "code") strings.copiedNotice else strings.quickPairCopyCode,
                                         color = if (copiedFeedbackTarget == "code") palette.connected else palette.textPrimary,
@@ -315,12 +324,12 @@ internal fun QuickPairDialog(
                                 onClick = {
                                     haptics.tap()
                                     val msg = buildString {
-                                        append("GhostKey 5-min Invite:\n")
+                                        append("${strings.quickPairShareHeader}\n")
                                         if (webUrl.isNotBlank()) append("$webUrl\n")
                                         if (appUrl.isNotBlank() && appUrl != webUrl) {
-                                            append("App Link: $appUrl\n")
+                                            append("${strings.quickPairShareAppLink} $appUrl\n")
                                         }
-                                        append("Code: ${state.generatedCode}")
+                                        append("${strings.quickPairShareCode} ${state.generatedCode}")
                                     }
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
@@ -345,7 +354,7 @@ internal fun QuickPairDialog(
                         OutlinedTextField(
                             value = redeemInput,
                             onValueChange = { redeemInput = it },
-                            label = { Text("XXXXX-XXXXX / Link") },
+                            label = { Text(strings.quickPairInputPlaceholder) },
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             shape = RoundedCornerShape(14.dp),
                             singleLine = true,

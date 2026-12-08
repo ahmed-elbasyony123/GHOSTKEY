@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -525,7 +527,12 @@ private fun SwipeToReplyContainer(
         }
     }
 
-    val swipeProgress = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
+    val showSwipeIndicator by remember(stableKey) {
+        derivedStateOf { abs(dragOffset.value) / triggerPx > 0.05f }
+    }
+    val swipeTriggered by remember(stableKey) {
+        derivedStateOf { abs(dragOffset.value) >= triggerPx }
+    }
     val pullSign = if (isRtl) 1f else -1f
 
     Box(
@@ -577,26 +584,27 @@ private fun SwipeToReplyContainer(
                 } else Modifier
             )
     ) {
-        if (swipeProgress > 0.05f) {
+        if (showSwipeIndicator) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(horizontal = 4.dp)
                     .size(32.dp)
                     .graphicsLayer {
-                        alpha = swipeProgress
-                        val iconScale = 0.65f + swipeProgress * 0.40f
+                        val p = (abs(dragOffset.value) / triggerPx).coerceIn(0f, 1f)
+                        alpha = p
+                        val iconScale = 0.65f + p * 0.40f
                         scaleX = iconScale
                         scaleY = iconScale
                     }
                     .clip(CircleShape)
-                    .background(if (swipeProgress >= 1f) palette.accent else palette.surfaceVariant),
+                    .background(if (swipeTriggered) palette.accent else palette.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = ExtraIcons.Reply,
                     contentDescription = strings.replyPrefix,
-                    tint = if (swipeProgress >= 1f) Color.White else palette.textSecondary,
+                    tint = if (swipeTriggered) palette.accentText else palette.textSecondary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -742,11 +750,7 @@ private fun ReactionChipsRow(
                 palette.surfaceElevated
             }
             val border = if (reaction.reactedByMe) palette.accent else palette.divider
-            val countColor = if (reaction.reactedByMe) {
-                if (palette.isDark) palette.accent else Color(0xFF0284C7)
-            } else {
-                palette.textSecondary
-            }
+            val countColor = if (reaction.reactedByMe) palette.accent else palette.textSecondary
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = bg,
@@ -985,12 +989,98 @@ private fun ReplyQuotePreview(
 private fun DeliveryStateIcon(state: DeliveryState, tint: Color) {
     val palette = GhostTheme.colors
     when (state) {
-        DeliveryState.FAILED -> Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(13.dp))
-        DeliveryState.QUEUED -> Icon(AppIcons.Hourglass, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+        DeliveryState.FAILED -> Icon(
+            Icons.Default.Warning,
+            contentDescription = null,
+            tint = palette.error,
+            modifier = Modifier.size(13.dp)
+        )
+        DeliveryState.QUEUED -> {
+            // Subtle folded Owly feather (waiting to take flight)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(13.dp)) {
+                val w = size.width
+                val h = size.height
+                val feather = Path().apply {
+                    moveTo(w * 0.22f, h * 0.82f)
+                    quadraticBezierTo(w * 0.30f, h * 0.30f, w * 0.82f, h * 0.16f)
+                    quadraticBezierTo(w * 0.72f, h * 0.65f, w * 0.22f, h * 0.82f)
+                    close()
+                }
+                drawPath(
+                    path = feather,
+                    color = tint.copy(alpha = 0.72f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.3.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+                drawLine(
+                    color = tint.copy(alpha = 0.72f),
+                    start = Offset(w * 0.16f, h * 0.88f),
+                    end = Offset(w * 0.68f, h * 0.32f),
+                    strokeWidth = 1.1.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
+            }
+        }
         DeliveryState.DELIVERED_LAN,
-        DeliveryState.RELAYED_BLE_MESH -> Icon(ExtraIcons.DoneAll, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
+        DeliveryState.RELAYED_BLE_MESH -> {
+            // Owly open guardian eye (delivered / seen)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 16.dp, height = 13.dp)) {
+                val w = size.width
+                val h = size.height
+                val eyeOutline = Path().apply {
+                    moveTo(w * 0.08f, h * 0.52f)
+                    quadraticBezierTo(w * 0.50f, h * 0.04f, w * 0.92f, h * 0.52f)
+                    quadraticBezierTo(w * 0.50f, h * 0.96f, w * 0.08f, h * 0.52f)
+                    close()
+                }
+                drawPath(
+                    path = eyeOutline,
+                    color = palette.accent,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.35.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+                drawCircle(
+                    color = palette.owlyAmber,
+                    radius = h * 0.24f,
+                    center = Offset(w * 0.50f, h * 0.52f)
+                )
+                drawCircle(
+                    color = Color(0xFF020E1C),
+                    radius = h * 0.11f,
+                    center = Offset(w * 0.50f, h * 0.52f)
+                )
+            }
+        }
         DeliveryState.SENT_RELAY,
-        DeliveryState.NONE -> Icon(Icons.Default.Done, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        DeliveryState.NONE -> {
+            // Swept Owly wing mark (message took flight)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 15.dp, height = 13.dp)) {
+                val w = size.width
+                val h = size.height
+                val wing = Path().apply {
+                    moveTo(w * 0.10f, h * 0.58f)
+                    quadraticBezierTo(w * 0.34f, h * 0.86f, w * 0.44f, h * 0.72f)
+                    quadraticBezierTo(w * 0.64f, h * 0.44f, w * 0.92f, h * 0.18f)
+                    moveTo(w * 0.44f, h * 0.72f)
+                    quadraticBezierTo(w * 0.66f, h * 0.62f, w * 0.86f, h * 0.42f)
+                }
+                drawPath(
+                    path = wing,
+                    color = tint,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.45.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -1216,6 +1306,7 @@ private fun MessageTimestampRow(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val strings = GhostTheme.strings
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
@@ -1224,10 +1315,10 @@ private fun MessageTimestampRow(
             val rem = message.remainingSeconds(nowMs)
             val remText = rem?.let {
                 when {
-                    it >= 86400 -> "${it / 86400}d"
-                    it >= 3600 -> "${it / 3600}h"
-                    it >= 60 -> "${it / 60}m"
-                    else -> "${it}s"
+                    it >= 86400 -> "${it / 86400}${strings.unitDaysShort}"
+                    it >= 3600 -> "${it / 3600}${strings.unitHoursShort}"
+                    it >= 60 -> "${it / 60}${strings.unitMinutesShort}"
+                    else -> "${it}${strings.unitSecondsShort}"
                 }
             }.orEmpty()
             Icon(
@@ -1407,9 +1498,9 @@ private fun FileAttachmentChip(
     val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
     val sizeLabel = if (sizeBytes > 0) {
         when {
-            sizeBytes >= 1_048_576 -> String.format("%.1f MB · ", sizeBytes / 1_048_576f)
-            sizeBytes >= 1024 -> "${sizeBytes / 1024} KB · "
-            else -> "$sizeBytes B · "
+            sizeBytes >= 1_048_576 -> String.format(java.util.Locale.US, "%.1f %s · ", sizeBytes / 1_048_576f, strings.unitMegabytes)
+            sizeBytes >= 1024 -> "${sizeBytes / 1024} ${strings.unitKilobytes} · "
+            else -> "$sizeBytes ${strings.unitBytes} · "
         }
     } else ""
 

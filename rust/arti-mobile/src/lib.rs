@@ -18,7 +18,11 @@ static SOCKS_PORT: AtomicU16 = AtomicU16::new(0);
 static IS_RUNNING: AtomicBool = AtomicBool::new(false);
 static IS_STARTING: AtomicBool = AtomicBool::new(false);
 static SHUTDOWN_TX: std::sync::Mutex<Option<oneshot::Sender<()>>> = std::sync::Mutex::new(None);
+static DAEMON_HANDLE: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+static SOCKS_SECRET: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static LAST_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+const MAX_CONCURRENT_SOCKS_STREAMS: usize = 64;
 
 fn set_last_error(msg: String) {
     if let Ok(mut lock) = LAST_ERROR.lock() {
@@ -28,6 +32,54 @@ fn set_last_error(msg: String) {
 
 fn get_last_error() -> String {
     LAST_ERROR.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
+fn set_socks_secret(secret: String) {
+    if let Ok(mut lock) = SOCKS_SECRET.lock() {
+        *lock = secret;
+    }
+}
+
+fn get_socks_secret() -> String {
+    SOCKS_SECRET.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn generate_socks_secret() -> String {
+    let mut bytes = [0u8; 32];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            let _ = f.read_exact(&mut bytes);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        for chunk in bytes.chunks_mut(8) {
+            let v = RandomState::new().build_hasher().finish().to_le_bytes();
+            let n = chunk.len();
+            chunk.copy_from_slice(&v[..n]);
+        }
+    }
+    let mut hex = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{:02x}", b);
+    }
+    hex
 }
 
 #[cfg(target_os = "android")]
@@ -44,8 +96,9 @@ fn init_logging() {}
 
 async fn read_socks5_target(
     client: &mut TcpStream,
+    expected_secret: &str,
 ) -> Result<(String, u16), Box<dyn std::error::Error + Send + Sync>> {
-    // 1. SOCKS5 Handshake
+    // 1. SOCKS5 Method Negotiation (require RFC 1929 Username/Password auth 0x02)
     let mut ver_nmethods = [0u8; 2];
     client.read_exact(&mut ver_nmethods).await?;
     if ver_nmethods[0] != 0x05 {
@@ -56,8 +109,32 @@ async fn read_socks5_target(
     let mut methods = vec![0u8; nmethods];
     client.read_exact(&mut methods).await?;
 
-    // Respond with Method 0x00 (No Authentication Required)
-    client.write_all(&[0x05, 0x00]).await?;
+    if !methods.contains(&0x02) {
+        let _ = client.write_all(&[0x05, 0xFF]).await;
+        return Err("SOCKS5 username/password authentication required".into());
+    }
+
+    // Respond with Method 0x02 (Username/Password Authentication)
+    client.write_all(&[0x05, 0x02]).await?;
+
+    // 1b. RFC 1929 Username/Password Subnegotiation
+    let auth_ver = client.read_u8().await?;
+    if auth_ver != 0x01 {
+        let _ = client.write_all(&[0x01, 0x01]).await;
+        return Err("Invalid SOCKS5 auth version".into());
+    }
+    let ulen = client.read_u8().await? as usize;
+    let mut username = vec![0u8; ulen];
+    client.read_exact(&mut username).await?;
+    let plen = client.read_u8().await? as usize;
+    let mut password = vec![0u8; plen];
+    client.read_exact(&mut password).await?;
+
+    if expected_secret.is_empty() || !ct_eq(&password, expected_secret.as_bytes()) {
+        let _ = client.write_all(&[0x01, 0x01]).await;
+        return Err("SOCKS5 authentication failed".into());
+    }
+    client.write_all(&[0x01, 0x00]).await?;
 
     // 2. SOCKS5 Request
     let mut req_header = [0u8; 4];
@@ -97,10 +174,11 @@ async fn read_socks5_target(
 async fn handle_socks5_client(
     mut client: TcpStream,
     tor_client: Arc<TorClient<PreferredRuntime>>,
+    expected_secret: Arc<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (target_host, target_port) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        read_socks5_target(&mut client),
+        read_socks5_target(&mut client, expected_secret.as_str()),
     )
     .await
     .map_err(|_| "SOCKS5 handshake timed out")??;
@@ -124,7 +202,7 @@ async fn handle_socks5_client(
             Ok(())
         }
         Err(e) => {
-            log::error!("Arti Tor connect failed to {}:{}: {}", target_host, target_port, e);
+            log::error!("Arti Tor connect failed on port {}: {}", target_port, e);
             let _ = client
                 .write_all(&[0x05, 0x04, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
                 .await;
@@ -136,6 +214,7 @@ async fn handle_socks5_client(
 async fn run_arti_daemon(
     state_dir: String,
     cache_dir: String,
+    socks_secret: Arc<String>,
     port_tx: std::sync::mpsc::SyncSender<Result<u16, String>>,
     mut shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -175,16 +254,23 @@ async fn run_arti_daemon(
         }
     };
 
-    // 3. Create TorClient instance asynchronously using current runtime
-    let tor_client: Arc<TorClient<PreferredRuntime>> = match TorClient::with_runtime(runtime)
-        .config(config)
-        .create_unbootstrapped_async()
-        .await
-    {
-        Ok(tc) => tc,
-        Err(e) => {
-            fail_startup(format!("Arti TorClient create error: {}", e), &port_tx);
-            return Err(e.into());
+    // 3. Create TorClient instance asynchronously using current runtime (cancellable on shutdown)
+    let tor_client: Arc<TorClient<PreferredRuntime>> = tokio::select! {
+        _ = &mut shutdown_rx => {
+            IS_RUNNING.store(false, Ordering::Relaxed);
+            IS_STARTING.store(false, Ordering::Relaxed);
+            return Ok(());
+        }
+        res = TorClient::with_runtime(runtime)
+            .config(config)
+            .create_unbootstrapped_async() => {
+            match res {
+                Ok(tc) => tc,
+                Err(e) => {
+                    fail_startup(format!("Arti TorClient create error: {}", e), &port_tx);
+                    return Err(e.into());
+                }
+            }
         }
     };
 
@@ -237,6 +323,8 @@ async fn run_arti_daemon(
         }
     });
 
+    let conn_semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_SOCKS_STREAMS));
+
     loop {
         tokio::select! {
             _ = &mut shutdown_rx => {
@@ -246,10 +334,19 @@ async fn run_arti_daemon(
             res = listener.accept() => {
                 match res {
                     Ok((stream, _)) => {
-                        let client = tor_client.clone();
-                        tokio::spawn(async move {
-                            let _ = handle_socks5_client(stream, client).await;
-                        });
+                        match conn_semaphore.clone().try_acquire_owned() {
+                            Ok(permit) => {
+                                let client = tor_client.clone();
+                                let secret = socks_secret.clone();
+                                tokio::spawn(async move {
+                                    let _permit = permit;
+                                    let _ = handle_socks5_client(stream, client, secret).await;
+                                });
+                            }
+                            Err(_) => {
+                                drop(stream);
+                            }
+                        }
                     }
                     Err(e) => {
                         log::error!("SOCKS accept error: {}", e);
@@ -263,11 +360,32 @@ async fn run_arti_daemon(
     IS_STARTING.store(false, Ordering::Relaxed);
     SOCKS_PORT.store(0, Ordering::Relaxed);
     BOOTSTRAP_PERCENT.store(0, Ordering::Relaxed);
+    set_socks_secret(String::new());
 
     Ok(())
 }
 
 // ------------------------------------------------------------------ JNI Exports
+
+fn stop_and_join_daemon() {
+    IS_STARTING.store(false, Ordering::Relaxed);
+    IS_RUNNING.store(false, Ordering::Relaxed);
+    SOCKS_PORT.store(0, Ordering::Relaxed);
+    BOOTSTRAP_PERCENT.store(0, Ordering::Relaxed);
+    set_socks_secret(String::new());
+    if let Ok(mut lock) = SHUTDOWN_TX.lock() {
+        if let Some(tx) = lock.take() {
+            let _ = tx.send(());
+        }
+    }
+    if let Ok(mut lock) = DAEMON_HANDLE.lock() {
+        if let Some(handle) = lock.take() {
+            if handle.thread().id() != std::thread::current().id() {
+                let _ = handle.join();
+            }
+        }
+    }
+}
 
 #[no_mangle]
 pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_startNative(
@@ -276,127 +394,145 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_startNative(
     j_state_dir: JString,
     j_cache_dir: JString,
 ) -> jint {
-    init_logging();
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        init_logging();
 
-    // Install ring crypto provider for rustls 0.23 and disable fs-mistrust for Android sandbox
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    std::env::set_var("FS_MISTRUST_DISABLE_PERMISSIONS_CHECKS", "1");
-    std::env::set_var("ARTI_FS_DISABLE_PERMISSION_CHECKS", "1");
+        // Install ring crypto provider for rustls 0.23
+        let _ = rustls::crypto::ring::default_provider().install_default();
 
-    if IS_RUNNING.load(Ordering::Relaxed) {
-        return SOCKS_PORT.load(Ordering::Relaxed) as jint;
-    }
-
-    // Guard against concurrent startNative calls
-    if IS_STARTING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        // Another thread is currently starting Arti, wait briefly for port
-        for _ in 0..50 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if IS_RUNNING.load(Ordering::Relaxed) {
-                return SOCKS_PORT.load(Ordering::Relaxed) as jint;
-            }
-            if !IS_STARTING.load(Ordering::Relaxed) {
-                break;
-            }
-        }
         if IS_RUNNING.load(Ordering::Relaxed) {
             return SOCKS_PORT.load(Ordering::Relaxed) as jint;
         }
-        return -1;
-    }
 
-    let state_dir: String = match env.get_string(&j_state_dir) {
-        Ok(s) => s.into(),
-        Err(e) => {
-            let msg = format!("Invalid state_dir string: {}", e);
-            set_last_error(msg);
-            IS_STARTING.store(false, Ordering::Relaxed);
-            return -1;
-        }
-    };
-    let cache_dir: String = match env.get_string(&j_cache_dir) {
-        Ok(s) => s.into(),
-        Err(e) => {
-            let msg = format!("Invalid cache_dir string: {}", e);
-            set_last_error(msg);
-            IS_STARTING.store(false, Ordering::Relaxed);
-            return -1;
-        }
-    };
-
-    let (port_tx, port_rx) = std::sync::mpsc::sync_channel::<Result<u16, String>>(1);
-    let (shutdown_tx, shutdown_rx) = oneshot::channel();
-
-    if let Ok(mut lock) = SHUTDOWN_TX.lock() {
-        *lock = Some(shutdown_tx);
-    }
-
-    std::thread::spawn(move || {
-        let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let rt = match tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    let msg = format!("Failed to create Tokio runtime: {}", e);
-                    log::error!("{}", msg);
-                    set_last_error(msg.clone());
-                    let _ = port_tx.send(Err(msg));
-                    IS_STARTING.store(false, Ordering::Relaxed);
-                    return;
+        // Guard against concurrent startNative calls
+        if IS_STARTING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+            // Another thread is currently starting Arti, wait briefly for port
+            for _ in 0..50 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if IS_RUNNING.load(Ordering::Relaxed) {
+                    return SOCKS_PORT.load(Ordering::Relaxed) as jint;
                 }
-            };
-
-            rt.block_on(async move {
-                if let Err(e) = run_arti_daemon(state_dir, cache_dir, port_tx, shutdown_rx).await {
-                    log::error!("Arti daemon error: {}", e);
-                    IS_STARTING.store(false, Ordering::Relaxed);
-                    IS_RUNNING.store(false, Ordering::Relaxed);
-                }
-            });
-        }));
-
-        if let Err(panic_payload) = panic_res {
-            let panic_msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
-                format!("Arti thread panicked: {}", s)
-            } else if let Some(s) = panic_payload.downcast_ref::<String>() {
-                format!("Arti thread panicked: {}", s)
-            } else {
-                "Arti thread panicked with unknown error".to_string()
-            };
-            log::error!("{}", panic_msg);
-            set_last_error(panic_msg);
-            IS_STARTING.store(false, Ordering::Relaxed);
-            IS_RUNNING.store(false, Ordering::Relaxed);
-        }
-    });
-
-    // Wait up to 10 seconds with timeout for the SOCKS port to bind or error
-    match port_rx.recv_timeout(std::time::Duration::from_secs(10)) {
-        Ok(Ok(port)) => port as jint,
-        Ok(Err(err_msg)) => {
-            log::error!("Arti startup failed: {}", err_msg);
-            set_last_error(err_msg);
-            IS_STARTING.store(false, Ordering::Relaxed);
-            -1
-        }
-        Err(_) => {
-            if let Ok(mut lock) = SHUTDOWN_TX.lock() {
-                if let Some(tx) = lock.take() {
-                    let _ = tx.send(());
+                if !IS_STARTING.load(Ordering::Relaxed) {
+                    break;
                 }
             }
-            let msg = get_last_error();
-            if msg.is_empty() {
-                set_last_error("Timed out waiting for Arti proxy initialization".to_string());
+            if IS_RUNNING.load(Ordering::Relaxed) {
+                return SOCKS_PORT.load(Ordering::Relaxed) as jint;
             }
-            IS_STARTING.store(false, Ordering::Relaxed);
-            IS_RUNNING.store(false, Ordering::Relaxed);
-            -1
+            return -1;
         }
-    }
+
+        // Ensure any prior daemon thread has fully exited before starting a new one
+        if let Ok(mut lock) = DAEMON_HANDLE.lock() {
+            if let Some(handle) = lock.take() {
+                if handle.thread().id() != std::thread::current().id() {
+                    let _ = handle.join();
+                }
+            }
+        }
+
+        let state_dir: String = match env.get_string(&j_state_dir) {
+            Ok(s) => s.into(),
+            Err(e) => {
+                let msg = format!("Invalid state_dir string: {}", e);
+                set_last_error(msg);
+                IS_STARTING.store(false, Ordering::Relaxed);
+                return -1;
+            }
+        };
+        let cache_dir: String = match env.get_string(&j_cache_dir) {
+            Ok(s) => s.into(),
+            Err(e) => {
+                let msg = format!("Invalid cache_dir string: {}", e);
+                set_last_error(msg);
+                IS_STARTING.store(false, Ordering::Relaxed);
+                return -1;
+            }
+        };
+
+        let secret = generate_socks_secret();
+        set_socks_secret(secret.clone());
+        let secret_arc = Arc::new(secret);
+
+        let (port_tx, port_rx) = std::sync::mpsc::sync_channel::<Result<u16, String>>(1);
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+
+        if let Ok(mut lock) = SHUTDOWN_TX.lock() {
+            *lock = Some(shutdown_tx);
+        }
+
+        let handle = std::thread::spawn(move || {
+            let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let rt = match tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .build()
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let msg = format!("Failed to create Tokio runtime: {}", e);
+                        log::error!("{}", msg);
+                        set_last_error(msg.clone());
+                        let _ = port_tx.send(Err(msg));
+                        IS_STARTING.store(false, Ordering::Relaxed);
+                        return;
+                    }
+                };
+
+                rt.block_on(async move {
+                    if let Err(e) = run_arti_daemon(state_dir, cache_dir, secret_arc, port_tx, shutdown_rx).await {
+                        log::error!("Arti daemon error: {}", e);
+                        IS_STARTING.store(false, Ordering::Relaxed);
+                        IS_RUNNING.store(false, Ordering::Relaxed);
+                    }
+                });
+            }));
+
+            if let Err(panic_payload) = panic_res {
+                let panic_msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                    format!("Arti thread panicked: {}", s)
+                } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                    format!("Arti thread panicked: {}", s)
+                } else {
+                    "Arti thread panicked with unknown error".to_string()
+                };
+                log::error!("{}", panic_msg);
+                set_last_error(panic_msg);
+                IS_STARTING.store(false, Ordering::Relaxed);
+                IS_RUNNING.store(false, Ordering::Relaxed);
+                set_socks_secret(String::new());
+            }
+        });
+
+        if let Ok(mut lock) = DAEMON_HANDLE.lock() {
+            *lock = Some(handle);
+        }
+
+        // Wait up to 10 seconds with timeout for the SOCKS port to bind or error
+        match port_rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(Ok(port)) => port as jint,
+            Ok(Err(err_msg)) => {
+                log::error!("Arti startup failed: {}", err_msg);
+                set_last_error(err_msg);
+                stop_and_join_daemon();
+                -1
+            }
+            Err(_) => {
+                stop_and_join_daemon();
+                let msg = get_last_error();
+                if msg.is_empty() {
+                    set_last_error("Timed out waiting for Arti proxy initialization".to_string());
+                }
+                -1
+            }
+        }
+    }))
+    .unwrap_or_else(|_| {
+        set_last_error("Arti startNative panicked".to_string());
+        IS_STARTING.store(false, Ordering::Relaxed);
+        IS_RUNNING.store(false, Ordering::Relaxed);
+        -1
+    })
 }
 
 #[no_mangle]
@@ -404,7 +540,10 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_getBootstrapProg
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
-    BOOTSTRAP_PERCENT.load(Ordering::Relaxed)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        BOOTSTRAP_PERCENT.load(Ordering::Relaxed)
+    }))
+    .unwrap_or(-1)
 }
 
 #[no_mangle]
@@ -412,11 +551,32 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_getLastErrorNati
     env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let err = get_last_error();
-    match env.new_string(err) {
-        Ok(s) => s.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let err = get_last_error();
+        match env.new_string(err) {
+            Ok(s) => s.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_getSocksSecretNative(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let secret = get_socks_secret();
+        if secret.is_empty() {
+            return std::ptr::null_mut();
+        }
+        match env.new_string(secret) {
+            Ok(s) => s.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
@@ -424,13 +584,5 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_stopNative(
     _env: JNIEnv,
     _class: JClass,
 ) {
-    IS_STARTING.store(false, Ordering::Relaxed);
-    IS_RUNNING.store(false, Ordering::Relaxed);
-    SOCKS_PORT.store(0, Ordering::Relaxed);
-    BOOTSTRAP_PERCENT.store(0, Ordering::Relaxed);
-    if let Ok(mut lock) = SHUTDOWN_TX.lock() {
-        if let Some(tx) = lock.take() {
-            let _ = tx.send(());
-        }
-    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(stop_and_join_daemon));
 }

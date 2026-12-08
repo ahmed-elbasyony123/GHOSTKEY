@@ -11,14 +11,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Semaphore
@@ -43,6 +46,7 @@ class OfflineAppSharer(private val context: Context) {
         private const val PREFERRED_PORT = 8787
         private const val MAX_CONCURRENT_DOWNLOADS = 4
         private const val STREAM_BUFFER_BYTES = 32 * 1024
+        private const val MAX_HEADER_LINE_CHARS = 4096
     }
 
     private val _state = MutableStateFlow(OfflineShareState())
@@ -66,22 +70,26 @@ class OfflineAppSharer(private val context: Context) {
             return errState
         }
 
-        val socket = runCatching {
-            ServerSocket(PREFERRED_PORT).apply { reuseAddress = true }
-        }.getOrElse {
-            runCatching { ServerSocket(0).apply { reuseAddress = true } }.getOrNull()
-        }
-
-        if (socket == null) {
-            val errState = OfflineShareState(isSharing = false, error = "Could not open local HTTP port")
+        val hostIp = preferredHostIp?.takeIf { it.isNotBlank() } ?: resolveLocalIpv4()
+        if (hostIp == null) {
+            val errState = OfflineShareState(isSharing = false, error = "Enable Wi-Fi, Hotspot, or Wi-Fi Direct first")
             _state.value = errState
             return errState
         }
 
-        val hostIp = preferredHostIp?.takeIf { it.isNotBlank() } ?: resolveLocalIpv4()
-        if (hostIp == null) {
-            runCatching { socket.close() }
-            val errState = OfflineShareState(isSharing = false, error = "Enable Wi-Fi, Hotspot, or Wi-Fi Direct first")
+        val bindAddr = runCatching { InetAddress.getByName(hostIp) }.getOrNull()
+        val socket = if (bindAddr != null) {
+            runCatching {
+                ServerSocket(PREFERRED_PORT, 50, bindAddr).apply { reuseAddress = true }
+            }.getOrElse {
+                runCatching { ServerSocket(0, 50, bindAddr).apply { reuseAddress = true } }.getOrNull()
+            }
+        } else {
+            null
+        }
+
+        if (socket == null) {
+            val errState = OfflineShareState(isSharing = false, error = "Could not open local HTTP port")
             _state.value = errState
             return errState
         }
@@ -130,6 +138,24 @@ class OfflineAppSharer(private val context: Context) {
         return File(path)
     }
 
+    private fun readBoundedLine(reader: BufferedReader, maxChars: Int = MAX_HEADER_LINE_CHARS): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val c = reader.read()
+            if (c == -1) {
+                return if (sb.isEmpty()) null else sb.toString()
+            }
+            if (c == '\n'.code) {
+                val str = sb.toString()
+                return if (str.endsWith("\r")) str.dropLast(1) else str
+            }
+            if (sb.length >= maxChars) {
+                throw IOException("HTTP header line exceeded $maxChars characters")
+            }
+            sb.append(c.toChar())
+        }
+    }
+
     private fun handleClient(shareScope: CoroutineScope, client: Socket, apkFile: File) {
         if (!permits.tryAcquire()) {
             runCatching { client.close() }
@@ -140,11 +166,11 @@ class OfflineAppSharer(private val context: Context) {
                 client.use { s ->
                     s.soTimeout = 15_000
                     val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-                    val requestLine = reader.readLine()?.trim() ?: return@use
-                    // Consume remaining headers up to blank line (bounded)
+                    val requestLine = readBoundedLine(reader)?.trim() ?: return@use
+                    // Consume remaining headers up to blank line (bounded per-line and total lines)
                     var lines = 0
                     while (lines++ < 64) {
-                        val hdr = reader.readLine() ?: break
+                        val hdr = readBoundedLine(reader) ?: break
                         if (hdr.isEmpty()) break
                     }
 
@@ -175,7 +201,7 @@ class OfflineAppSharer(private val context: Context) {
                         }
                         "/ghostkey.apk" -> {
                             streamApk(out, apkFile)
-                            _state.value = _state.value.copy(downloadsServed = _state.value.downloadsServed + 1)
+                            _state.update { it.copy(downloadsServed = it.downloadsServed + 1) }
                         }
                         else -> writeTextResponse(out, 404, "Not Found", "text/plain", "Not Found")
                     }

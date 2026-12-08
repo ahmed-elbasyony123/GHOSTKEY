@@ -52,7 +52,7 @@
 
     <application
         android:allowBackup="false"
-        android:dataExtractionRules="@null"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@drawable/ic_launcher_stealth"
         android:label="GhostKey"

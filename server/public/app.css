@@ -631,7 +631,7 @@ body.shield-active #messages-container { user-select: none; }
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    margin-right: 8px;
+    margin-inline-end: 8px;
 }
 .reaction-quick-btn {
     background: transparent;

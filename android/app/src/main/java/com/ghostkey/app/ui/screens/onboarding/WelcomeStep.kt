@@ -35,10 +35,9 @@ internal fun WelcomeStep(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(14.dp))
-
             Text(
                 text = strings.appName,
                 color = palette.textPrimary,

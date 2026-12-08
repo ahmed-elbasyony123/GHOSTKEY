@@ -221,6 +221,7 @@ fun ChatViewScreen(
     var replyingTo by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
     var showOverflow by remember(chatId) { mutableStateOf(false) }
     var showPeerInfoSheet by remember(chatId) { mutableStateOf(false) }
+    var showPeerAvatarViewer by remember(chatId) { mutableStateOf(false) }
     var showTtlSheet by remember(chatId) { mutableStateOf(false) }
     var showIntroduceDialog by remember(chatId) { mutableStateOf(false) }
     var showAttachmentSheet by remember(chatId) { mutableStateOf(false) }
@@ -247,8 +248,15 @@ fun ChatViewScreen(
         }
     }
 
-    fun openMediaAtMessage(msgId: String, fallback: MediaViewerContent) {
-        val idx = chatMediaGallery.indexOfFirst { it.first == msgId }
+    fun openMedia(msg: ChatMessage, isVideo: Boolean, bytes: ByteArray, title: String) {
+        val time = GhostKeyUtils.formatClockTime(msg.timestamp)
+        val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
+        val fallback = if (isVideo) {
+            MediaViewerContent.Video(bytes, title, "$sender · $time")
+        } else {
+            MediaViewerContent.Image(bytes, title, "$sender · $time")
+        }
+        val idx = chatMediaGallery.indexOfFirst { it.first == msg.id }
         if (idx >= 0) {
             mediaViewerItems = chatMediaGallery.map { it.second }
             mediaViewerStartIndex = idx
@@ -267,6 +275,16 @@ fun ChatViewScreen(
         }
     }
     val pollResults = remember(messages) { calculatePollResults(messages) }
+    val localPollVotesByPollId = remember(messages) {
+        buildMap {
+            for (m in messages) {
+                val content = m.content
+                if (content is MessageContent.PollVote && m.isOutgoing) {
+                    put(content.pollId, content.optionId)
+                }
+            }
+        }
+    }
     val reactionsByMessageId = remember(messages) { calculateMessageReactions(messages) }
     val initialKnownIds = remember(chatId) { visibleMessages.mapTo(HashSet()) { it.id } }
     val animatedOnceIds = remember(chatId) { HashSet<String>() }
@@ -397,8 +415,9 @@ fun ChatViewScreen(
     var crossedBackThreshold by remember(chatId) { mutableStateOf(false) }
 
     BackHandler(
-        enabled = contextMenuMessage != null || mediaViewerItems.isEmpty() && !showAttachmentSheet &&
-            !showPollDialog && !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet && messageInfoTarget == null
+        enabled = contextMenuMessage != null || (mediaViewerItems.isEmpty() && !showAttachmentSheet &&
+            !showPollDialog && !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet &&
+            messageInfoTarget == null && !showClearBothConfirm)
     ) {
         if (contextMenuMessage != null) contextMenuMessage = null else onBack()
     }
@@ -433,15 +452,24 @@ fun ChatViewScreen(
                                 }
                                 .padding(vertical = 4.dp)
                         ) {
-                            AvatarView(
-                                title = chatTitle,
-                                seed = chatId,
-                                avatarBase64 = avatarBase64,
-                                isGroup = isGroup,
-                                isSavedMessages = isSelfChat,
-                                isVerifiedRing = isVerified,
-                                size = 38.dp
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !avatarBase64.isNullOrBlank() && !isSelfChat) {
+                                        haptics.tap()
+                                        showPeerAvatarViewer = true
+                                    }
+                            ) {
+                                AvatarView(
+                                    title = chatTitle,
+                                    seed = chatId,
+                                    avatarBase64 = avatarBase64,
+                                    isGroup = isGroup,
+                                    isSavedMessages = isSelfChat,
+                                    isVerifiedRing = isVerified,
+                                    size = 38.dp
+                                )
+                            }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -490,7 +518,7 @@ fun ChatViewScreen(
                                             )
                                             Spacer(modifier = Modifier.width(2.dp))
                                             Text(
-                                                text = formatShortTtl(disappearingTtlSeconds),
+                                                text = formatShortTtl(disappearingTtlSeconds, strings),
                                                 color = palette.accent,
                                                 style = TabularMonoStyle.copy(fontSize = 10.sp)
                                             )
@@ -506,7 +534,7 @@ fun ChatViewScreen(
                                 haptics.tap()
                                 showOverflow = true
                             }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = strings.peerInfoTitle, tint = palette.textPrimary)
+                                Icon(Icons.Default.MoreVert, contentDescription = strings.moreOptionsLabel, tint = palette.textPrimary)
                             }
                             DropdownMenu(
                                 expanded = showOverflow,
@@ -564,6 +592,7 @@ fun ChatViewScreen(
                     .fillMaxSize()
                     .background(palette.chatBackground)
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
                     .imePadding()
             ) {
                 HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
@@ -577,23 +606,30 @@ fun ChatViewScreen(
                         color = palette.errorSoft,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.keyChangedWarningText,
-                                color = palette.textPrimary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
-                                Text(strings.verifyNowBtn, color = palette.error, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.keyChangedWarningText,
+                                    color = palette.textPrimary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            TextButton(onClick = { haptics.tick(); onDismissKeyWarning() }) {
-                                Text(strings.dismissBtn, color = palette.textSecondary, fontSize = 12.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { haptics.tick(); onDismissKeyWarning() }) {
+                                    Text(strings.dismissBtn, color = palette.textSecondary, fontSize = 12.sp)
+                                }
+                                TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
+                                    Text(strings.verifyNowBtn, color = palette.error, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -727,11 +763,7 @@ fun ChatViewScreen(
                                             reactions = reactionsByMessageId[albumReactionTarget.id].orEmpty(),
                                             onToggleReaction = { emoji -> onReactMessage(albumReactionTarget, emoji) },
                                             onReplyToMessage = { replyingTo = it },
-                                            onOpenImage = { msg, bytes, title ->
-                                                val time = GhostKeyUtils.formatClockTime(msg.timestamp)
-                                                val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
-                                                openMediaAtMessage(msg.id, MediaViewerContent.Image(bytes, title, "$sender · $time"))
-                                            },
+                                            onOpenImage = { msg, bytes, title -> openMedia(msg, isVideo = false, bytes, title) },
                                             onLongPressMenu = { msg -> contextMenuMessage = msg }
                                         )
                                     }
@@ -739,11 +771,16 @@ fun ChatViewScreen(
                                         val msg = item.message
                                         val msgPollId = msg.resolvedPollId()
                                         val shouldAnimate = msg.id !in initialKnownIds && animatedOnceIds.add(msg.id)
+                                        val msgPlayback = if (msg.content is MessageContent.AudioNote && playbackState.activeMessageId == msg.id) {
+                                            playbackState
+                                        } else {
+                                            PlaybackState()
+                                        }
                                         MessageBubble(
                                             message = msg,
                                             position = item.position,
                                             replyTargetMessage = msg.replyToId?.let { messagesById[it] },
-                                            playbackState = playbackState,
+                                            playbackState = msgPlayback,
                                             nowMs = nowMs,
                                             isHighlighted = highlightedMessageId == msg.id,
                                             animateEntrance = shouldAnimate,
@@ -756,20 +793,12 @@ fun ChatViewScreen(
                                             onFileClick = { messageInfoTarget = it },
                                             onAcceptIntroduction = onAcceptIntroduction,
                                             pollResult = msgPollId?.let { pollResults[it] } ?: PollResult(emptyMap(), 0),
-                                            votedOptionId = msgPollId?.let { localPollVoteOptionId(messages, it) },
+                                            votedOptionId = msgPollId?.let { localPollVotesByPollId[it] },
                                             onPollVote = onPollVote,
                                             reactions = reactionsByMessageId[msg.id].orEmpty(),
                                             onToggleReaction = { emoji -> onReactMessage(msg, emoji) },
-                                            onOpenImage = { bytes, title ->
-                                                val time = GhostKeyUtils.formatClockTime(msg.timestamp)
-                                                val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
-                                                openMediaAtMessage(msg.id, MediaViewerContent.Image(bytes, title, "$sender · $time"))
-                                            },
-                                            onOpenVideo = { bytes, title ->
-                                                val time = GhostKeyUtils.formatClockTime(msg.timestamp)
-                                                val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
-                                                openMediaAtMessage(msg.id, MediaViewerContent.Video(bytes, title, "$sender · $time"))
-                                            }
+                                            onOpenImage = { bytes, title -> openMedia(msg, isVideo = false, bytes, title) },
+                                            onOpenVideo = { bytes, title -> openMedia(msg, isVideo = true, bytes, title) }
                                         )
                                     }
                                 }
@@ -813,13 +842,13 @@ fun ChatViewScreen(
                                     shadowElevation = 6.dp,
                                     modifier = Modifier
                                         .padding(top = if (unseenWhileScrolledUp > 0) 8.dp else 0.dp)
-                                        .size(42.dp)
+                                        .size(44.dp)
                                         .border(0.75.dp, palette.divider, CircleShape)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = ExtraIcons.KeyboardArrowDown,
-                                            contentDescription = null,
+                                            contentDescription = strings.scrollToBottomLabel,
                                             tint = palette.textPrimary,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -836,7 +865,7 @@ fun ChatViewScreen(
                                     ) {
                                         Text(
                                             text = if (unseenWhileScrolledUp > 99) "99+" else unseenWhileScrolledUp.toString(),
-                                            color = Color.White,
+                                            color = palette.accentText,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -940,7 +969,8 @@ fun ChatViewScreen(
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = mediaViewerItems.isEmpty() && contextMenuMessage == null &&
-                        !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet,
+                        !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet &&
+                        !showPeerInfoSheet && messageInfoTarget == null && !showClearBothConfirm,
                     state = rememberDraggableState { delta ->
                         val directional = if (isRtl) -delta else delta
                         val next = (edgeDragOffset.value + directional).coerceIn(0f, screenWidthPx)
@@ -1009,14 +1039,24 @@ fun ChatViewScreen(
                 )
             }
         }
-    }
 
-    if (mediaViewerItems.isNotEmpty()) {
-        MediaViewerDialog(
-            items = mediaViewerItems,
-            initialIndex = mediaViewerStartIndex,
-            onDismiss = { mediaViewerItems = emptyList() }
-        )
+        if (mediaViewerItems.isNotEmpty()) {
+            MediaViewerDialog(
+                items = mediaViewerItems,
+                initialIndex = mediaViewerStartIndex,
+                onDismiss = { mediaViewerItems = emptyList() }
+            )
+        }
+
+        if (showPeerAvatarViewer && !avatarBase64.isNullOrBlank()) {
+            com.ghostkey.app.ui.components.AvatarViewerOverlay(
+                avatarBase64 = avatarBase64,
+                title = chatTitle,
+                subtitle = peerFingerprint.takeIf { it.isNotBlank() }?.chunked(4)?.take(5)?.joinToString(" "),
+                isVerified = isVerified,
+                onDismiss = { showPeerAvatarViewer = false }
+            )
+        }
     }
 
     if (showAttachmentSheet) {
@@ -1086,6 +1126,12 @@ fun ChatViewScreen(
             onCopyText = { label, value ->
                 onCopyText(label, value)
                 onShowToast(strings.copiedNotice)
+            },
+            onOpenAvatar = {
+                if (!avatarBase64.isNullOrBlank()) {
+                    showPeerInfoSheet = false
+                    showPeerAvatarViewer = true
+                }
             },
             onDismiss = { showPeerInfoSheet = false }
         )
@@ -1408,6 +1454,7 @@ private fun PeerInfoSheet(
     onIntroduce: () -> Unit,
     onClearHistory: () -> Unit,
     onCopyText: (String, String) -> Unit,
+    onOpenAvatar: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -1428,15 +1475,24 @@ private fun PeerInfoSheet(
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AvatarView(
-                title = chatTitle,
-                seed = chatId,
-                avatarBase64 = avatarBase64,
-                isGroup = isGroup,
-                isSavedMessages = isSelfChat,
-                isVerifiedRing = isVerified,
-                size = 58.dp
-            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = !avatarBase64.isNullOrBlank() && !isSelfChat) {
+                        haptics.tap()
+                        onOpenAvatar()
+                    }
+            ) {
+                AvatarView(
+                    title = chatTitle,
+                    seed = chatId,
+                    avatarBase64 = avatarBase64,
+                    isGroup = isGroup,
+                    isSavedMessages = isSelfChat,
+                    isVerifiedRing = isVerified,
+                    size = 58.dp
+                )
+            }
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1528,7 +1584,7 @@ private fun PeerInfoSheet(
             SettingsActionRow(
                 icon = AppIcons.Hourglass,
                 title = strings.disappearingTimerAction,
-                subtitle = disappearingTtlSeconds?.let { formatShortTtl(it) } ?: strings.timerOff,
+                subtitle = disappearingTtlSeconds?.let { formatShortTtl(it, strings) } ?: strings.timerOff,
                 onClick = onOpenTimer,
                 iconTint = palette.accent
             )
@@ -1605,283 +1661,6 @@ private fun DetailRow(label: String, value: String, valueColor: Color) {
     Column {
         Text(text = label, color = palette.textSecondary, fontSize = 11.5.sp)
         Text(text = value, color = valueColor, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun ChatComposerBar(
-    inputText: String,
-    onInputChange: (String) -> Unit,
-    isRecordingAudio: Boolean,
-    recordElapsedMs: Long,
-    onAttachClick: () -> Unit,
-    onMicClick: () -> Unit,
-    onSendClick: () -> Unit,
-    onStopRecording: () -> Unit,
-    onCancelRecording: () -> Unit
-) {
-    val palette = GhostTheme.colors
-    val strings = GhostTheme.strings
-    val haptics = rememberGhostHaptics()
-    val recDotScale = rememberPulseProgress(
-        enabled = isRecordingAudio,
-        min = 0.72f,
-        max = 1.28f,
-        durationMs = 550,
-        label = "VoiceRecordDot"
-    )
-    val recWavePhase = rememberPulseProgress(
-        enabled = isRecordingAudio,
-        min = 0f,
-        max = 6.283f,
-        durationMs = 950,
-        label = "VoiceWavePhase"
-    )
-    val attachInteraction = remember { MutableInteractionSource() }
-    val sendMicInteraction = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.frostedBar)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        AnimatedContent(
-            targetState = isRecordingAudio,
-            transitionSpec = {
-                (fadeIn(tween(200)) + scaleIn(initialScale = 0.95f, animationSpec = GhostSprings.Snappy)) togetherWith
-                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.95f))
-            },
-            label = "ComposerRecordSwap"
-        ) { recording ->
-            if (recording) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(palette.surface)
-                        .border(0.75.dp, palette.error.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .graphicsLayer {
-                                scaleX = recDotScale
-                                scaleY = recDotScale
-                            }
-                            .clip(CircleShape)
-                            .background(palette.error)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = GhostKeyUtils.formatDurationMmSs(recordElapsedMs),
-                        color = palette.textPrimary,
-                        style = TabularMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Canvas(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(22.dp)
-                    ) {
-                        val bars = 14
-                        val slotW = size.width / bars
-                        val barW = (slotW * 0.5f).coerceAtLeast(2.dp.toPx())
-                        for (i in 0 until bars) {
-                            val amp = 0.3f + 0.65f * abs(sin(recWavePhase + i * 0.7f))
-                            val h = size.height * amp
-                            drawRoundRect(
-                                color = palette.accent.copy(alpha = 0.65f),
-                                topLeft = Offset(i * slotW, (size.height - h) / 2f),
-                                size = Size(barW, h),
-                                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                            )
-                        }
-                    }
-                    TextButton(onClick = {
-                        haptics.tick()
-                        onCancelRecording()
-                    }) {
-                        Text(strings.cancelBtn, color = palette.error, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                    IconButton(
-                        onClick = {
-                            haptics.confirm()
-                            onStopRecording()
-                        },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(palette.accent)
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = strings.attachmentSend,
-                            tint = palette.accentText,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            haptics.tap()
-                            onAttachClick()
-                        },
-                        interactionSource = attachInteraction,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .pressBounce(attachInteraction, pressedScale = 0.88f)
-                    ) {
-                        Icon(AppIcons.AttachFile, contentDescription = strings.attachmentTitle, tint = palette.textSecondary)
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = palette.surface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp)
-                            .border(0.5.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            BasicTextField(
-                                value = inputText,
-                                onValueChange = onInputChange,
-                                textStyle = TextStyle(
-                                    color = palette.textPrimary,
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    textDirection = TextDirection.Content
-                                ),
-                                cursorBrush = SolidColor(palette.accent),
-                                maxLines = 4,
-                                keyboardOptions = KeyboardOptions(autoCorrect = false),
-                                modifier = Modifier.fillMaxWidth(),
-                                decorationBox = { innerTextField ->
-                                    if (inputText.isEmpty()) {
-                                        Text(
-                                            text = strings.messageInputPlaceholder,
-                                            color = palette.textTertiary,
-                                            fontSize = 14.5.sp,
-                                            style = TextStyle(textDirection = TextDirection.Content)
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    val isTextEmpty = inputText.isBlank()
-                    val actionBg by animateColorAsState(
-                        targetValue = if (isTextEmpty) palette.surfaceVariant else palette.accent,
-                        animationSpec = tween(200),
-                        label = "SendMicBg"
-                    )
-                    IconButton(
-                        onClick = {
-                            if (isTextEmpty) {
-                                haptics.heavy()
-                                onMicClick()
-                            } else {
-                                haptics.confirm()
-                                onSendClick()
-                            }
-                        },
-                        interactionSource = sendMicInteraction,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .pressBounce(sendMicInteraction, pressedScale = 0.88f)
-                            .clip(CircleShape)
-                            .background(actionBg)
-                    ) {
-                        AnimatedContent(
-                            targetState = isTextEmpty,
-                            transitionSpec = {
-                                (scaleIn(initialScale = 0.55f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150))) togetherWith
-                                    (scaleOut(targetScale = 0.55f) + fadeOut(tween(120)))
-                            },
-                            label = "SendMicIcon"
-                        ) { empty ->
-                            Icon(
-                                imageVector = if (empty) AppIcons.Mic else Icons.AutoMirrored.Filled.Send,
-                                contentDescription = if (empty) strings.attachmentVoice else strings.attachmentSend,
-                                tint = if (empty) palette.textPrimary else palette.accentText,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DisappearingTimerSheet(
-    currentTtl: Long?,
-    onSelect: (Long?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val palette = GhostTheme.colors
-    val strings = GhostTheme.strings
-    val haptics = rememberGhostHaptics()
-    val options = listOf(
-        null to strings.timerOff,
-        30L to "30s",
-        300L to "5m",
-        3600L to "1h",
-        86400L to "24h",
-        604800L to "7d"
-    )
-    GhostModalSheet(
-        onDismiss = onDismiss,
-        title = strings.timerTitle,
-        headerIcon = AppIcons.Hourglass,
-        headerIconTint = palette.accent
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            options.forEach { (sec, label) ->
-                val selected = currentTtl == sec
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) palette.accentSoft else Color.Transparent)
-                        .clickable {
-                            haptics.tick()
-                            onSelect(sec)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) palette.accent else palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selected) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1979,11 +1758,4 @@ private fun extractCopyableText(message: ChatMessage): String? = when (val c = m
     is MessageContent.Poll -> c.question
     is MessageContent.ContactIntro -> "${c.alias} (${c.dropId})"
     else -> null
-}
-
-private fun formatShortTtl(seconds: Long): String = when {
-    seconds >= 86400 -> "${seconds / 86400}d"
-    seconds >= 3600 -> "${seconds / 3600}h"
-    seconds >= 60 -> "${seconds / 60}m"
-    else -> "${seconds}s"
 }

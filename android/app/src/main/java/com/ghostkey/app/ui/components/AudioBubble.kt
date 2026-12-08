@@ -74,7 +74,7 @@ fun AudioBubble(
     val buttonInteraction = remember { MutableInteractionSource() }
     val isThisActive = playbackState.activeMessageId == message.id
     val isThisPlaying = isThisActive && playbackState.isPlaying
-    val wavePhase = if (isThisPlaying) {
+    val currentWavePhase = if (isThisPlaying) {
         val infinite = rememberInfiniteTransition(label = "AudioWave")
         val phase by infinite.animateFloat(
             initialValue = 0f,
@@ -113,6 +113,7 @@ fun AudioBubble(
 
     var lastScrubBucket by remember(message.id) { mutableIntStateOf(-1) }
 
+    val parentLayoutDirection = LocalLayoutDirection.current
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
             modifier = Modifier
@@ -127,7 +128,7 @@ fun AudioBubble(
                 },
                 interactionSource = buttonInteraction,
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .pressBounce(buttonInteraction, pressedScale = 0.88f)
                     .clip(CircleShape)
                     .background(if (isOutgoing) fgColor else activeAccent)
@@ -143,7 +144,7 @@ fun AudioBubble(
                     Icon(
                         imageVector = if (playing) AppIcons.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (playing) strings.mediaViewerPause else strings.mediaViewerPlay,
-                        tint = if (isOutgoing) palette.bubbleOutgoing else Color.White,
+                        tint = if (isOutgoing) palette.bubbleOutgoing else palette.accentText,
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -175,6 +176,7 @@ fun AudioBubble(
                                     }
                                 },
                                 onHorizontalDrag = { change, _ ->
+                                    change.consume()
                                     if (size.width > 0) {
                                         val frac = (change.position.x / size.width).coerceIn(0f, 1f)
                                         val bucket = (frac * 15).toInt()
@@ -195,7 +197,7 @@ fun AudioBubble(
                     val playedBarColor = if (isOutgoing) fgColor else activeAccent
                     bars.forEachIndexed { idx, amp ->
                         val liveBoost = if (isThisPlaying && idx <= activeCount + 2) {
-                            0.86f + 0.16f * sin(wavePhase + idx * 0.65f)
+                            0.86f + 0.16f * sin(currentWavePhase + idx * 0.65f)
                         } else 1f
                         val barHeight = (size.height * amp * liveBoost).coerceIn(4.dp.toPx(), size.height)
                         val x = idx * slotWidth + (slotWidth - barWidth) / 2f
@@ -211,20 +213,22 @@ fun AudioBubble(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = GhostKeyUtils.formatDurationMmSs(if (isThisActive) currentMs else 0L),
-                        color = subColor,
-                        style = TabularMonoStyle.copy(fontSize = 10.sp)
-                    )
-                    Text(
-                        text = "${strings.voiceNoteLabel} · ${GhostKeyUtils.formatDurationMmSs(totalMs)}",
-                        color = subColor,
-                        fontSize = 10.sp
-                    )
+                CompositionLocalProvider(LocalLayoutDirection provides parentLayoutDirection) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = GhostKeyUtils.formatDurationMmSs(if (isThisActive) currentMs else 0L),
+                            color = subColor,
+                            style = TabularMonoStyle.copy(fontSize = 10.sp)
+                        )
+                        Text(
+                            text = "${strings.voiceNoteLabel} · ${GhostKeyUtils.formatDurationMmSs(totalMs)}",
+                            color = subColor,
+                            fontSize = 10.sp
+                        )
+                    }
                 }
             }
         }

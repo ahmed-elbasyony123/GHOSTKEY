@@ -96,26 +96,28 @@ class GhostTransport(
 
     fun startOfflineMesh(myDropId: String, enableBle: Boolean = true, enableWifiDirect: Boolean = false) {
         if (myDropId.isBlank()) return
-        localLanMesh.start(myDropId)
+        if (enableWifiDirect) {
+            localLanMesh.start(myDropId)
+            wifiDirect.startDiscovery()
+        } else {
+            localLanMesh.stop()
+            wifiDirect.stop()
+        }
         if (enableBle) {
             bleMesh.start(myDropId)
+        } else {
+            bleMesh.stop()
         }
-        if (enableWifiDirect) {
-            wifiDirect.startDiscovery()
-        }
-    }
-
-    fun stopOfflineMesh() {
-        localLanMesh.stop()
-        bleMesh.stop()
-        wifiDirect.stop()
     }
 
     fun startOfflineApkSharing(createWifiDirectGroup: Boolean = false): OfflineShareState {
         if (createWifiDirectGroup) {
-            wifiDirect.createSharingGroup {
-                offlineSharer.start(wifiDirect.state.value.groupOwnerIp)
+            wifiDirect.createSharingGroup { ok ->
+                if (ok) {
+                    offlineSharer.start(wifiDirect.state.value.groupOwnerIp)
+                }
             }
+            return offlineSharer.state.value
         }
         return offlineSharer.start(wifiDirect.state.value.groupOwnerIp)
     }
@@ -125,12 +127,15 @@ class GhostTransport(
     }
 
     suspend fun sendEncryptedDirect(recipientDropId: String, ciphertext: String): Result<DeliveryState> {
-        if (localLanMesh.sendDirect(recipientDropId, ciphertext)) {
+        if (!torClient.useTorProxy && localLanMesh.sendDirect(recipientDropId, ciphertext)) {
             return Result.success(DeliveryState.DELIVERED_LAN)
         }
         val relayRes = torClient.sendMessage(dropId = recipientDropId, ciphertext = ciphertext)
         if (relayRes.isSuccess) {
             return Result.success(DeliveryState.SENT_RELAY)
+        }
+        if (localLanMesh.sendDirect(recipientDropId, ciphertext)) {
+            return Result.success(DeliveryState.DELIVERED_LAN)
         }
         if (bleMesh.broadcastEncrypted(recipientDropId, ciphertext)) {
             return Result.success(DeliveryState.RELAYED_BLE_MESH)

@@ -19,8 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * Privacy Guarantees:
  * - Operates entirely without Google Play Services (FCM) or third-party telemetry.
  * - Notifications are triggered exclusively via direct in-process Tor WebSocket / polling events.
- * - Enforces [NotificationCompat.VISIBILITY_PRIVATE] with a sanitized public fallback
- *   so sensitive sender fingerprints or message text are never exposed on secure lock screens.
+ * - Enforces [NotificationCompat.VISIBILITY_SECRET] so sensitive sender
+ *   information or message arrival metadata are never exposed on lock screens.
  */
 object PushNotificationManager {
 
@@ -47,7 +47,7 @@ object PushNotificationManager {
                 lightColor = 0xFF00FF66.toInt() // Neon Emerald
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 200, 100, 200)
-                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
                 setShowBadge(true)
                 val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 setSound(
@@ -82,9 +82,7 @@ object PushNotificationManager {
      * notification history leaks. Uses generic notifications for privacy.
      */
     fun postMessageNotification(
-        context: Context,
-        isAudio: Boolean,
-        hasMedia: Boolean
+        context: Context
     ) {
         init(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -100,35 +98,16 @@ object PushNotificationManager {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        // Public version shown on locked device (Zero Data Leak)
-        val publicNotification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("GhostKey")
-            .setContentText(if (count > 1) "$count new encrypted messages" else "New encrypted message received")
-            .setColor(0xFF00FF66.toInt())
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setContentIntent(openIntent)
-            .build()
-
-        // Content description when unlocked:
-        // Strip plaintext preview to protect against Android notification history logs and lock-screen leaks
-        val genericText = when {
-            count > 1 -> "$count new encrypted messages"
-            isAudio -> "New encrypted voice note"
-            hasMedia -> "New encrypted attachment"
-            else -> "New encrypted message received"
-        }
+        val genericText = if (count > 1) "$count new notifications" else "New notification"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("GhostKey // Secure Relay")
+            .setContentTitle("GhostKey")
             .setContentText(genericText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(genericText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicNotification)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setColor(0xFF00FF66.toInt())
             .setAutoCancel(true)
             .setNumber(count)

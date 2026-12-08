@@ -92,34 +92,40 @@ fun NavigationIsland(
 
             Box(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(slotWidth)
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(25.dp))
-                    .background(palette.accentSoft)
-            )
-
-            Row(
-                modifier = Modifier
                     .fillMaxWidth()
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically
+                    .height(IntrinsicSize.Min)
             ) {
-                items.forEach { (screen, icon, label) ->
-                    val selected = currentScreen == screen
-                    IslandNavItem(
-                        icon = icon,
-                        label = label,
-                        selected = selected,
-                        badgeCount = if (screen == AppNavScreen.CHATS_LIST) unreadChatsCount else 0,
-                        showAlertDot = screen == AppNavScreen.SETTINGS && torAlertDot,
-                        onClick = {
-                            if (!selected) {
-                                haptics.tap()
-                                onSelect(screen)
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffset)
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(25.dp))
+                        .background(palette.accentSoft)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectableGroup(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEach { (screen, icon, label) ->
+                        val selected = currentScreen == screen
+                        IslandNavItem(
+                            icon = icon,
+                            label = label,
+                            selected = selected,
+                            badgeCount = if (screen == AppNavScreen.CHATS_LIST) unreadChatsCount else 0,
+                            showAlertDot = screen == AppNavScreen.SETTINGS && torAlertDot,
+                            onClick = {
+                                if (!selected) {
+                                    haptics.tap()
+                                    onSelect(screen)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

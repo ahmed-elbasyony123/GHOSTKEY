@@ -54,7 +54,6 @@ class AppStrings(values: Map<String, String>) {
     val segmentPrivate: String get() = values.getValue("segmentPrivate")
     val segmentGroup: String get() = values.getValue("segmentGroup")
     val archivedHeader: String get() = values.getValue("archivedHeader")
-    val backToChats: String get() = values.getValue("backToChats")
     val emptyChatsTitle: String get() = values.getValue("emptyChatsTitle")
     val emptyChatsSubtitle: String get() = values.getValue("emptyChatsSubtitle")
     val addContactBtn: String get() = values.getValue("addContactBtn")
@@ -77,7 +76,6 @@ class AppStrings(values: Map<String, String>) {
     val directSessionSubtitle: String get() = values.getValue("directSessionSubtitle")
     val groupSessionSubtitle: String get() = values.getValue("groupSessionSubtitle")
     val messageInputPlaceholder: String get() = values.getValue("messageInputPlaceholder")
-    val recordingPrefix: String get() = values.getValue("recordingPrefix")
     val cancelBtn: String get() = values.getValue("cancelBtn")
     val replyPrefix: String get() = values.getValue("replyPrefix")
     val encryptedPlaceholderTitle: String get() = values.getValue("encryptedPlaceholderTitle")
@@ -153,7 +151,6 @@ class AppStrings(values: Map<String, String>) {
     val myQrButton: String get() = values.getValue("myQrButton")
     val scanQrButton: String get() = values.getValue("scanQrButton")
     val copyPublicKeyButton: String get() = values.getValue("copyPublicKeyButton")
-    val offlineApkShareButton: String get() = values.getValue("offlineApkShareButton")
     val panicWipeButton: String get() = values.getValue("panicWipeButton")
     val panicWipeConfirmTitle: String get() = values.getValue("panicWipeConfirmTitle")
     val panicWipeConfirmBody: String get() = values.getValue("panicWipeConfirmBody")
@@ -177,7 +174,6 @@ class AppStrings(values: Map<String, String>) {
     val quickPairPreviewTitle: String get() = values.getValue("quickPairPreviewTitle")
     val quickPairAcceptBtn: String get() = values.getValue("quickPairAcceptBtn")
     val quickPairDeclineBtn: String get() = values.getValue("quickPairDeclineBtn")
-    val contactRequestsHeader: String get() = values.getValue("contactRequestsHeader")
     val acceptRequestBtn: String get() = values.getValue("acceptRequestBtn")
     val declineRequestBtn: String get() = values.getValue("declineRequestBtn")
     val allowContactRequestsTitle: String get() = values.getValue("allowContactRequestsTitle")
@@ -185,7 +181,6 @@ class AppStrings(values: Map<String, String>) {
     val allowUnverifiedMessagesTitle: String get() = values.getValue("allowUnverifiedMessagesTitle")
     val allowUnverifiedMessagesSubtitle: String get() = values.getValue("allowUnverifiedMessagesSubtitle")
     val messageRequestsTitle: String get() = values.getValue("messageRequestsTitle")
-    val noMessageRequests: String get() = values.getValue("noMessageRequests")
     val openRequestBtn: String get() = values.getValue("openRequestBtn")
     val unverifiedRequestNotice: String get() = values.getValue("unverifiedRequestNotice")
     val unverifiedRequestBadge: String get() = values.getValue("unverifiedRequestBadge")
@@ -214,7 +209,6 @@ class AppStrings(values: Map<String, String>) {
     val attachmentVideoMode: String get() = values.getValue("attachmentVideoMode")
     val attachmentTakePhoto: String get() = values.getValue("attachmentTakePhoto")
     val attachmentStartVideo: String get() = values.getValue("attachmentStartVideo")
-    val attachmentStopVideo: String get() = values.getValue("attachmentStopVideo")
     val attachmentSend: String get() = values.getValue("attachmentSend")
     val attachmentSelectedSuffix: String get() = values.getValue("attachmentSelectedSuffix")
     val attachmentSelectionLimit: String get() = values.getValue("attachmentSelectionLimit")
@@ -243,7 +237,6 @@ class AppStrings(values: Map<String, String>) {
     val pollOptionPlaceholder: String get() = values.getValue("pollOptionPlaceholder")
     val pollAddOption: String get() = values.getValue("pollAddOption")
     val pollCreateAction: String get() = values.getValue("pollCreateAction")
-    val pollVoteAction: String get() = values.getValue("pollVoteAction")
     val pollVoted: String get() = values.getValue("pollVoted")
     val pollVoteCount: String get() = values.getValue("pollVoteCount")
     val pollVoteCountSingular: String get() = values.getValue("pollVoteCountSingular")
@@ -264,11 +257,9 @@ class AppStrings(values: Map<String, String>) {
     val pinAction: String get() = values.getValue("pinAction")
     val unpinAction: String get() = values.getValue("unpinAction")
     val muteAction: String get() = values.getValue("muteAction")
-    val unmuteAction: String get() = values.getValue("unmuteAction")
     val archiveAction: String get() = values.getValue("archiveAction")
     val unarchiveAction: String get() = values.getValue("unarchiveAction")
     val pendingRequestsChip: String get() = values.getValue("pendingRequestsChip")
-    val slideToCancelHint: String get() = values.getValue("slideToCancelHint")
     val peerInfoTitle: String get() = values.getValue("peerInfoTitle")
     val peerVerifiedBadge: String get() = values.getValue("peerVerifiedBadge")
     val peerUnverifiedBadge: String get() = values.getValue("peerUnverifiedBadge")
@@ -350,6 +341,54 @@ class AppStrings(values: Map<String, String>) {
     val identityRestoredNotice: String get() = values.getValue("identityRestoredNotice")
     val quickPairTabSwitchHint: String get() = values.getValue("quickPairTabSwitchHint")
     val expiredLabel: String get() = values.getValue("expiredLabel")
+
+    // Extended Localization & Polish Keys
+    val noSearchResultsTitle: String get() = values.getValue("noSearchResultsTitle")
+    val noChatsInFilterTitle: String get() = values.getValue("noChatsInFilterTitle")
+    val backspaceLabel: String get() = values.getValue("backspaceLabel")
+    val clearKeyLabel: String get() = values.getValue("clearKeyLabel")
+    val clearKeyShort: String get() = values.getValue("clearKeyShort")
+    val languageToggleLabel: String get() = values.getValue("languageToggleLabel")
+    val latencyMsUnit: String get() = values.getValue("latencyMsUnit")
+    val settingsSavedNotice: String get() = values.getValue("settingsSavedNotice")
+    val permissionRequiredNotice: String get() = values.getValue("permissionRequiredNotice")
+    val backupEncryptError: String get() = values.getValue("backupEncryptError")
+    val backupRestoreError: String get() = values.getValue("backupRestoreError")
+    val noPeerSelected: String get() = values.getValue("noPeerSelected")
+    val flashOnLabel: String get() = values.getValue("flashOnLabel")
+    val flashAutoLabel: String get() = values.getValue("flashAutoLabel")
+    val flashOffLabel: String get() = values.getValue("flashOffLabel")
+    val flipCameraLabel: String get() = values.getValue("flipCameraLabel")
+    val unitDaysShort: String get() = values.getValue("unitDaysShort")
+    val unitHoursShort: String get() = values.getValue("unitHoursShort")
+    val unitMinutesShort: String get() = values.getValue("unitMinutesShort")
+    val unitSecondsShort: String get() = values.getValue("unitSecondsShort")
+    val unitBytes: String get() = values.getValue("unitBytes")
+    val unitKilobytes: String get() = values.getValue("unitKilobytes")
+    val unitMegabytes: String get() = values.getValue("unitMegabytes")
+    val seekForward5s: String get() = values.getValue("seekForward5s")
+    val seekBackward5s: String get() = values.getValue("seekBackward5s")
+    val allowMediaAccessBtn: String get() = values.getValue("allowMediaAccessBtn")
+    val duplicatePollOptionError: String get() = values.getValue("duplicatePollOptionError")
+    val scrollToBottomLabel: String get() = values.getValue("scrollToBottomLabel")
+    val muteToggleLabel: String get() = values.getValue("muteToggleLabel")
+    val moreOptionsLabel: String get() = values.getValue("moreOptionsLabel")
+    val torEngineArtiLabel: String get() = values.getValue("torEngineArtiLabel")
+    val torEngineFallbackLabel: String get() = values.getValue("torEngineFallbackLabel")
+    val torEngineSocksReadyLabel: String get() = values.getValue("torEngineSocksReadyLabel")
+    val meshLanShort: String get() = values.getValue("meshLanShort")
+    val meshBleShort: String get() = values.getValue("meshBleShort")
+    val meshWifiP2pShort: String get() = values.getValue("meshWifiP2pShort")
+    val quickPairOneUseSuffix: String get() = values.getValue("quickPairOneUseSuffix")
+    val quickPairInputPlaceholder: String get() = values.getValue("quickPairInputPlaceholder")
+    val quickPairShareHeader: String get() = values.getValue("quickPairShareHeader")
+    val quickPairShareAppLink: String get() = values.getValue("quickPairShareAppLink")
+    val quickPairShareCode: String get() = values.getValue("quickPairShareCode")
+    val downloadsServedLabel: String get() = values.getValue("downloadsServedLabel")
+    val openPgpProtocolTag: String get() = values.getValue("openPgpProtocolTag")
+    val invalidKeyError: String get() = values.getValue("invalidKeyError")
+    val groupNameRequiredError: String get() = values.getValue("groupNameRequiredError")
+    val qrDecodeError: String get() = values.getValue("qrDecodeError")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -397,7 +436,6 @@ val EnStrings = AppStrings(mapOf(
     "segmentPrivate" to "Private",
     "segmentGroup" to "Groups",
     "archivedHeader" to "Archived Chats",
-    "backToChats" to "Back to Chats",
     "emptyChatsTitle" to "No chats yet",
     "emptyChatsSubtitle" to "Add a friend's public key or scan their QR code in person to start chatting.",
     "addContactBtn" to "Add Contact",
@@ -419,7 +457,6 @@ val EnStrings = AppStrings(mapOf(
     "directSessionSubtitle" to "E2EE · PGP",
     "groupSessionSubtitle" to "E2EE · Signed PGP",
     "messageInputPlaceholder" to "Encrypted message...",
-    "recordingPrefix" to "Recording",
     "cancelBtn" to "Cancel",
     "replyPrefix" to "Reply",
     "encryptedPlaceholderTitle" to "Encrypted OpenPGP Message",
@@ -492,7 +529,6 @@ val EnStrings = AppStrings(mapOf(
     "myQrButton" to "My Contact QR",
     "scanQrButton" to "Scan Contact QR",
     "copyPublicKeyButton" to "Copy Public Key",
-    "offlineApkShareButton" to "Share App Offline",
     "panicWipeButton" to "PANIC WIPE",
     "panicWipeConfirmTitle" to "Execute Panic Wipe?",
     "panicWipeConfirmBody" to "This immediately erases all cryptographic keys, contacts, groups, and RAM messages.",
@@ -514,7 +550,6 @@ val EnStrings = AppStrings(mapOf(
     "quickPairPreviewTitle" to "Verified Invite",
     "quickPairAcceptBtn" to "Accept & Chat",
     "quickPairDeclineBtn" to "Decline",
-    "contactRequestsHeader" to "Contact Request",
     "acceptRequestBtn" to "Accept",
     "declineRequestBtn" to "Decline",
     "allowContactRequestsTitle" to "Allow Contact Requests",
@@ -522,7 +557,6 @@ val EnStrings = AppStrings(mapOf(
     "allowUnverifiedMessagesTitle" to "Allow unverified messages",
     "allowUnverifiedMessagesSubtitle" to "Let people with pending contact requests send text and media before you accept",
     "messageRequestsTitle" to "Message Requests",
-    "noMessageRequests" to "No pending message requests.",
     "openRequestBtn" to "Open",
     "unverifiedRequestNotice" to "Unverified contact request. Accept to add this person to your contacts.",
     "unverifiedRequestBadge" to "UNVERIFIED REQUEST",
@@ -550,7 +584,6 @@ val EnStrings = AppStrings(mapOf(
     "attachmentVideoMode" to "Video",
     "attachmentTakePhoto" to "Take photo",
     "attachmentStartVideo" to "Record",
-    "attachmentStopVideo" to "Stop",
     "attachmentSend" to "Send",
     "attachmentSelectedSuffix" to "selected",
     "attachmentSelectionLimit" to "Select up to 10 items.",
@@ -579,7 +612,6 @@ val EnStrings = AppStrings(mapOf(
     "pollOptionPlaceholder" to "Option",
     "pollAddOption" to "Add option",
     "pollCreateAction" to "Create",
-    "pollVoteAction" to "Vote",
     "pollVoted" to "You voted",
     "pollVoteCount" to "votes",
     "pollVoteCountSingular" to "vote",
@@ -599,11 +631,9 @@ val EnStrings = AppStrings(mapOf(
     "pinAction" to "Pin",
     "unpinAction" to "Unpin",
     "muteAction" to "Mute",
-    "unmuteAction" to "Unmute",
     "archiveAction" to "Archive",
     "unarchiveAction" to "Unarchive",
     "pendingRequestsChip" to "Contact Requests",
-    "slideToCancelHint" to "Tap Cancel or Send",
     "peerInfoTitle" to "Contact Info",
     "peerVerifiedBadge" to "Verified Identity",
     "peerUnverifiedBadge" to "Unverified Safety Code",
@@ -684,7 +714,54 @@ val EnStrings = AppStrings(mapOf(
     "pasteBackupBtn" to "Paste Backup",
     "identityRestoredNotice" to "Identity restored",
     "quickPairTabSwitchHint" to "One-time 5-minute Tor rendezvous",
-    "expiredLabel" to "Expired"
+    "expiredLabel" to "Expired",
+
+    "noSearchResultsTitle" to "No matching chats",
+    "noChatsInFilterTitle" to "No chats here yet",
+    "backspaceLabel" to "Backspace",
+    "clearKeyLabel" to "Clear",
+    "clearKeyShort" to "C",
+    "languageToggleLabel" to "Switch language",
+    "latencyMsUnit" to "ms",
+    "settingsSavedNotice" to "Settings saved",
+    "permissionRequiredNotice" to "Permission required to enable this feature",
+    "backupEncryptError" to "Could not encrypt backup",
+    "backupRestoreError" to "Invalid backup or wrong passphrase",
+    "noPeerSelected" to "No peer selected",
+    "flashOnLabel" to "Flash on",
+    "flashAutoLabel" to "Flash auto",
+    "flashOffLabel" to "Flash off",
+    "flipCameraLabel" to "Switch camera",
+    "unitDaysShort" to "d",
+    "unitHoursShort" to "h",
+    "unitMinutesShort" to "m",
+    "unitSecondsShort" to "s",
+    "unitBytes" to "B",
+    "unitKilobytes" to "KB",
+    "unitMegabytes" to "MB",
+    "seekForward5s" to "+5s",
+    "seekBackward5s" to "-5s",
+    "allowMediaAccessBtn" to "Allow access",
+    "duplicatePollOptionError" to "Options must be unique",
+    "scrollToBottomLabel" to "Scroll to latest",
+    "muteToggleLabel" to "Toggle sound",
+    "moreOptionsLabel" to "More options",
+    "torEngineArtiLabel" to "Embedded Arti (SOCKS5",
+    "torEngineFallbackLabel" to "Arti Fallback (Orbot)",
+    "torEngineSocksReadyLabel" to "Tor SOCKS Ready",
+    "meshLanShort" to "LAN",
+    "meshBleShort" to "BLE",
+    "meshWifiP2pShort" to "Wi-Fi P2P",
+    "quickPairOneUseSuffix" to "1x",
+    "quickPairInputPlaceholder" to "XXXXX-XXXXX / Link",
+    "quickPairShareHeader" to "GhostKey 5-min Invite:",
+    "quickPairShareAppLink" to "App Link:",
+    "quickPairShareCode" to "Code:",
+    "downloadsServedLabel" to "downloads",
+    "openPgpProtocolTag" to "GhostKey · OpenPGP",
+    "invalidKeyError" to "Paste a valid OpenPGP public key or contact card",
+    "groupNameRequiredError" to "Enter a group name",
+    "qrDecodeError" to "No valid GhostKey QR found"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -732,7 +809,6 @@ val ArStrings = AppStrings(mapOf(
     "segmentPrivate" to "فردي",
     "segmentGroup" to "مجموعات",
     "archivedHeader" to "المحادثات المؤرشفة",
-    "backToChats" to "العودة للمحادثات",
     "emptyChatsTitle" to "مفيش محادثات لسه",
     "emptyChatsSubtitle" to "أضف المفتاح العام لصاحبك أو امسح كود الـ QR وجهاً لوجه لبدء المحادثة.",
     "addContactBtn" to "إضافة صاحب",
@@ -754,7 +830,6 @@ val ArStrings = AppStrings(mapOf(
     "directSessionSubtitle" to "تشفير طرفي · PGP",
     "groupSessionSubtitle" to "تشفير طرفي · PGP موقّع",
     "messageInputPlaceholder" to "رسالة مشفرة...",
-    "recordingPrefix" to "جاري التسجيل",
     "cancelBtn" to "إلغاء",
     "replyPrefix" to "رد على",
     "encryptedPlaceholderTitle" to "رسالة OpenPGP مشفرة",
@@ -827,7 +902,6 @@ val ArStrings = AppStrings(mapOf(
     "myQrButton" to "كود QR الخاص بي",
     "scanQrButton" to "مسح كود QR لصاحبك",
     "copyPublicKeyButton" to "نسخ المفتاح العام",
-    "offlineApkShareButton" to "مشاركة التطبيق أوفلاين",
     "panicWipeButton" to "تدمير فوري (PANIC WIPE)",
     "panicWipeConfirmTitle" to "تنفيذ التدمير الفوري؟",
     "panicWipeConfirmBody" to "سيتم مسح جميع مفاتيح التشفير وجهات الاتصال والمجموعات والرسائل من الذاكرة فوراً.",
@@ -849,7 +923,6 @@ val ArStrings = AppStrings(mapOf(
     "quickPairPreviewTitle" to "دعوة تواصل موثقة",
     "quickPairAcceptBtn" to "قبول وبدء الشات",
     "quickPairDeclineBtn" to "رفض",
-    "contactRequestsHeader" to "طلب إضافة",
     "acceptRequestBtn" to "قبول",
     "declineRequestBtn" to "رفض",
     "allowContactRequestsTitle" to "استقبال طلبات الإضافة",
@@ -857,7 +930,6 @@ val ArStrings = AppStrings(mapOf(
     "allowUnverifiedMessagesTitle" to "السماح برسائل غير موثقة",
     "allowUnverifiedMessagesSubtitle" to "السماح لأصحاب طلبات الإضافة بإرسال النصوص والوسائط قبل قبولهم",
     "messageRequestsTitle" to "طلبات المراسلة",
-    "noMessageRequests" to "لا توجد طلبات مراسلة معلقة.",
     "openRequestBtn" to "فتح",
     "unverifiedRequestNotice" to "طلب مراسلة غير موثق. اقبل الطلب لإضافة هذا الشخص إلى جهات الاتصال.",
     "unverifiedRequestBadge" to "طلب غير موثق",
@@ -885,7 +957,6 @@ val ArStrings = AppStrings(mapOf(
     "attachmentVideoMode" to "فيديو",
     "attachmentTakePhoto" to "التقاط صورة",
     "attachmentStartVideo" to "تسجيل",
-    "attachmentStopVideo" to "إيقاف",
     "attachmentSend" to "إرسال",
     "attachmentSelectedSuffix" to "محدد",
     "attachmentSelectionLimit" to "يمكنك اختيار 10 عناصر كحد أقصى.",
@@ -914,7 +985,6 @@ val ArStrings = AppStrings(mapOf(
     "pollOptionPlaceholder" to "الخيار",
     "pollAddOption" to "إضافة خيار",
     "pollCreateAction" to "إنشاء",
-    "pollVoteAction" to "تصويت",
     "pollVoted" to "صوتت",
     "pollVoteCount" to "أصوات",
     "pollVoteCountSingular" to "صوت",
@@ -934,11 +1004,9 @@ val ArStrings = AppStrings(mapOf(
     "pinAction" to "تثبيت",
     "unpinAction" to "إلغاء التثبيت",
     "muteAction" to "كتم",
-    "unmuteAction" to "إلغاء الكتم",
     "archiveAction" to "أرشفة",
     "unarchiveAction" to "إلغاء الأرشفة",
     "pendingRequestsChip" to "طلبات الإضافة",
-    "slideToCancelHint" to "اضغط إلغاء أو إرسال",
     "peerInfoTitle" to "معلومات جهة الاتصال",
     "peerVerifiedBadge" to "هوية موثّقة",
     "peerUnverifiedBadge" to "كود الأمان غير موثّق",
@@ -1019,5 +1087,52 @@ val ArStrings = AppStrings(mapOf(
     "pasteBackupBtn" to "لصق النسخة",
     "identityRestoredNotice" to "تمت استعادة الهوية",
     "quickPairTabSwitchHint" to "ربط لمرة واحدة عبر Tor لمدة 5 دقائق",
-    "expiredLabel" to "منتهي الصلاحية"
+    "expiredLabel" to "منتهي الصلاحية",
+
+    "noSearchResultsTitle" to "لا توجد محادثات مطابقة",
+    "noChatsInFilterTitle" to "لا توجد محادثات هنا بعد",
+    "backspaceLabel" to "مسح رقم",
+    "clearKeyLabel" to "مسح الكل",
+    "clearKeyShort" to "مسح",
+    "languageToggleLabel" to "تغيير اللغة",
+    "latencyMsUnit" to "مللي ثانية",
+    "settingsSavedNotice" to "تم حفظ الإعدادات",
+    "permissionRequiredNotice" to "يلزم منح الإذن لتفعيل هذه الميزة",
+    "backupEncryptError" to "تعذّر تشفير النسخة الاحتياطية",
+    "backupRestoreError" to "نسخة احتياطية غير صالحة أو كلمة سر خاطئة",
+    "noPeerSelected" to "لم يتم اختيار جهة اتصال",
+    "flashOnLabel" to "الفلاش قيد التشغيل",
+    "flashAutoLabel" to "فلاش تلقائي",
+    "flashOffLabel" to "إيقاف الفلاش",
+    "flipCameraLabel" to "تبديل الكاميرا",
+    "unitDaysShort" to "ي",
+    "unitHoursShort" to "س",
+    "unitMinutesShort" to "د",
+    "unitSecondsShort" to "ث",
+    "unitBytes" to "بايت",
+    "unitKilobytes" to "ك.ب",
+    "unitMegabytes" to "م.ب",
+    "seekForward5s" to "+5ث",
+    "seekBackward5s" to "-5ث",
+    "allowMediaAccessBtn" to "السماح بالوصول",
+    "duplicatePollOptionError" to "يجب أن تكون الخيارات غير مكررة",
+    "scrollToBottomLabel" to "الانتقال لآخر رسالة",
+    "muteToggleLabel" to "كتم أو تشغيل الصوت",
+    "moreOptionsLabel" to "خيارات إضافية",
+    "torEngineArtiLabel" to "محرك Arti المدمج (SOCKS5",
+    "torEngineFallbackLabel" to "بديل Arti (Orbot)",
+    "torEngineSocksReadyLabel" to "Tor SOCKS جاهز",
+    "meshLanShort" to "شبكة محلية",
+    "meshBleShort" to "بلوتوث",
+    "meshWifiP2pShort" to "واي فاي مباشر",
+    "quickPairOneUseSuffix" to "مرة واحدة",
+    "quickPairInputPlaceholder" to "XXXXX-XXXXX / رابط",
+    "quickPairShareHeader" to "دعوة GhostKey لمدة 5 دقائق:",
+    "quickPairShareAppLink" to "رابط التطبيق:",
+    "quickPairShareCode" to "الرمز:",
+    "downloadsServedLabel" to "تنزيل",
+    "openPgpProtocolTag" to "GhostKey · OpenPGP",
+    "invalidKeyError" to "الصق مفتاح OpenPGP عام صالحاً أو بطاقة اتصال",
+    "groupNameRequiredError" to "أدخل اسم المجموعة",
+    "qrDecodeError" to "لم يتم العثور على رمز QR صالح لـ GhostKey"
 ))

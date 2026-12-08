@@ -43,7 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.pressBounce
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
@@ -155,68 +160,75 @@ fun <T> SegmentedPillToggle(
             label = "SegmentOffset"
         )
 
-        Surface(
-            modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(segmentWidth)
-                .height(40.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = palette.surfaceElevated,
-            shadowElevation = 2.dp
-        ) {}
-
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically
+                .height(IntrinsicSize.Min)
         ) {
-            options.forEach { (value, label) ->
-                val isSelected = value == selected
-                val badge = badgeCounts[value] ?: 0
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = {
-                                if (!isSelected) {
-                                    haptics.tick()
-                                    onSelect(value)
+            Surface(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(18.dp),
+                color = palette.surfaceElevated,
+                shadowElevation = 2.dp
+            ) {}
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                options.forEach { (value, label) ->
+                    val isSelected = value == selected
+                    val badge = badgeCounts[value] ?: 0
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = {
+                                    if (!isSelected) {
+                                        haptics.tick()
+                                        onSelect(value)
+                                    }
                                 }
-                            }
-                        )
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = label,
-                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (badge > 0) {
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                                .clip(CircleShape)
-                                .background(if (isSelected) palette.accent else palette.textTertiary.copy(alpha = 0.55f))
-                                .padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (badge > 99) "99+" else badge.toString(),
-                                color = palette.accentText,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
                             )
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (badge > 0) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) palette.accent else palette.textTertiary.copy(alpha = 0.55f))
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (badge > 99) "99+" else badge.toString(),
+                                    color = palette.accentText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -232,13 +244,14 @@ fun SettingsSectionCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = GhostTheme.colors
+    val isRtl = GhostTheme.isRtl
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = palette.textSecondary,
-            letterSpacing = 0.6.sp,
+            letterSpacing = if (isRtl) 0.sp else 0.6.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         )
         Surface(
@@ -436,7 +449,6 @@ fun GhostModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .imePadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp)
@@ -540,14 +552,11 @@ fun GhostDialogCard(
                         .fillMaxWidth()
                         .widthIn(max = 380.dp)
                         .border(0.75.dp, palette.divider, RoundedCornerShape(24.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {}
-                        )
                 ) {
                     Column(
-                        modifier = Modifier.padding(22.dp),
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
@@ -668,53 +677,73 @@ fun GhostToastHost(
 ) {
     val palette = GhostTheme.colors
     val toast = state.current
+    var renderedToast by remember { mutableStateOf<GhostToastData?>(null) }
+    var popupMounted by remember { mutableStateOf(false) }
 
     LaunchedEffect(toast?.id) {
         if (toast != null) {
+            renderedToast = toast
+            popupMounted = true
             delay(2300L)
             state.dismiss()
+        } else if (popupMounted) {
+            delay(220L)
+            popupMounted = false
+            renderedToast = null
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        AnimatedVisibility(
-            visible = toast != null,
-            enter = slideInVertically(GhostSprings.snappy()) { -it } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(140))
+    if (popupMounted) {
+        Popup(
+            alignment = Alignment.TopCenter,
+            properties = PopupProperties(
+                focusable = false,
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
         ) {
-            toast?.let { data ->
-                val accentTint = if (data.isError) palette.error else palette.connected
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = palette.frostedBar,
-                    shadowElevation = 10.dp,
-                    modifier = Modifier
-                        .border(1.dp, palette.navIslandBorder, RoundedCornerShape(24.dp))
-                        .clickable { state.dismiss() }
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                AnimatedVisibility(
+                    visible = toast != null,
+                    enter = slideInVertically(GhostSprings.snappy()) { -it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180)) { -it } + fadeOut(tween(150))
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (data.isError) Icons.Default.Warning else Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = accentTint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = data.message,
-                            color = palette.textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                    renderedToast?.let { data ->
+                        val accentTint = if (data.isError) palette.error else palette.connected
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = palette.frostedBar,
+                            shadowElevation = 12.dp,
+                            modifier = Modifier
+                                .border(1.dp, palette.navIslandBorder, RoundedCornerShape(24.dp))
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                                .clickable { state.dismiss() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (data.isError) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = accentTint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = data.message,
+                                    color = palette.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
             }

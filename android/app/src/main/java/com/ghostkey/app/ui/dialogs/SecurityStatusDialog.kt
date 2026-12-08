@@ -62,10 +62,10 @@ fun SecurityStatusDialog(
                     valueColor = relayStatus.statusColor(palette)
                 )
                 val artiDetails = when (artiState) {
-                    is ArtiTorState.Connected -> "Embedded Arti (SOCKS5 :${artiState.socksPort})"
+                    is ArtiTorState.Connected -> "${strings.torEngineArtiLabel} :${artiState.socksPort})"
                     is ArtiTorState.Starting -> "${strings.statusConnecting} (${artiState.progress}%)"
-                    is ArtiTorState.Error -> "Arti Fallback (Orbot)"
-                    is ArtiTorState.Idle -> "Tor SOCKS Ready"
+                    is ArtiTorState.Error -> strings.torEngineFallbackLabel
+                    is ArtiTorState.Idle -> strings.torEngineSocksReadyLabel
                 }
                 DiagnosticsRow(AppIcons.Public, strings.torEngineLabel, artiDetails, palette.textSecondary)
                 if (artiState is ArtiTorState.Starting) {
@@ -87,9 +87,9 @@ fun SecurityStatusDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    MeshPeerTile("LAN", lanPeersCount, Modifier.weight(1f))
-                    MeshPeerTile("BLE", blePeersCount, Modifier.weight(1f))
-                    MeshPeerTile("Wi-Fi P2P", wifiDirectPeersCount, Modifier.weight(1f))
+                    MeshPeerTile(strings.meshLanShort, lanPeersCount, Modifier.weight(1f))
+                    MeshPeerTile(strings.meshBleShort, blePeersCount, Modifier.weight(1f))
+                    MeshPeerTile(strings.meshWifiP2pShort, wifiDirectPeersCount, Modifier.weight(1f))
                 }
             }
 

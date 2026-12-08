@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
@@ -79,25 +80,29 @@ fun ProfileScreen(
     var isEditingName by remember { mutableStateOf(false) }
     var showPanicConfirm by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
+    var showAvatarViewer by remember { mutableStateOf(false) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            haptics.confirm()
-            onPickAvatarUri(uri)
+            haptics.tap()
+            pendingCropUri = uri
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+    val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 104.dp),
+            .padding(bottom = navBottomPad + 124.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -158,7 +163,7 @@ fun ProfileScreen(
                         Icon(
                             imageVector = AppIcons.CameraAlt,
                             contentDescription = strings.editAvatarHint,
-                            tint = Color.White,
+                            tint = palette.accentText,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -181,21 +186,44 @@ fun ProfileScreen(
                     if (editing) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(0.9f)
+                            modifier = Modifier.fillMaxWidth(0.92f)
                         ) {
                             OutlinedTextField(
                                 value = editingAlias,
                                 onValueChange = { editingAlias = it },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = palette.accent,
+                                    unfocusedBorderColor = palette.divider,
+                                    focusedContainerColor = palette.surfaceVariant,
+                                    unfocusedContainerColor = palette.surfaceVariant,
+                                    focusedTextColor = palette.textPrimary,
+                                    unfocusedTextColor = palette.textPrimary
+                                ),
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             IconButton(
                                 onClick = {
-                                    haptics.confirm()
-                                    onSaveAlias(editingAlias)
+                                    haptics.tick()
+                                    editingAlias = userAlias
                                     isEditingName = false
+                                },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+                            }
+                            IconButton(
+                                onClick = {
+                                    val trimmed = editingAlias.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        haptics.confirm()
+                                        onSaveAlias(trimmed)
+                                        isEditingName = false
+                                    } else {
+                                        haptics.reject()
+                                    }
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
@@ -209,9 +237,11 @@ fun ProfileScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable {
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
                                     haptics.tap()
+                                    editingAlias = userAlias
                                     isEditingName = true
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -220,7 +250,10 @@ fun ProfileScreen(
                                 text = userAlias.ifBlank { strings.appName },
                                 color = palette.textPrimary,
                                 fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(Icons.Default.Edit, contentDescription = strings.displayNameLabel, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
@@ -263,7 +296,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         SettingsSectionCard(
-            title = strings.cryptoIdentityGroup.uppercase()
+            title = if (GhostTheme.isRtl) strings.cryptoIdentityGroup else strings.cryptoIdentityGroup.uppercase()
         ) {
             CryptographicIdRow(
                 label = strings.dropIdLabel,
@@ -333,13 +366,23 @@ fun ProfileScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                AvatarView(
-                    title = userAlias.ifBlank { strings.appName },
-                    seed = myPgpKeys?.dropId ?: userAlias,
-                    avatarBase64 = myAvatarBase64,
-                    isVerifiedRing = true,
-                    size = 148.dp
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(enabled = !myAvatarBase64.isNullOrBlank()) {
+                            haptics.tap()
+                            showAvatarSheet = false
+                            showAvatarViewer = true
+                        }
+                ) {
+                    AvatarView(
+                        title = userAlias.ifBlank { strings.appName },
+                        seed = myPgpKeys?.dropId ?: userAlias,
+                        avatarBase64 = myAvatarBase64,
+                        isVerifiedRing = true,
+                        size = 148.dp
+                    )
+                }
                 Text(
                     text = strings.editAvatarHint,
                     color = palette.textSecondary,
@@ -371,6 +414,28 @@ fun ProfileScreen(
             },
             isDestructive = true
         )
+    }
+
+    if (showAvatarViewer && !myAvatarBase64.isNullOrBlank()) {
+        com.ghostkey.app.ui.components.AvatarViewerOverlay(
+            avatarBase64 = myAvatarBase64,
+            title = userAlias.ifBlank { strings.appName },
+            subtitle = myPgpKeys?.fingerprint?.chunked(4)?.take(5)?.joinToString(" "),
+            isVerified = true,
+            onDismiss = { showAvatarViewer = false }
+        )
+    }
+
+    pendingCropUri?.let { cropUri ->
+        com.ghostkey.app.ui.components.AvatarCropperOverlay(
+            sourceUri = cropUri,
+            onCancel = { pendingCropUri = null },
+            onCropped = { croppedUri ->
+                pendingCropUri = null
+                onPickAvatarUri(croppedUri)
+            }
+        )
+    }
     }
 }
 

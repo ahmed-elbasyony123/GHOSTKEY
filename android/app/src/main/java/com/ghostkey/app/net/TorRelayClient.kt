@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -21,14 +22,17 @@ import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.Authenticator
 import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /** What the UI shows about the relay connection. */
@@ -49,8 +53,6 @@ data class EncryptedMessageRecord(
     val createdAt: Long
 )
 
-data class InboxPage(val messages: List<EncryptedMessageRecord>, val more: Boolean)
-
 class RelayHttpException(val code: Int) : IOException("Relay returned HTTP $code")
 
 /**
@@ -69,21 +71,57 @@ class TorRelayClient(
     var torSocksHost: String = "127.0.0.1",
     var torSocksPort: Int = OrbotPortWatcher.DEFAULT_SOCKS_PORT
 ) {
+    companion object {
+        private val socksAuthInstalled = AtomicBoolean(false)
+
+        private fun ensureSocksAuthenticatorInstalled() {
+            if (socksAuthInstalled.compareAndSet(false, true)) {
+                Authenticator.setDefault(object : Authenticator() {
+                    override fun getPasswordAuthentication(): PasswordAuthentication? {
+                        if (requestingProtocol.equals("SOCKS5", ignoreCase = true) &&
+                            (requestingHost == "127.0.0.1" || requestingSite?.isLoopbackAddress == true) &&
+                            requestingPort > 0 &&
+                            requestingPort == ArtiTorManager.currentSocksPort
+                        ) {
+                            val secret = ArtiTorManager.currentSocksSecret()
+                            if (!secret.isNullOrEmpty()) {
+                                return PasswordAuthentication("gk", secret.toCharArray())
+                            }
+                        }
+                        return null
+                    }
+                })
+            }
+        }
+
+        private fun isOnionUrl(url: String): Boolean {
+            val host = url.toHttpUrlOrNull()?.host
+            return if (host != null) {
+                host.equals("onion", ignoreCase = true) || host.endsWith(".onion", ignoreCase = true)
+            } else {
+                url.contains(".onion", ignoreCase = true)
+            }
+        }
+    }
+
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var httpClient: OkHttpClient = buildClient()
+    @Volatile private var httpClient: OkHttpClient = buildOkHttpClient(useTorProxy || isOnionUrl(serverBaseUrl))
 
     private var currentWebSocket: WebSocket? = null
     private val socketGeneration = AtomicInteger(0)
+    private val subscriptionLock = Any()
 
     @Volatile private var isSubscribed = false
     val isLiveSubscribed: Boolean get() = isSubscribed
     @Volatile private var authFailed = false
+    @Volatile private var socketOpen = false
     @Volatile private var subscriptionConfirmed = false
     @Volatile private var reconnectAttempt = 0
     private var reconnectJob: Job? = null
     private var handshakeWatchdogJob: Job? = null
+    private var probeWatchdogJob: Job? = null
 
     private var activeDropId: String? = null
     private var activeReadToken: String? = null
@@ -97,23 +135,32 @@ class TorRelayClient(
     // Configuration
     // ---------------------------------------------------------------------------------------
 
-    private fun buildClient(): OkHttpClient {
-        val torActive = useTorProxy || serverBaseUrl.contains(".onion")
+    private fun buildOkHttpClient(
+        torActive: Boolean,
+        readTimeoutSec: Long = 60L,
+        longLived: Boolean = true
+    ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
-            .pingInterval(20, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-            .retryOnConnectionFailure(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
+
+        if (longLived) {
+            builder.pingInterval(20, TimeUnit.SECONDS)
+                .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+                .retryOnConnectionFailure(true)
+        }
 
         if (torActive) {
+            ensureSocksAuthenticatorInstalled()
             builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(torSocksHost, torSocksPort)))
         }
 
         // DNS resolver: Prevent clearnet DNS leaks by never calling Dns.SYSTEM.lookup when Tor is active.
         // With SOCKS proxy set, OkHttp delegates remote host resolution (including .onion) to Tor via
-        // InetSocketAddress.createUnresolved(host, port), avoiding any routing to 1.1.1.1.
+        // InetSocketAddress.createUnresolved(host, port), avoiding any routing to clearnet DNS.
         builder.dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 if (torActive) {
@@ -128,9 +175,11 @@ class TorRelayClient(
         return builder.build()
     }
 
-    private fun closeHttpClient(client: OkHttpClient) {
+    private fun closeHttpClient(client: OkHttpClient, shutdownExecutor: Boolean = false) {
         try {
-            client.dispatcher.executorService.shutdown()
+            if (shutdownExecutor) {
+                client.dispatcher.executorService.shutdown()
+            }
             client.connectionPool.evictAll()
             client.cache?.close()
         } catch (_: Exception) {}
@@ -147,7 +196,7 @@ class TorRelayClient(
         socksPort: Int = torSocksPort
     ) {
         val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(url)
-        val effectiveTor = useTor || cleanUrl.contains(".onion")
+        val effectiveTor = useTor || isOnionUrl(cleanUrl)
         if (
             cleanUrl == serverBaseUrl &&
             effectiveTor == useTorProxy &&
@@ -161,8 +210,8 @@ class TorRelayClient(
         torSocksHost = socksHost
         torSocksPort = socksPort
         val oldClient = httpClient
-        httpClient = buildClient()
-        closeHttpClient(oldClient)
+        httpClient = buildOkHttpClient(effectiveTor)
+        closeHttpClient(oldClient, shutdownExecutor = false)
 
         if (isSubscribed) {
             authFailed = false
@@ -186,27 +235,11 @@ class TorRelayClient(
             if (cleanUrl.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("Relay URL is empty"))
             }
-            val needsTor = useTorProxy || cleanUrl.contains(".onion", ignoreCase = true)
+            val needsTor = useTorProxy || isOnionUrl(cleanUrl)
             val client = if (needsTor == useTorProxy && cleanUrl == serverBaseUrl) {
                 httpClient
             } else {
-                OkHttpClient.Builder()
-                    .connectTimeout(25, TimeUnit.SECONDS)
-                    .readTimeout(25, TimeUnit.SECONDS)
-                    .apply {
-                        if (needsTor) {
-                            proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(torSocksHost, torSocksPort)))
-                            dns(object : Dns {
-                                override fun lookup(hostname: String): List<InetAddress> {
-                                    if (hostname.matches(Regex("""^(\d{1,3}\.){3}\d{1,3}$""")) || hostname == "localhost" || hostname == "::1") {
-                                        return listOf(InetAddress.getByName(hostname))
-                                    }
-                                    throw UnknownHostException("Direct DNS lookup blocked when Tor is active")
-                                }
-                            })
-                        }
-                    }
-                    .build()
+                buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false)
             }
             try {
                 val started = System.currentTimeMillis()
@@ -218,7 +251,7 @@ class TorRelayClient(
             } catch (e: Exception) {
                 Result.failure(e)
         } finally {
-            if (client !== httpClient) closeHttpClient(client)
+            if (client !== httpClient) closeHttpClient(client, shutdownExecutor = true)
         }
     }
 
@@ -297,30 +330,6 @@ class TorRelayClient(
             }
         }
 
-    /** GET /api/v2/inbox/:dropId with X-Mailbox-Token. Does not delete anything on the relay. */
-    suspend fun fetchPendingMessages(dropId: String, readToken: String): Result<InboxPage> =
-        withContext(Dispatchers.IO) {
-            try {
-                val request = Request.Builder()
-                    .url("$serverBaseUrl/api/v2/inbox/$dropId")
-                    .header("X-Mailbox-Token", readToken)
-                    .get()
-                    .build()
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw RelayHttpException(response.code)
-                    val json = JSONObject(response.body?.string() ?: "{}")
-                    val array = json.optJSONArray("messages") ?: JSONArray()
-                    val list = ArrayList<EncryptedMessageRecord>(array.length())
-                    for (i in 0 until array.length()) {
-                        list.add(parseMessage(dropId, array.getJSONObject(i)))
-                    }
-                    Result.success(InboxPage(list, json.optBoolean("more", false)))
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-        }
-
     /** POST /api/v2/ack: tells the relay these messages were received and may be deleted. */
     suspend fun ackMessages(dropId: String, readToken: String, messageIds: List<String>): Result<Int> =
         withContext(Dispatchers.IO) {
@@ -387,27 +396,47 @@ class TorRelayClient(
         startWebSocketConnection()
     }
 
-    /** Immediately reset reconnect backoff and open a fresh socket if subscribed but not yet connected. */
+    /** Immediately reset reconnect backoff and open or probe the live socket on resume/network recovery. */
     fun reconnectNow() {
-        if (!isSubscribed || authFailed || serverBaseUrl.isBlank() || subscriptionConfirmed) return
-        reconnectAttempt = 0
-        reconnectJob?.cancel()
-        reconnectJob = null
-        startWebSocketConnection()
+        if (!isSubscribed || authFailed || serverBaseUrl.isBlank()) return
+        if (!subscriptionConfirmed) {
+            reconnectAttempt = 0
+            reconnectJob?.cancel()
+            reconnectJob = null
+            startWebSocketConnection()
+            return
+        }
+        val ws = currentWebSocket
+        val gen = socketGeneration.get()
+        if (ws == null || !ws.send("{\"type\":\"PING\"}")) {
+            reconnectAttempt = 0
+            startWebSocketConnection()
+            return
+        }
+        probeWatchdogJob?.cancel()
+        probeWatchdogJob = scope.launch {
+            delay(3_000L)
+            if (isCurrent(gen) && isSubscribed && !authFailed) {
+                reconnectAttempt = 0
+                startWebSocketConnection()
+            }
+        }
     }
 
     /** Add an extra mailbox (e.g. for group chats) to listen to on the same live connection. */
     fun addSubscription(dropId: String, readToken: String) {
-        activeSubscriptions[dropId] = readToken
-        val ws = currentWebSocket
-        if (ws != null && subscriptionConfirmed) {
-            ws.send(
-                JSONObject()
-                    .put("type", "SUBSCRIBE")
-                    .put("dropId", dropId)
-                    .put("readToken", readToken)
-                    .toString()
-            )
+        synchronized(subscriptionLock) {
+            activeSubscriptions[dropId] = readToken
+            val ws = currentWebSocket
+            if (ws != null && socketOpen) {
+                ws.send(
+                    JSONObject()
+                        .put("type", "SUBSCRIBE")
+                        .put("dropId", dropId)
+                        .put("readToken", readToken)
+                        .toString()
+                )
+            }
         }
     }
 
@@ -452,6 +481,8 @@ class TorRelayClient(
         reconnectJob = null
         handshakeWatchdogJob?.cancel()
         handshakeWatchdogJob = null
+        probeWatchdogJob?.cancel()
+        probeWatchdogJob = null
         closeSocketOnly()
         try {
             httpClient.connectionPool.evictAll()
@@ -461,7 +492,7 @@ class TorRelayClient(
     /** Permanently release the HTTP thread pool and coroutine scope on ViewModel teardown. */
     fun close() {
         wipe()
-        closeHttpClient(httpClient)
+        closeHttpClient(httpClient, shutdownExecutor = true)
         scope.cancel()
     }
 
@@ -472,9 +503,12 @@ class TorRelayClient(
      */
     private fun closeSocketOnly() {
         socketGeneration.incrementAndGet()
+        socketOpen = false
         subscriptionConfirmed = false
         handshakeWatchdogJob?.cancel()
         handshakeWatchdogJob = null
+        probeWatchdogJob?.cancel()
+        probeWatchdogJob = null
         val ws = currentWebSocket
         currentWebSocket = null
         try {
@@ -514,12 +548,14 @@ class TorRelayClient(
         handshakeWatchdogJob?.cancel()
         handshakeWatchdogJob = scope.launch {
             delay(25_000L)
-            if (isCurrent(generation) && !subscriptionConfirmed && isSubscribed && !authFailed) {
+            if (!subscriptionConfirmed && isSubscribed && !authFailed &&
+                socketGeneration.compareAndSet(generation, generation + 1)
+            ) {
+                socketOpen = false
                 lastConnectionError = "WebSocket handshake stalled after 25s; resetting Tor stream"
                 android.util.Log.w("GhostKey-Relay", lastConnectionError!!)
                 val hung = currentWebSocket
                 currentWebSocket = null
-                socketGeneration.incrementAndGet()
                 try { hung?.cancel() } catch (_: Exception) {}
                 emit(RelayStatus.TIMED_OUT)
                 scheduleReconnect()
@@ -528,23 +564,28 @@ class TorRelayClient(
         currentWebSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (!isCurrent(generation)) return
-                handshakeWatchdogJob?.cancel()
-                handshakeWatchdogJob = null
-                reconnectAttempt = 0                   // success resets the backoff
-                for ((dId, rToken) in activeSubscriptions) {
-                    webSocket.send(
-                        JSONObject()
-                            .put("type", "SUBSCRIBE")
-                            .put("dropId", dId)
-                            .put("readToken", rToken)
-                            .toString()
-                    )
+                synchronized(subscriptionLock) {
+                    if (!isCurrent(generation)) return
+                    socketOpen = true
+                    handshakeWatchdogJob?.cancel()
+                    handshakeWatchdogJob = null
+                    reconnectAttempt = 0                   // success resets the backoff
+                    for ((dId, rToken) in activeSubscriptions) {
+                        webSocket.send(
+                            JSONObject()
+                                .put("type", "SUBSCRIBE")
+                                .put("dropId", dId)
+                                .put("readToken", rToken)
+                                .toString()
+                        )
+                    }
                 }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (!isCurrent(generation)) return
+                probeWatchdogJob?.cancel()
+                probeWatchdogJob = null
                 try {
                     val json = JSONObject(text)
                     when (json.optString("type")) {
@@ -553,7 +594,14 @@ class TorRelayClient(
                             subscriptionConfirmed = true
                             emit(RelayStatus.CONNECTED)
                         }
-                        "AUTH_FAILED" -> handleAuthFailed()
+                        "AUTH_FAILED" -> {
+                            val failedDrop = json.optString("dropId", dropId)
+                            if (failedDrop.isBlank() || failedDrop == activeDropId) {
+                                handleAuthFailed()
+                            } else {
+                                activeSubscriptions.remove(failedDrop)
+                            }
+                        }
                         "MESSAGE" -> {
                             val msgDropId = json.optString("dropId", dropId)
                             val obj = json.optJSONObject("message") ?: return
@@ -571,8 +619,8 @@ class TorRelayClient(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (!isCurrent(generation)) return
-                socketGeneration.incrementAndGet()     // later events of this socket are ignored
+                if (!socketGeneration.compareAndSet(generation, generation + 1)) return
+                socketOpen = false
                 subscriptionConfirmed = false
                 lastConnectionError = "WebSocket closed ($code ${reason.ifBlank { "no reason" }})"
                 emit(RelayStatus.DISCONNECTED)
@@ -580,12 +628,12 @@ class TorRelayClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!isCurrent(generation)) return
-                socketGeneration.incrementAndGet()
+                if (!socketGeneration.compareAndSet(generation, generation + 1)) return
+                socketOpen = false
                 subscriptionConfirmed = false
                 val httpDetail = response?.let { " HTTP ${it.code}" }.orEmpty()
                 lastConnectionError = "${t.javaClass.simpleName}$httpDetail: ${t.message ?: "unknown error"}"
-                android.util.Log.w("GhostKey-Relay", "WebSocket failure ($serverBaseUrl): $lastConnectionError")
+                android.util.Log.w("GhostKey-Relay", "WebSocket failure: $lastConnectionError")
                 emit(classifyFailure(t))
                 scheduleReconnect()
             }

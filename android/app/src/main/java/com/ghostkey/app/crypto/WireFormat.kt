@@ -19,6 +19,7 @@ class WireMessage(
     val msgId: String? = null,
     val replyTo: String? = null,
     val senderAlias: String? = null,
+    val recipientDropId: String? = null,
     val groupId: String? = null,
     val groupName: String? = null,
     val groupDropId: String? = null,
@@ -90,6 +91,7 @@ object WireFormat {
     private const val MIN_PAD_CHARS = 12
     private const val MAX_AVATAR_DECODED_BYTES = 64 * 1024
 
+    private val BIDI_CONTROL_CHARS = Regex("[\\u0000-\\u001F\\u007F\\u202A-\\u202E\\u200E\\u200F]")
     private val random = SecureRandom()
 
     fun randomHex16(): String {
@@ -105,6 +107,7 @@ object WireFormat {
         ttlSeconds: Long? = null,
         replyTo: String? = null,
         msgId: String? = null,
+        recipientDropId: String? = null,
         populate: JSONObject.() -> Unit
     ): ByteArray {
         val obj = JSONObject()
@@ -113,7 +116,10 @@ object WireFormat {
         obj.put("msgId", msgId?.takeIf { it.isNotBlank() } ?: randomHex16())
         obj.put("ts", System.currentTimeMillis())
         obj.put("nonce", randomHex16())
-        if (!senderAlias.isNullOrBlank()) obj.put("senderAlias", senderAlias.trim())
+        val cleanSenderAlias = senderAlias?.let { GhostKeyUtils.sanitizeAlias(it) }?.ifBlank { null }
+        if (cleanSenderAlias != null) obj.put("senderAlias", cleanSenderAlias)
+        val cleanRecipient = recipientDropId?.trim()?.lowercase()?.takeIf { StandalonePgpEngine.isValidHex32(it) }
+        if (cleanRecipient != null) obj.put("to", cleanRecipient)
         if (!groupId.isNullOrBlank()) obj.put("groupId", groupId.trim())
         if (ttlSeconds != null && ttlSeconds > 0) obj.put("ttl", ttlSeconds)
         if (!replyTo.isNullOrBlank()) obj.put("replyTo", replyTo.trim())
@@ -127,8 +133,9 @@ object WireFormat {
         groupId: String? = null,
         ttlSeconds: Long? = null,
         replyTo: String? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_TEXT, senderAlias, groupId, ttlSeconds, replyTo, msgId) {
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_TEXT, senderAlias, groupId, ttlSeconds, replyTo, msgId, recipientDropId) {
         put("text", text)
     }
 
@@ -140,10 +147,11 @@ object WireFormat {
         groupId: String? = null,
         ttlSeconds: Long? = null,
         replyTo: String? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_MEDIA, senderAlias, groupId, ttlSeconds, replyTo, msgId) {
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_MEDIA, senderAlias, groupId, ttlSeconds, replyTo, msgId, recipientDropId) {
         put("mimeType", mimeType)
-        put("filename", filename)
+        put("filename", sanitizeFilename(filename))
         put("data", Base64.getEncoder().encodeToString(bytes))
     }
 
@@ -153,7 +161,8 @@ object WireFormat {
         senderAlias: String? = null,
         groupId: String? = null,
         ttlSeconds: Long? = null,
-        pollId: String = randomHex16()
+        pollId: String = randomHex16(),
+        recipientDropId: String? = null
     ): ByteArray {
         val cleanQuestion = question.trim()
         val cleanOptions = options.map { (id, text) -> id.trim() to text.trim() }
@@ -163,7 +172,7 @@ object WireFormat {
         require(cleanOptions.map { it.first }.distinct().size == cleanOptions.size)
         require(isMessageId(pollId))
 
-        return buildEnvelope(WireMessage.TYPE_POLL, senderAlias, groupId, ttlSeconds, msgId = pollId) {
+        return buildEnvelope(WireMessage.TYPE_POLL, senderAlias, groupId, ttlSeconds, msgId = pollId, recipientDropId = recipientDropId) {
             put("question", cleanQuestion)
             put("options", JSONArray().apply {
                 cleanOptions.forEach { (id, text) ->
@@ -179,11 +188,12 @@ object WireFormat {
         senderAlias: String? = null,
         groupId: String? = null,
         ttlSeconds: Long? = null,
-        msgId: String? = null
+        msgId: String? = null,
+        recipientDropId: String? = null
     ): ByteArray {
         require(isMessageId(pollId))
         require(isMessageId(optionId))
-        return buildEnvelope(WireMessage.TYPE_POLL_VOTE, senderAlias, groupId, ttlSeconds, msgId = msgId) {
+        return buildEnvelope(WireMessage.TYPE_POLL_VOTE, senderAlias, groupId, ttlSeconds, msgId = msgId, recipientDropId = recipientDropId) {
             put("pollId", pollId)
             put("optionId", optionId)
         }
@@ -196,13 +206,14 @@ object WireFormat {
         senderAlias: String? = null,
         groupId: String? = null,
         ttlSeconds: Long? = null,
-        msgId: String? = null
+        msgId: String? = null,
+        recipientDropId: String? = null
     ): ByteArray {
         val cleanTarget = targetMsgId.trim()
         require(isReactionTargetId(cleanTarget)) { "Invalid reaction target message id" }
         val cleanEmoji = sanitizeReactionEmoji(emoji)
             ?: throw IllegalArgumentException("Invalid reaction emoji")
-        return buildEnvelope(WireMessage.TYPE_REACTION, senderAlias, groupId, ttlSeconds, msgId = msgId) {
+        return buildEnvelope(WireMessage.TYPE_REACTION, senderAlias, groupId, ttlSeconds, msgId = msgId, recipientDropId = recipientDropId) {
             put("targetMsgId", cleanTarget)
             put("emoji", cleanEmoji)
         }
@@ -217,8 +228,9 @@ object WireFormat {
         members: List<GroupMember> = emptyList(),
         senderAlias: String? = null,
         ttlSeconds: Long? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_GROUP_INVITE, senderAlias, groupId, ttlSeconds, msgId = msgId) {
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_GROUP_INVITE, senderAlias, groupId, ttlSeconds, msgId = msgId, recipientDropId = recipientDropId) {
         put("groupName", groupName.trim())
         put("groupDropId", groupDropId.trim())
         put("groupReadToken", groupReadToken.trim())
@@ -245,8 +257,9 @@ object WireFormat {
         introSafetyCode: String? = null,
         senderAlias: String? = null,
         ttlSeconds: Long? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_INTRODUCTION, senderAlias, null, ttlSeconds, msgId = msgId) {
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_INTRODUCTION, senderAlias, null, ttlSeconds, msgId = msgId, recipientDropId = recipientDropId) {
         put("introAlias", introAlias.trim())
         put("introDropId", introDropId.trim())
         put("introArmoredKey", introArmoredKey.trim())
@@ -260,8 +273,9 @@ object WireFormat {
         contactPolicy: String? = null,
         policyForDropId: String? = null,
         senderAlias: String? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_PROFILE_UPDATE, senderAlias, msgId = msgId) {
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_PROFILE_UPDATE, senderAlias, msgId = msgId, recipientDropId = recipientDropId) {
         if (!profileAlias.isNullOrBlank()) put("profileAlias", profileAlias.trim())
         if (!avatarHash.isNullOrBlank()) put("avatarHash", avatarHash.trim())
         if (!avatarBase64.isNullOrBlank()) put("avatarData", avatarBase64.trim())
@@ -281,8 +295,9 @@ object WireFormat {
         targetDropId: String? = null,
         newSharedKey: String? = null,
         senderAlias: String? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_GROUP_CONTROL, senderAlias, groupId, msgId = msgId) {
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_GROUP_CONTROL, senderAlias, groupId, msgId = msgId, recipientDropId = recipientDropId) {
         put("action", action.trim())
         if (!targetDropId.isNullOrBlank()) put("targetDropId", targetDropId.trim())
         if (!newSharedKey.isNullOrBlank()) put("newSharedKey", newSharedKey.trim())
@@ -290,8 +305,9 @@ object WireFormat {
 
     fun buildClearChat(
         senderAlias: String? = null,
-        msgId: String? = null
-    ): ByteArray = buildEnvelope(WireMessage.TYPE_CLEAR_CHAT, senderAlias, msgId = msgId) {}
+        msgId: String? = null,
+        recipientDropId: String? = null
+    ): ByteArray = buildEnvelope(WireMessage.TYPE_CLEAR_CHAT, senderAlias, msgId = msgId, recipientDropId = recipientDropId) {}
 
     fun buildContactRequest(
         alias: String,
@@ -301,12 +317,13 @@ object WireFormat {
         avatarBase64: String? = null,
         avatarHash: String? = null,
         senderAlias: String? = null,
-        msgId: String? = null
+        msgId: String? = null,
+        recipientDropId: String? = null
     ): ByteArray {
         val cleanAlias = GhostKeyUtils.sanitizeAlias(alias.ifBlank { senderAlias ?: "" })
             .ifBlank { "Peer ${fingerprint.take(6)}" }
         val resolvedSenderAlias = senderAlias?.let { GhostKeyUtils.sanitizeAlias(it) }?.ifBlank { null } ?: cleanAlias
-        return buildEnvelope(WireMessage.TYPE_CONTACT_REQUEST, resolvedSenderAlias, msgId = msgId) {
+        return buildEnvelope(WireMessage.TYPE_CONTACT_REQUEST, resolvedSenderAlias, msgId = msgId, recipientDropId = recipientDropId) {
             put("alias", cleanAlias)
             put("dropId", dropId.trim().lowercase())
             put("fp", fingerprint.trim().uppercase())
@@ -355,9 +372,17 @@ object WireFormat {
         return trimmed
     }
 
+    private fun sanitizeFilename(raw: String?): String =
+        (raw ?: "file")
+            .replace(BIDI_CONTROL_CHARS, "")
+            .replace("/", "_")
+            .replace("\\", "_")
+            .replace("..", "_")
+            .trim()
+            .ifBlank { "file" }
+
     private fun isValidAes256Key(key: String?): Boolean {
         if (key.isNullOrBlank()) return false
-        if (key.length == 64 && key.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return true
         return runCatching { Base64.getDecoder().decode(key).size == 32 }.getOrDefault(false)
     }
 
@@ -370,7 +395,10 @@ object WireFormat {
             val nonce = optSafeString(obj, "nonce")
             val msgId = optSafeString(obj, "msgId") ?: nonce
             val replyTo = optSafeString(obj, "replyTo")
-            val senderAlias = optSafeString(obj, "senderAlias")
+            val senderAlias = optSafeString(obj, "senderAlias")?.let { GhostKeyUtils.sanitizeAlias(it) }?.ifBlank { null }
+            val rawTo = optSafeString(obj, "to")?.lowercase()
+            if (rawTo != null && !StandalonePgpEngine.isValidHex32(rawTo)) return null
+            val recipientDropId = rawTo
             val groupId = optSafeString(obj, "groupId")
             val rawTtl = if (obj.has("ttl") && !obj.isNull("ttl")) obj.optLong("ttl", 0L) else null
             val ttlSeconds = if (rawTtl != null && rawTtl > 0) minOf(rawTtl, 30L * 86400L) else null
@@ -386,6 +414,7 @@ object WireFormat {
                         msgId = msgId,
                         replyTo = replyTo,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds
                     )
@@ -393,7 +422,7 @@ object WireFormat {
                 WireMessage.TYPE_MEDIA -> {
                     if (!obj.has("data") || obj.isNull("data")) return null
                     val rawFilename = optSafeString(obj, "filename") ?: "file"
-                    val safeFilename = rawFilename.replace("/", "_").replace("\\", "_").replace("..", "_")
+                    val safeFilename = sanitizeFilename(rawFilename)
                     WireMessage(
                         type = type,
                         mimeType = optSafeString(obj, "mimeType") ?: "application/octet-stream",
@@ -404,6 +433,7 @@ object WireFormat {
                         msgId = msgId,
                         replyTo = replyTo,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds
                     )
@@ -430,13 +460,19 @@ object WireFormat {
                             if (!StandalonePgpEngine.isValidHex32(mDrop) ||
                                 !mKey.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----")
                             ) continue
+                            val parsedKey = runCatching { StandalonePgpEngine.parsePeerKey(mKey) }.getOrNull() ?: continue
+                            if (parsedKey.dropId != mDrop ||
+                                parsedKey.fingerprint.replace(" ", "").uppercase() != mFp.replace(" ", "")
+                            ) {
+                                continue
+                            }
                             val mAlias = GhostKeyUtils.sanitizeAlias(optSafeString(item, "alias") ?: "Member")
                                 .ifBlank { "Member" }
                             list += GroupMember(
                                 dropId = mDrop,
                                 alias = mAlias,
-                                publicKeyArmored = mKey,
-                                fingerprint = mFp
+                                publicKeyArmored = parsedKey.publicKeyArmored,
+                                fingerprint = parsedKey.fingerprint
                             )
                         }
                         list
@@ -447,6 +483,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         groupName = optSafeString(obj, "groupName"),
                         groupDropId = gDrop,
@@ -472,6 +509,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         introAlias = cleanIntroAlias,
                         introDropId = introDrop,
                         introArmoredKey = introKey,
@@ -502,6 +540,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         profileAlias = cleanAlias,
                         avatarHash = avatarHash,
                         avatarBase64 = avatarData,
@@ -522,6 +561,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         groupControlAction = action,
                         groupControlTargetDropId = optSafeString(obj, "targetDropId")?.lowercase(),
@@ -533,7 +573,8 @@ object WireFormat {
                     timestamp = ts,
                     nonce = nonce,
                     msgId = msgId,
-                    senderAlias = senderAlias
+                    senderAlias = senderAlias,
+                    recipientDropId = recipientDropId
                 )
                 WireMessage.TYPE_CONTACT_REQUEST -> {
                     val reqDropId = optSafeString(obj, "dropId")?.lowercase()
@@ -558,6 +599,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         avatarHash = avatarHash,
                         avatarBase64 = avatarData,
                         requestAlias = cleanAlias,
@@ -586,6 +628,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds,
                         pollQuestion = question,
@@ -603,6 +646,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds,
                         pollId = pollId,
@@ -621,6 +665,7 @@ object WireFormat {
                         nonce = nonce,
                         msgId = msgId,
                         senderAlias = senderAlias,
+                        recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds,
                         reactionTargetMsgId = targetMsgId,

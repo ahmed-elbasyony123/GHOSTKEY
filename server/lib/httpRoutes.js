@@ -49,66 +49,6 @@ function rejectTooLarge(req, res) {
     sendJson(res, 413, { error: 'Payload too large' });
 }
 
-function readJsonBody(req, res) {
-    return new Promise((resolve) => {
-        const ct = req.headers['content-type'];
-        if (!ct || !ct.toLowerCase().includes('application/json')) {
-            sendJson(res, 415, { error: 'Unsupported media type; application/json expected' });
-            return resolve(null);
-        }
-        if (req.headers['sec-fetch-site'] === 'cross-site') {
-            sendJson(res, 403, { error: 'Cross-site requests forbidden' });
-            return resolve(null);
-        }
-        const declared = Number(req.headers['content-length']);
-        if (Number.isFinite(declared) && declared > cfg.MAX_BODY_BYTES) {
-            rejectTooLarge(req, res);
-            return resolve(null);
-        }
-
-        const chunks = [];
-        let size = 0;
-        let finished = false;
-
-        req.on('data', (chunk) => {
-            if (finished) return;
-            size += chunk.length;
-            if (size > cfg.MAX_BODY_BYTES) {
-                finished = true;
-                chunks.length = 0;
-                rejectTooLarge(req, res);
-                return resolve(null);
-            }
-            chunks.push(chunk);
-        });
-
-        req.on('end', () => {
-            if (finished) return;
-            finished = true;
-            let parsed;
-            try {
-                parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-            } catch (_) {
-                sendJson(res, 400, { error: 'Malformed JSON payload' });
-                return resolve(null);
-            }
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                sendJson(res, 400, { error: 'JSON object expected' });
-                return resolve(null);
-            }
-            resolve(parsed);
-        });
-
-        const abort = () => {
-            if (finished) return;
-            finished = true;
-            resolve(null);
-        };
-        req.on('error', abort);
-        req.on('close', abort);
-    });
-}
-
 function mailboxToken(req) {
     const h = req.headers['x-mailbox-token'];
     return typeof h === 'string' ? h.trim() : '';
@@ -123,12 +63,108 @@ function replyAuthFailure(res, result) {
 }
 
 function createHttpHandler(store, wsHub) {
+    let activeJsonReads = 0;
+    let activeBodyBytes = 0;
+
+    function readJsonBody(req, res) {
+        return new Promise((resolve) => {
+            const ct = req.headers['content-type'];
+            if (!ct || !ct.toLowerCase().includes('application/json')) {
+                sendJson(res, 415, { error: 'Unsupported media type; application/json expected' });
+                return resolve(null);
+            }
+            const declared = Number(req.headers['content-length']);
+            if (Number.isFinite(declared) && declared > cfg.MAX_BODY_BYTES) {
+                rejectTooLarge(req, res);
+                return resolve(null);
+            }
+            if (
+                activeJsonReads >= cfg.MAX_CONCURRENT_BODIES ||
+                (Number.isFinite(declared) && declared > 0 && activeBodyBytes + declared > cfg.MAX_INFLIGHT_BODY_BYTES)
+            ) {
+                sendJson(res, 503, { error: 'Relay busy; try again shortly' }, { 'Retry-After': '5' });
+                req.destroy();
+                return resolve(null);
+            }
+
+            activeJsonReads++;
+            const chunks = [];
+            let size = 0;
+            let finished = false;
+            let cleaned = false;
+
+            const cleanup = () => {
+                if (cleaned) return;
+                cleaned = true;
+                activeJsonReads = Math.max(0, activeJsonReads - 1);
+                activeBodyBytes = Math.max(0, activeBodyBytes - size);
+                chunks.length = 0;
+            };
+
+            req.on('data', (chunk) => {
+                if (finished) return;
+                if (size + chunk.length > cfg.MAX_BODY_BYTES) {
+                    finished = true;
+                    cleanup();
+                    rejectTooLarge(req, res);
+                    return resolve(null);
+                }
+                if (activeBodyBytes + chunk.length > cfg.MAX_INFLIGHT_BODY_BYTES) {
+                    finished = true;
+                    cleanup();
+                    sendJson(res, 503, { error: 'Relay busy; try again shortly' }, { 'Retry-After': '5' });
+                    req.destroy();
+                    return resolve(null);
+                }
+                size += chunk.length;
+                activeBodyBytes += chunk.length;
+                chunks.push(chunk);
+            });
+
+            req.on('end', () => {
+                if (finished) return;
+                finished = true;
+                let parsed;
+                try {
+                    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                } catch (_) {
+                    cleanup();
+                    sendJson(res, 400, { error: 'Malformed JSON payload' });
+                    return resolve(null);
+                }
+                cleanup();
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    sendJson(res, 400, { error: 'JSON object expected' });
+                    return resolve(null);
+                }
+                resolve(parsed);
+            });
+
+            const abort = () => {
+                if (finished) return;
+                finished = true;
+                cleanup();
+                resolve(null);
+            };
+            req.on('error', abort);
+            req.on('close', abort);
+        });
+    }
+
     async function handleApi(req, res, pathname) {
+        if (req.headers['sec-fetch-site'] === 'cross-site') {
+            return sendJson(res, 403, { error: 'Cross-site requests forbidden' });
+        }
+
         if (req.method === 'GET' && pathname === '/api/v2/ping') {
             return sendJson(res, 200, { status: 'ok', timestamp: Date.now() });
         }
 
         if (req.method === 'POST' && pathname === '/api/v2/register') {
+            const retry = store.checkRegisterRateLimit();
+            if (retry > 0) {
+                return sendJson(res, 429, { error: 'Rate limit exceeded' }, { 'Retry-After': String(retry) });
+            }
             const data = await readJsonBody(req, res);
             if (!data) return;
             const dropId = store.normId(data.dropId);
@@ -207,7 +243,7 @@ function createHttpHandler(store, wsHub) {
                 Math.min(cfg.RENDEZVOUS_MAX_TTL_S, Math.floor(rawTtl))
             );
             const result = store.createRendezvous(slotId, data.sealedBlob, ttlSeconds * 1000);
-            if (!result.ok) return sendJson(res, result.status, { error: result.error });
+            if (!result.ok) return sendJson(res, result.status, { error: result.error }, result.headers);
             return sendJson(res, 200, {
                 success: true,
                 slotId,

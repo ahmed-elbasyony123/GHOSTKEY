@@ -329,3 +329,89 @@ test('rendezvous: create, atomic claim (burn-after-reading), conflict, validatio
         assert.equal(c3.status, 200);
     } finally { await s.stop(); }
 });
+
+test('hardening: WS origin same-host check, auth timeout, subscriber cap, rate limit', async () => {
+    const s = await start({
+        GK_WS_AUTH_TIMEOUT_MS: '150',
+        GK_MAX_SUBSCRIBERS_PER_DROP: '2',
+        GK_WS_MAX_MSGS_PER_MIN: '4'
+    });
+    try {
+        // Cross-site .onion or mismatched localhost port is rejected with 403
+        await assert.rejects(() => wsOpen(s, { headers: { Origin: 'http://evil1234567890.onion' } }), /403/);
+        await assert.rejects(() => wsOpen(s, { headers: { Origin: 'http://localhost:9999' } }), /403/);
+
+        // Same-origin (including custom HTTPS host or IPv6 loopback) is accepted
+        const wsSame = await wsOpen(s, { headers: { Origin: `http://127.0.0.1:${s.port}` } });
+        wsSame.close();
+        const wsHttps = await wsOpen(s, { headers: { Host: 'relay.example.com', Origin: 'https://relay.example.com' } });
+        wsHttps.close();
+        const wsV6 = await wsOpen(s, { headers: { Host: `[::1]:${s.port}`, Origin: `http://[::1]:${s.port}` } });
+        wsV6.close();
+
+        // Unauthenticated socket without SUBSCRIBE is closed after WS_AUTH_TIMEOUT_MS
+        const idle = await wsOpen(s);
+        const idleClosed = await new Promise((resolve) => idle.on('close', (code) => resolve(code)));
+        assert.equal(idleClosed, 4008);
+
+        // Per-drop subscriber cap + per-socket message rate limit
+        const tok = hex32(), drop = deriveDrop(tok);
+        const sub1 = await wsOpen(s);
+        const sub2 = await wsOpen(s);
+        const sub3 = await wsOpen(s);
+        sub1.send(JSON.stringify({ type: 'SUBSCRIBE', dropId: drop, readToken: tok }));
+        sub2.send(JSON.stringify({ type: 'SUBSCRIBE', dropId: drop, readToken: tok }));
+        await waitFor(() => sub1.inbox.find((m) => m.type === 'SUBSCRIBED'));
+        await waitFor(() => sub2.inbox.find((m) => m.type === 'SUBSCRIBED'));
+
+        sub3.send(JSON.stringify({ type: 'SUBSCRIBE', dropId: drop, readToken: tok }));
+        const err3 = await waitFor(() => sub3.inbox.find((m) => m.type === 'ERROR'));
+        assert.match(err3.error, /Too many subscribers/);
+
+        for (let i = 0; i < 5; i++) sub1.send(JSON.stringify({ type: 'PING' }));
+        const rl = await waitFor(() => sub1.inbox.find((m) => m.type === 'RATE_LIMITED'));
+        assert.equal(rl.type, 'RATE_LIMITED');
+
+        sub1.close();
+        sub2.close();
+        sub3.close();
+    } finally { await s.stop(); }
+});
+
+test('hardening: unclaimed bytes cap, register/rendezvous rate limits, cross-site GET rendezvous protection', async () => {
+    let s = await start({ GK_MAX_TOTAL_BYTES: '1000', GK_MAX_UNCLAIMED_BYTES: '400' });
+    try {
+        // Unclaimed drop spam cannot exhaust the reserved claimed-drop RAM pool
+        assert.equal((await send(s, hex32(), 'a'.repeat(300))).status, 200);
+        assert.equal((await send(s, hex32(), 'a'.repeat(200))).status, 503);
+
+        const tok = hex32(), drop = deriveDrop(tok);
+        assert.equal((await s.req('GET', `/api/v2/inbox/${drop}`, { token: tok })).status, 200);
+        assert.equal((await send(s, drop, 'a'.repeat(400))).status, 200);
+    } finally { await s.stop(); }
+
+    s = await start({ GK_MAX_REGISTER_PER_MIN: '2', GK_MAX_RENDEZVOUS_PER_MIN: '2' });
+    try {
+        const t1 = hex32(), d1 = deriveDrop(t1);
+        const t2 = hex32(), d2 = deriveDrop(t2);
+        const t3 = hex32(), d3 = deriveDrop(t3);
+        assert.equal((await s.req('POST', '/api/v2/register', { token: t1, body: { dropId: d1 } })).status, 200);
+        assert.equal((await s.req('POST', '/api/v2/register', { token: t2, body: { dropId: d2 } })).status, 200);
+        const regLimited = await s.req('POST', '/api/v2/register', { token: t3, body: { dropId: d3 } });
+        assert.equal(regLimited.status, 429);
+        assert.ok(regLimited.headers.get('retry-after'));
+
+        const s1 = 'a'.repeat(64), s2 = 'b'.repeat(64), s3 = 'c'.repeat(64);
+        assert.equal((await s.req('POST', '/api/v2/rendezvous', { body: { slotId: s1, sealedBlob: '1' } })).status, 200);
+        assert.equal((await s.req('POST', '/api/v2/rendezvous', { body: { slotId: s2, sealedBlob: '2' } })).status, 200);
+        const rvLimited = await s.req('POST', '/api/v2/rendezvous', { body: { slotId: s3, sealedBlob: '3' } });
+        assert.equal(rvLimited.status, 429);
+
+        // Cross-site GET to rendezvous must be rejected with 403 and must NOT burn the slot
+        const xsite = await s.req('GET', `/api/v2/rendezvous/${s1}`, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+        assert.equal(xsite.status, 403);
+        const validClaim = await s.req('GET', `/api/v2/rendezvous/${s1}`);
+        assert.equal(validClaim.status, 200);
+        assert.equal((await validClaim.json()).sealedBlob, '1');
+    } finally { await s.stop(); }
+});

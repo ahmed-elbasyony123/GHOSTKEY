@@ -74,14 +74,13 @@ internal fun PinSetupStep(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -130,26 +129,34 @@ internal fun PinSetupStep(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            AnimatedContent(
-                targetState = isMismatchError,
-                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                label = "PinSetupNote"
-            ) { mismatch ->
-                if (mismatch) {
-                    Text(
-                        text = strings.pinMismatchError,
-                        color = palette.error,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                } else {
-                    Text(
-                        text = strings.pinSecurityNote,
-                        color = palette.textTertiary,
-                        fontSize = 11.5.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = isMismatchError,
+                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                    label = "PinSetupNote"
+                ) { mismatch ->
+                    if (mismatch) {
+                        Text(
+                            text = strings.pinMismatchError,
+                            color = palette.error,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Text(
+                            text = strings.pinSecurityNote,
+                            color = palette.textTertiary,
+                            fontSize = 11.5.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
                 }
             }
         }

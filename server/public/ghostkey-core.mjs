@@ -63,7 +63,7 @@ export function createCore(openpgp, options = {}) {
     }
 
     function sanitizeAlias(raw) {
-        return String(raw || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48);
+        return String(raw || '').replace(/[\u0000-\u001f\u007f\u202A-\u202E\u200E\u200F<>]/g, '').trim().slice(0, 48);
     }
 
     function bytesToBase64(bytes) {
@@ -528,10 +528,13 @@ export function createCore(openpgp, options = {}) {
         if (fromUserId && fromComment && fromUserId !== fromComment.toLowerCase()) {
             throw new Error('The Drop-ID in the key header does not match the key itself');
         }
+        if (!fromUserId) {
+            throw new Error('The key must contain a self-certified drop:<64-hex> User ID');
+        }
         return {
             publicKeyArmored: text,
             fingerprint: key.getFingerprint().toUpperCase(),
-            dropId: fromUserId || (fromComment ? fromComment.toLowerCase() : null)
+            dropId: fromUserId
         };
     }
 
@@ -617,9 +620,20 @@ export function createCore(openpgp, options = {}) {
         return bytesToHex(await sha256(utf8.encode(`gk-rv-id-v1:${canonical}`)));
     }
 
+    async function deriveRendezvousSlotIdV2(codeInput) {
+        const canonical = normalizeRendezvousCode(codeInput);
+        const derived = await pbkdf2HmacSha256(
+            utf8.encode(`gk-rv-id-v2:${canonical}`),
+            utf8.encode('gk-rv-slot'),
+            BACKUP_PBKDF2_ITERATIONS,
+            32
+        );
+        return bytesToHex(derived);
+    }
+
     async function sealRendezvousCard(codeInput, cardInput) {
         const canonical = normalizeRendezvousCode(codeInput);
-        const slotId = await deriveRendezvousSlotId(canonical);
+        const slotId = await deriveRendezvousSlotIdV2(canonical);
         const salt = randomBytes(16);
         const iv = randomBytes(12);
         const keyBytes = await pbkdf2HmacSha256(utf8.encode(`gk-rv-enc-v1:${canonical}`), salt, BACKUP_PBKDF2_ITERATIONS, 32);
@@ -675,6 +689,7 @@ export function createCore(openpgp, options = {}) {
         };
         if (opts.senderAlias && String(opts.senderAlias).trim()) obj.senderAlias = String(opts.senderAlias).trim();
         if (opts.groupId && String(opts.groupId).trim()) obj.groupId = String(opts.groupId).trim();
+        if (opts.to && isValidHex32(String(opts.to).trim().toLowerCase())) obj.to = String(opts.to).trim().toLowerCase();
         if (typeof opts.ttlSeconds === 'number' && opts.ttlSeconds > 0) obj.ttl = Math.floor(opts.ttlSeconds);
         if (opts.replyTo && String(opts.replyTo).trim()) obj.replyTo = String(opts.replyTo).trim();
         Object.assign(obj, extra);
@@ -693,8 +708,8 @@ export function createCore(openpgp, options = {}) {
         });
     }
 
-    function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, senderAlias, ttlSeconds, msgId }) {
-        return buildEnvelope('group_invite', { groupId, senderAlias, ttlSeconds, msgId }, {
+    function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, senderAlias, ttlSeconds, msgId, to }) {
+        return buildEnvelope('group_invite', { groupId, senderAlias, ttlSeconds, msgId, to }, {
             groupName: String(groupName || 'Encrypted Group').trim(),
             groupDropId: String(groupDropId || '').trim().toLowerCase(),
             groupReadToken: String(groupReadToken || '').trim().toLowerCase(),
@@ -702,7 +717,7 @@ export function createCore(openpgp, options = {}) {
         });
     }
 
-    function buildIntroduction({ introAlias, introDropId, introArmoredKey, introSafetyCode, senderAlias, ttlSeconds, msgId }) {
+    function buildIntroduction({ introAlias, introDropId, introArmoredKey, introSafetyCode, senderAlias, ttlSeconds, msgId, to }) {
         const extra = {
             introAlias: sanitizeAlias(introAlias) || 'Peer',
             introDropId: String(introDropId || '').trim().toLowerCase(),
@@ -711,10 +726,10 @@ export function createCore(openpgp, options = {}) {
         if (introSafetyCode && String(introSafetyCode).trim()) {
             extra.introSafetyCode = String(introSafetyCode).trim();
         }
-        return buildEnvelope('introduction', { senderAlias, ttlSeconds, msgId }, extra);
+        return buildEnvelope('introduction', { senderAlias, ttlSeconds, msgId, to }, extra);
     }
 
-    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, contactPolicy, policyForDropId, senderAlias, msgId }) {
+    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, contactPolicy, policyForDropId, senderAlias, msgId, to }) {
         const extra = {};
         if (profileAlias && String(profileAlias).trim()) extra.profileAlias = sanitizeAlias(profileAlias);
         if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
@@ -728,18 +743,18 @@ export function createCore(openpgp, options = {}) {
         } else if (policyForDropId) {
             throw new Error('Contact policy target is required with a policy');
         }
-        return buildEnvelope('profile_update', { senderAlias, msgId }, extra);
+        return buildEnvelope('profile_update', { senderAlias, msgId, to }, extra);
     }
 
-    function buildGroupControl({ groupId, action, targetDropId, newSharedKey, senderAlias, msgId }) {
+    function buildGroupControl({ groupId, action, targetDropId, newSharedKey, senderAlias, msgId, to }) {
         const extra = { action: String(action || '').trim() };
         if (targetDropId && String(targetDropId).trim()) extra.targetDropId = String(targetDropId).trim().toLowerCase();
         if (newSharedKey && String(newSharedKey).trim()) extra.newSharedKey = String(newSharedKey).trim();
-        return buildEnvelope('group_control', { groupId, senderAlias, msgId }, extra);
+        return buildEnvelope('group_control', { groupId, senderAlias, msgId, to }, extra);
     }
 
-    function buildClearChat({ senderAlias, msgId } = {}) {
-        return buildEnvelope('clear_chat', { senderAlias, msgId }, {});
+    function buildClearChat({ senderAlias, msgId, to } = {}) {
+        return buildEnvelope('clear_chat', { senderAlias, msgId, to }, {});
     }
 
     function buildPoll(question, options, opts = {}) {
@@ -797,7 +812,7 @@ export function createCore(openpgp, options = {}) {
         return buildEnvelope('reaction', opts, { targetMsgId: cleanTarget, emoji: cleanEmoji });
     }
 
-    function buildContactRequest({ alias, dropId, fingerprint, publicKeyArmored, avatarBase64, avatarHash, senderAlias, msgId }) {
+    function buildContactRequest({ alias, dropId, fingerprint, publicKeyArmored, avatarBase64, avatarHash, senderAlias, msgId, to }) {
         const cleanAlias = sanitizeAlias(alias || senderAlias) || `Peer ${String(fingerprint || '').slice(0, 6)}`;
         const extra = {
             alias: cleanAlias,
@@ -807,7 +822,7 @@ export function createCore(openpgp, options = {}) {
         };
         if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
         if (avatarBase64 && String(avatarBase64).trim()) extra.avatarData = String(avatarBase64).trim();
-        return buildEnvelope('contact_request', { senderAlias: sanitizeAlias(senderAlias) || cleanAlias, msgId }, extra);
+        return buildEnvelope('contact_request', { senderAlias: sanitizeAlias(senderAlias) || cleanAlias, msgId, to }, extra);
     }
 
     function optSafeString(obj, key) {
@@ -837,17 +852,22 @@ export function createCore(openpgp, options = {}) {
             const replyTo = optSafeString(obj, 'replyTo');
             const senderAlias = optSafeString(obj, 'senderAlias');
             const groupId = optSafeString(obj, 'groupId');
+            const to = optSafeString(obj, 'to')?.toLowerCase() || null;
+            if (to && !isValidHex32(to)) return null;
             const rawTtl = typeof obj.ttl === 'number' && obj.ttl > 0 ? Math.floor(obj.ttl) : null;
             const ttl = rawTtl !== null ? Math.min(rawTtl, 30 * 86400) : null;
 
-            const common = { ts, nonce, msgId, replyTo, senderAlias, groupId, ttl };
+            const common = { ts, nonce, msgId, replyTo, senderAlias, groupId, to, ttl };
 
             if (obj.type === 'text' && typeof obj.text === 'string') {
                 return { type: 'text', text: obj.text, ...common };
             }
             if (obj.type === 'media' && typeof obj.data === 'string') {
                 const rawFilename = optSafeString(obj, 'filename') || 'file';
-                const filename = rawFilename.replace(/[\\/]/g, '_').replace(/\.\./g, '_');
+                const filename = rawFilename
+                    .replace(/[\u0000-\u001f\u007f\u202A-\u202E\u200E\u200F<>]/g, '')
+                    .replace(/[\\/]/g, '_')
+                    .replace(/\.\./g, '_');
                 return {
                     type: 'media',
                     mimeType: optSafeString(obj, 'mimeType') || 'application/octet-stream',
@@ -1051,7 +1071,7 @@ export function createCore(openpgp, options = {}) {
                             const fp = pk.getFingerprint().toUpperCase();
                             return fp.endsWith(keyIdHex) || pk.getKeyIDs().some((id) => id.toHex().toUpperCase() === keyIdHex);
                         });
-                        signer = matched ? matched.getFingerprint().toUpperCase() : (parsedPeers[0]?.getFingerprint().toUpperCase() || null);
+                        signer = matched ? matched.getFingerprint().toUpperCase() : null;
                         break;
                     }
                 } catch (_) {
@@ -1229,6 +1249,7 @@ export function createCore(openpgp, options = {}) {
         normalizeRendezvousCode,
         extractRendezvousCode,
         deriveRendezvousSlotId,
+        deriveRendezvousSlotIdV2,
         sealRendezvousCard,
         openRendezvousCard,
         buildText,

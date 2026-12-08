@@ -69,7 +69,8 @@ internal class IdentityRepository(context: Context) {
         pinSaltHex = prefs.getString("pin_salt_hex", null),
         offlineBleMeshEnabled = prefs.getBoolean("offline_ble_mesh_enabled", false),
         offlineWifiDirectEnabled = prefs.getBoolean("offline_wifi_direct_enabled", false),
-        languageCode = prefs.getString("ui_language", "en") ?: "en",
+        languageCode = prefs.getString("ui_language", null)
+            ?: if (java.util.Locale.getDefault().language.equals("ar", ignoreCase = true)) "ar" else "en",
         themeMode = prefs.getString("ui_theme_mode", "light") ?: "light",
         allowContactRequests = prefs.getBoolean("allow_contact_requests", true),
         allowUnverifiedMessages = prefs.getBoolean("allow_unverified_messages", false),
@@ -187,29 +188,37 @@ internal class IdentityRepository(context: Context) {
             .putBoolean("ephemeral_mode", ephemeralMode)
             .putBoolean("has_completed_onboarding", true)
             .putBoolean("lock_enabled", lockEnabled)
+            .remove("app_pin_hash")
+            .remove("duress_pin_hash")
+            .remove("pin_salt_hex")
         if (ephemeralMode) {
             // Zero disk footprint in ephemeral mode: never write alias or PINs to SharedPreferences
             editor.remove("user_alias")
                 .remove("relay_url")
-                .remove("app_pin_hash")
-                .remove("duress_pin_hash")
-                .remove("pin_salt_hex")
         } else {
             editor.putString("user_alias", alias)
-            if (pinSaltHex != null) editor.putString("pin_salt_hex", pinSaltHex)
-            if (appPinHash != null) editor.putString("app_pin_hash", appPinHash) else editor.remove("app_pin_hash")
-            if (duressPinHash != null) editor.putString("duress_pin_hash", duressPinHash) else editor.remove("duress_pin_hash")
         }
         editor.commit()
     }
 
     fun savePinsToPrefs(appPinHash: String?, duressPinHash: String?, pinSaltHex: String?, lockEnabled: Boolean, ephemeralMode: Boolean) {
         if (ephemeralMode) return
-        val editor = prefs.edit().putBoolean("lock_enabled", lockEnabled)
-        if (pinSaltHex != null) editor.putString("pin_salt_hex", pinSaltHex)
-        if (appPinHash != null) editor.putString("app_pin_hash", appPinHash) else editor.remove("app_pin_hash")
-        if (duressPinHash != null) editor.putString("duress_pin_hash", duressPinHash) else editor.remove("duress_pin_hash")
-        editor.commit()
+        prefs.edit()
+            .putBoolean("lock_enabled", lockEnabled)
+            .remove("app_pin_hash")
+            .remove("duress_pin_hash")
+            .remove("pin_salt_hex")
+            .commit()
+    }
+
+    fun scrubLegacyPinPrefs() {
+        if (prefs.contains("app_pin_hash") || prefs.contains("duress_pin_hash") || prefs.contains("pin_salt_hex")) {
+            prefs.edit()
+                .remove("app_pin_hash")
+                .remove("duress_pin_hash")
+                .remove("pin_salt_hex")
+                .apply()
+        }
     }
 
     fun ensurePinSalt(existingSaltHex: String?): String {
@@ -256,6 +265,7 @@ internal class IdentityRepository(context: Context) {
         AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         secureStore.wipe()
         prefs.edit().clear().commit()
+        runCatching { appContext.deleteSharedPreferences("ghostkey_prefs") }
     }
 
     suspend fun generateFreshIdentity(alias: String?): PgpKeyPairArmored =

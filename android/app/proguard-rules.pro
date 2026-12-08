@@ -9,21 +9,22 @@
 -keep class org.bouncycastle.jcajce.provider.asymmetric.edec.** { *; }
 -keep class org.bouncycastle.jcajce.provider.asymmetric.EC** { *; }
 -keep class org.bouncycastle.jcajce.provider.asymmetric.ec.** { *; }
--keep class org.bouncycastle.jcajce.provider.asymmetric.RSA** { *; }
--keep class org.bouncycastle.jcajce.provider.asymmetric.rsa.** { *; }
--keep class org.bouncycastle.jcajce.provider.asymmetric.DSA** { *; }
--keep class org.bouncycastle.jcajce.provider.asymmetric.dsa.** { *; }
--keep class org.bouncycastle.jcajce.provider.asymmetric.ElGamal** { *; }
--keep class org.bouncycastle.jcajce.provider.asymmetric.elgamal.** { *; }
 -keep class org.bouncycastle.jcajce.provider.symmetric.AES** { *; }
 -keep class org.bouncycastle.jcajce.provider.symmetric.PBE** { *; }
 -keep class org.bouncycastle.jcajce.provider.digest.SHA** { *; }
--keep class org.bouncycastle.jcajce.provider.digest.MD5** { *; }
--keep class org.bouncycastle.jcajce.provider.digest.RIPEMD160** { *; }
 -keep class org.bouncycastle.jcajce.provider.drbg.** { *; }
 -keep class org.bouncycastle.openpgp.** { *; }
 -keep class org.bouncycastle.bcpg.** { *; }
--keep class org.bouncycastle.crypto.** { *; }
+# Retain core primitives used by Ed25519/X25519/AES/SHA while allowing R8 to strip unused ciphers
+-keep class org.bouncycastle.crypto.digests.SHA* { *; }
+-keep class org.bouncycastle.crypto.engines.AES* { *; }
+-keep class org.bouncycastle.crypto.modes.GCM* { *; }
+-keep class org.bouncycastle.crypto.modes.CFB* { *; }
+-keep class org.bouncycastle.crypto.paddings.** { *; }
+-keep class org.bouncycastle.crypto.generators.** { *; }
+-keep class org.bouncycastle.crypto.params.** { *; }
+-keep class org.bouncycastle.crypto.signers.Ed25519* { *; }
+-keep class org.bouncycastle.crypto.agreement.X25519* { *; }
 -dontwarn org.bouncycastle.**
 
 # Standard Kotlin & Coroutines reflection metadata
@@ -34,10 +35,6 @@
 -keepclasseswithmembers class com.ghostkey.app.net.ArtiTorManager {
     native <methods>;
 }
--keep class com.ghostkey.app.net.ArtiTorManager { *; }
--keep class com.ghostkey.app.net.ArtiTorState { *; }
--keep class com.ghostkey.app.net.ArtiTorState$* { *; }
 
-# ZXing Core (QR code generation & scanning)
--keep class com.google.zxing.** { *; }
+# ZXing Core (QR code generation & scanning — R8 strips unused 1D/2D formats)
 -dontwarn com.google.zxing.**

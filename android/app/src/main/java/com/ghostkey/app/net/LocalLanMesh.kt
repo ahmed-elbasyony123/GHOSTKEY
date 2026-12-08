@@ -26,7 +26,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class LocalLanMesh(
     private val context: Context,
-    private val onDirectMessageReceived: (senderDropId: String, ciphertext: String) -> Unit
+    private val onDirectMessageReceived: (senderDropId: String, ciphertext: String) -> Unit,
+    private val proofVerifier: ((claimedDropId: String, challenge: String, proof: String) -> Boolean)? = null,
+    private val proofSigner: ((challenge: String) -> String?)? = null
 ) {
     companion object {
         private const val TAG = "LocalLanMesh"
@@ -41,7 +43,8 @@ class LocalLanMesh(
         val dropId: String,
         val ipAddress: InetAddress,
         val port: Int,
-        val lastSeen: Long
+        val lastSeen: Long,
+        val verified: Boolean = false
     )
 
     private var meshJob: CompletableJob? = null
@@ -66,16 +69,6 @@ class LocalLanMesh(
             pruneExpiredPeers()
             return discoveredPeers.size
         }
-
-    fun getDiscoveredPeers(): List<LanPeer> {
-        pruneExpiredPeers()
-        return discoveredPeers.values.toList()
-    }
-
-    fun isPeerOnlineOnLan(dropId: String): Boolean {
-        pruneExpiredPeers()
-        return discoveredPeers.containsKey(dropId)
-    }
 
     /**
      * Directly initiates TCP identity exchange with a known host (e.g. Wi-Fi Direct Group Owner).
@@ -164,10 +157,10 @@ class LocalLanMesh(
      */
     suspend fun sendDirect(recipientDropId: String, ciphertext: String): Boolean = withContext(Dispatchers.IO) {
         pruneExpiredPeers()
-        val peer = discoveredPeers[recipientDropId] ?: return@withContext false
+        val peer = discoveredPeers[recipientDropId]?.takeIf { it.verified } ?: return@withContext false
         val envelope = JSONObject().apply {
             put("type", "direct_mesh")
-            put("senderDropId", myDropId)
+            put("senderDropId", "")
             put("ciphertext", ciphertext)
         }
         return@withContext try {
@@ -228,10 +221,10 @@ class LocalLanMesh(
                         val json = JSONObject(line)
                         when (json.optString("type")) {
                             "direct_mesh" -> {
-                                val senderDrop = json.optString("senderDropId")
+                                val senderDrop = json.optString("senderDropId", "")
                                 val ciphertext = json.optString("ciphertext")
 
-                                if (senderDrop.isNotBlank() && ciphertext.isNotBlank()) {
+                                if (ciphertext.isNotBlank()) {
                                     writer.println("ACK")
                                     withContext(Dispatchers.Main) {
                                         onDirectMessageReceived(senderDrop, ciphertext)
@@ -241,21 +234,35 @@ class LocalLanMesh(
                             }
                             "mesh_id_exchange" -> {
                                 val peerDrop = json.optString("dropId")
-                                if (peerDrop.isNotBlank() && peerDrop != myDropId) {
-                                    val peerPort = json.optInt("port", DEFAULT_MESH_PORT)
-                                    discoveredPeers[peerDrop] = LanPeer(
-                                        dropId = peerDrop,
-                                        ipAddress = s.inetAddress,
-                                        port = peerPort,
-                                        lastSeen = System.currentTimeMillis()
-                                    )
-                                    val reply = JSONObject().apply {
-                                        put("type", "mesh_id_exchange_ack")
-                                        put("dropId", myDropId)
-                                        put("port", DEFAULT_MESH_PORT)
+                                val challenge = json.optString("challenge")
+                                val proof = json.optString("proof")
+                                val peerPort = json.optInt("port", DEFAULT_MESH_PORT)
+                                val verifier = proofVerifier
+                                val signer = proofSigner
+                                if (peerDrop.isNotBlank() && peerDrop != myDropId &&
+                                    peerPort in 1024..65535 &&
+                                    challenge.isNotBlank() && proof.isNotBlank() &&
+                                    verifier != null && signer != null &&
+                                    verifier(peerDrop, challenge, proof)
+                                ) {
+                                    val ackProof = signer(challenge)
+                                    if (!ackProof.isNullOrBlank()) {
+                                        discoveredPeers[peerDrop] = LanPeer(
+                                            dropId = peerDrop,
+                                            ipAddress = s.inetAddress,
+                                            port = peerPort,
+                                            lastSeen = System.currentTimeMillis(),
+                                            verified = true
+                                        )
+                                        val reply = JSONObject().apply {
+                                            put("type", "mesh_id_exchange_ack")
+                                            put("dropId", myDropId)
+                                            put("port", DEFAULT_MESH_PORT)
+                                            put("proof", ackProof)
+                                        }
+                                        writer.println(reply.toString())
+                                        return@launch
                                     }
-                                    writer.println(reply.toString())
-                                    return@launch
                                 }
                             }
                         }
@@ -291,8 +298,11 @@ class LocalLanMesh(
                             val parts = data.split(":")
                             if (parts.size >= 4) {
                                 val peerNodeId = parts[2]
-                                val peerPort = parts[3].toIntOrNull() ?: DEFAULT_MESH_PORT
-                                if (peerNodeId.isNotBlank() && peerNodeId != ephemeralNodeId) {
+                                val peerPort = parts[3].toIntOrNull()
+                                if (peerNodeId.isNotBlank() && peerNodeId != ephemeralNodeId &&
+                                    peerPort != null && peerPort in 1024..65535 &&
+                                    (packet.address.isSiteLocalAddress || packet.address.isLinkLocalAddress)
+                                ) {
                                     initiateIdentityExchange(serviceScope, packet.address, peerPort)
                                 }
                             }
@@ -312,6 +322,9 @@ class LocalLanMesh(
      * Prevents broadcast eavesdropping of persistent myDropId while securely discovering LAN peers.
      */
     private fun initiateIdentityExchange(serviceScope: CoroutineScope, address: InetAddress, port: Int) {
+        val signer = proofSigner ?: return
+        val verifier = proofVerifier ?: return
+        if (port !in 1024..65535) return
         val host = address.hostAddress ?: return
         val now = System.currentTimeMillis()
         if (lastExchangeAttempt.size > 256) {
@@ -323,10 +336,14 @@ class LocalLanMesh(
 
         serviceScope.launch {
             try {
+                val challenge = UUID.randomUUID().toString()
+                val myProof = signer(challenge) ?: return@launch
                 val req = JSONObject().apply {
                     put("type", "mesh_id_exchange")
                     put("dropId", myDropId)
                     put("port", DEFAULT_MESH_PORT)
+                    put("challenge", challenge)
+                    put("proof", myProof)
                 }
                 val responseLine = requestTcpLine(address, port, req.toString(), maxReplyChars = 4096)
                 if (!responseLine.isNullOrBlank()) {
@@ -334,14 +351,19 @@ class LocalLanMesh(
                     if (json.optString("type") == "mesh_id_exchange_ack") {
                         val peerDrop = json.optString("dropId")
                         val peerPort = json.optInt("port", DEFAULT_MESH_PORT)
-                        if (peerDrop.isNotBlank() && peerDrop != myDropId) {
+                        val peerProof = json.optString("proof")
+                        if (peerDrop.isNotBlank() && peerDrop != myDropId &&
+                            peerPort in 1024..65535 &&
+                            peerProof.isNotBlank() && verifier(peerDrop, challenge, peerProof)
+                        ) {
                             discoveredPeers[peerDrop] = LanPeer(
                                 dropId = peerDrop,
                                 ipAddress = address,
                                 port = peerPort,
-                                lastSeen = System.currentTimeMillis()
+                                lastSeen = System.currentTimeMillis(),
+                                verified = true
                             )
-                            Log.d(TAG, "Discovered LAN peer via safe exchange: $peerDrop at $address:$peerPort")
+                            Log.d(TAG, "Discovered verified LAN peer at $address:$peerPort")
                         }
                     }
                 }

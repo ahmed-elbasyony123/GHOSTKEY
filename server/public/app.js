@@ -311,7 +311,7 @@ export function startApp(env) {
         const s = getStrings(state.lang);
         const author = m.isOutgoing ? 'You' : (m.payload?.senderAlias || 'Peer');
         $('reply-preview-author').textContent = `${s.replyingTo} ${author}`;
-        $('reply-preview-text').textContent = m.payload?.text || m.payload?.filename || `[${m.payload?.type || 'message'}]`;
+        $('reply-preview-text').textContent = summarizePayload(m.payload);
         bar.classList.remove('hidden');
     }
 
@@ -373,7 +373,8 @@ export function startApp(env) {
                 profileAlias: state.userAlias || undefined,
                 avatarBase64: state.myAvatarBase64 || undefined,
                 avatarHash: state.myAvatarHash || undefined,
-                senderAlias: state.userAlias || undefined
+                senderAlias: state.userAlias || undefined,
+                to: saved?.dropId
             });
             queueSend(() => encryptAndPostDirect(saved, profileBytes)).catch(() => {});
         }
@@ -398,6 +399,45 @@ export function startApp(env) {
         log(`[PAIR] Declined contact request from ${removed.alias}.`, 'warn');
     }
 
+    function buildRequestCard(req, titleText, subtitleText, strings) {
+        const card = doc.createElement('div');
+        card.className = 'request-card';
+
+        const meta = doc.createElement('div');
+        meta.className = 'request-meta';
+        const name = doc.createElement('span');
+        name.className = 'request-name';
+        name.textContent = titleText;
+        const sub = doc.createElement('span');
+        sub.className = 'request-fp';
+        sub.textContent = subtitleText;
+        meta.append(name, sub);
+
+        const row = doc.createElement('div');
+        row.className = 'row compact';
+        const openBtn = doc.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn small ghost flex1';
+        openBtn.textContent = strings.openRequest;
+        openBtn.addEventListener('click', () => selectChat('request', req.dropId));
+
+        const acceptBtn = doc.createElement('button');
+        acceptBtn.type = 'button';
+        acceptBtn.className = 'btn small flex1 req-accept-btn';
+        acceptBtn.textContent = strings.acceptBtn;
+        acceptBtn.addEventListener('click', () => acceptContactRequest(req.dropId));
+
+        const declineBtn = doc.createElement('button');
+        declineBtn.type = 'button';
+        declineBtn.className = 'btn small ghost flex1 req-decline-btn';
+        declineBtn.textContent = strings.declineBtn;
+        declineBtn.addEventListener('click', () => declineContactRequest(req.dropId));
+
+        row.append(openBtn, acceptBtn, declineBtn);
+        card.append(meta, row);
+        return card;
+    }
+
     function renderContactRequests() {
         const box = $('contact-requests-banner');
         if (!box) return;
@@ -410,46 +450,12 @@ export function startApp(env) {
         const s = getStrings(state.lang);
         box.classList.remove('hidden');
         for (const req of state.contactRequests) {
-            const card = doc.createElement('div');
-            card.className = 'request-card';
-
-            const meta = doc.createElement('div');
-            meta.className = 'request-meta';
-            const name = doc.createElement('span');
-            name.className = 'request-name';
-            name.textContent = `${s.requestsHeader}: ${req.alias}`;
-            const fp = doc.createElement('span');
-            fp.className = 'request-fp';
-            fp.textContent = groupFingerprint(req.fingerprint.slice(0, 12));
-            meta.appendChild(name);
-            meta.appendChild(fp);
-
-            const row = doc.createElement('div');
-            row.className = 'row compact';
-            const openBtn = doc.createElement('button');
-            openBtn.type = 'button';
-            openBtn.className = 'btn small ghost flex1';
-            openBtn.textContent = s.openRequest;
-            openBtn.addEventListener('click', () => selectChat('request', req.dropId));
-
-            const acceptBtn = doc.createElement('button');
-            acceptBtn.type = 'button';
-            acceptBtn.className = 'btn small flex1 req-accept-btn';
-            acceptBtn.textContent = s.acceptBtn;
-            acceptBtn.addEventListener('click', () => acceptContactRequest(req.dropId));
-
-            const declineBtn = doc.createElement('button');
-            declineBtn.type = 'button';
-            declineBtn.className = 'btn small ghost flex1 req-decline-btn';
-            declineBtn.textContent = s.declineBtn;
-            declineBtn.addEventListener('click', () => declineContactRequest(req.dropId));
-
-            row.appendChild(openBtn);
-            row.appendChild(acceptBtn);
-            row.appendChild(declineBtn);
-            card.appendChild(meta);
-            card.appendChild(row);
-            box.appendChild(card);
+            box.appendChild(buildRequestCard(
+                req,
+                `${s.requestsHeader}: ${req.alias}`,
+                groupFingerprint(req.fingerprint.slice(0, 12)),
+                s
+            ));
         }
         renderMessageRequestInbox();
     }
@@ -470,40 +476,10 @@ export function startApp(env) {
             return;
         }
         for (const request of state.contactRequests) {
-            const card = doc.createElement('div');
-            card.className = 'request-card';
-            const meta = doc.createElement('div');
-            meta.className = 'request-meta';
-            const name = doc.createElement('span');
-            name.className = 'request-name';
-            name.textContent = request.alias;
             const messages = state.messagesByChat.get(request.dropId) || [];
             const latest = [...messages].reverse().find((message) => !message.isOutgoing);
-            const preview = doc.createElement('span');
-            preview.className = 'request-fp';
-            preview.textContent = latest ? summarizePayload(latest.payload) : groupFingerprint(request.fingerprint.slice(0, 12));
-            meta.appendChild(name);
-            meta.appendChild(preview);
-            const row = doc.createElement('div');
-            row.className = 'row compact';
-            const open = doc.createElement('button');
-            open.type = 'button';
-            open.className = 'btn small ghost flex1';
-            open.textContent = strings.openRequest;
-            open.addEventListener('click', () => selectChat('request', request.dropId));
-            const accept = doc.createElement('button');
-            accept.type = 'button';
-            accept.className = 'btn small flex1';
-            accept.textContent = strings.acceptBtn;
-            accept.addEventListener('click', () => acceptContactRequest(request.dropId));
-            const decline = doc.createElement('button');
-            decline.type = 'button';
-            decline.className = 'btn small ghost flex1';
-            decline.textContent = strings.declineBtn;
-            decline.addEventListener('click', () => declineContactRequest(request.dropId));
-            row.append(open, accept, decline);
-            card.append(meta, row);
-            box.appendChild(card);
+            const subtitle = latest ? summarizePayload(latest.payload) : groupFingerprint(request.fingerprint.slice(0, 12));
+            box.appendChild(buildRequestCard(request, request.alias, subtitle, strings));
         }
     }
 
@@ -514,9 +490,7 @@ export function startApp(env) {
     function chatPreview(messages, fallback) {
         const last = [...messages].reverse().find((message) => !isAuxiliaryPayload(message.payload));
         if (!last) return fallback;
-        const payload = last.payload;
-        if (payload?.type === 'poll') return `${getStrings(state.lang).pollBtn}: ${payload.question}`;
-        return payload?.text || payload?.filename || fallback;
+        return last.payload ? summarizePayload(last.payload) : (last.fallbackText || fallback);
     }
 
     function renderChatList() {
@@ -813,6 +787,12 @@ export function startApp(env) {
             if (state.identity !== identity) return;
 
             if (!group && payload && payload.type === 'contact_request') {
+                if (payload.to && payload.to !== identity.dropId) {
+                    state.seen.set(record.id, 'done');
+                    ackMessages([record.id], mailboxDropId);
+                    log('[SECURITY] Rejected contact request addressed to a different recipient.', 'warn');
+                    return;
+                }
                 let verifiedPeer = null;
                 try {
                     const embedded = await core.parsePeerKey(payload.key);
@@ -876,8 +856,13 @@ export function startApp(env) {
                     ackMessages([record.id], mailboxDropId);
                     return;
                 }
-                if (payload.ts && Math.abs(Date.now() - payload.ts) > 15 * 60 * 1000) {
-                    log(`[REPLAY WARNING] Skewed timestamp (${new Date(payload.ts).toLocaleTimeString()}).`, 'warn');
+                const now = Date.now();
+                if (typeof payload.ts === 'number' &&
+                    (payload.ts < now - (86400 + 900) * 1000 || payload.ts > now + 900_000)) {
+                    state.seen.set(record.id, 'done');
+                    log(`[REPLAY WARNING] Rejected message outside timestamp window (${new Date(payload.ts).toLocaleTimeString()}).`, 'warn');
+                    ackMessages([record.id], mailboxDropId);
+                    return;
                 }
                 state.seenNonces.add(payload.nonce);
                 if (state.seenNonces.size > 5000) {
@@ -889,8 +874,20 @@ export function startApp(env) {
                 ? state.contacts.find((c) => c.fingerprint === signerFingerprint)
                 : null;
             const resolvedGroup = group || (matchedContact && payload?.groupId
-                ? state.groups.find((g) => g.id === payload.groupId)
+                ? state.groups.find((g) =>
+                    g.id === payload.groupId && g.members.some((m) => m.dropId === matchedContact.dropId))
                 : null);
+            if (payload?.to) {
+                const recipientValid = group
+                    ? payload.to === group.groupDropId
+                    : (payload.to === identity.dropId || (resolvedGroup != null && payload.to === resolvedGroup.groupDropId));
+                if (!recipientValid) {
+                    state.seen.set(record.id, 'done');
+                    ackMessages([record.id], mailboxDropId);
+                    log('[SECURITY] Rejected envelope addressed to a different recipient.', 'warn');
+                    return;
+                }
+            }
             const matchedRequest = signatureStatus === 'VERIFIED' && signerFingerprint
                 ? state.contactRequests.find((request) => request.fingerprint === signerFingerprint)
                 : null;
@@ -944,7 +941,7 @@ export function startApp(env) {
                     renderPeerAndHeader();
                 } else if (payload.type === 'group_control' && payload.action === 'key_rotate' && payload.newSharedKey) {
                     const targetGroup = state.groups.find((g) => g.id === payload.groupId);
-                    if (targetGroup) {
+                    if (targetGroup && targetGroup.members.some((m) => m.dropId === matchedContact.dropId)) {
                         targetGroup.sharedKeyBase64 = payload.newSharedKey;
                         log(`[GROUP] ${matchedContact.alias} rotated AES-256 key for ${targetGroup.name}.`, 'warn');
                     }
@@ -1219,6 +1216,7 @@ export function startApp(env) {
         const commonOpts = {
             senderAlias: state.userAlias || undefined,
             groupId: activeGroup ? activeGroup.id : undefined,
+            to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
             ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
             replyTo: replyTo || undefined
         };
@@ -1323,6 +1321,7 @@ export function startApp(env) {
             {
                 senderAlias: state.userAlias || undefined,
                 groupId: activeGroup ? activeGroup.id : undefined,
+                to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
                 ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
             }
         );
@@ -1365,6 +1364,7 @@ export function startApp(env) {
         const payloadBytes = core.buildPollVote(pollId, optionId, {
             senderAlias: state.userAlias || undefined,
             groupId: activeGroup ? activeGroup.id : undefined,
+            to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
             ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
         });
         state.pendingPollVotes.add(pendingKey);
@@ -1394,6 +1394,7 @@ export function startApp(env) {
         const payloadBytes = core.buildReaction(targetMsgId, nextEmoji, {
             senderAlias: state.userAlias || undefined,
             groupId: activeGroup ? activeGroup.id : undefined,
+            to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
             ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
         });
         void queueSend(() => sendToActiveChat(payloadBytes, destination)).then(() => {
@@ -1427,6 +1428,12 @@ export function startApp(env) {
     async function acceptContactIntroduction(payload) {
         try {
             const parsed = await core.parsePeerInput(payload.introArmoredKey, payload.introAlias);
+            if (!parsed.dropId || parsed.dropId !== payload.introDropId || parsed.dropId === state.identity?.dropId) {
+                throw new Error('Introduction Drop-ID does not match the PGP key or points to your own identity');
+            }
+            if (state.contacts.some((c) => c.dropId === parsed.dropId || c.fingerprint === parsed.fingerprint)) {
+                throw new Error('Contact is already in your contact list');
+            }
             registerContact(parsed);
             renderPeerAndHeader();
             log(`[INTRO] Added contact "${parsed.alias}".`, 'success');
@@ -1499,15 +1506,16 @@ export function startApp(env) {
         if (state.ws && state.confirmed) {
             subscribeDropOnSocket(state.ws, group.groupDropId, group.groupReadToken);
         }
-        const inviteBytes = core.buildGroupInvite({
-            groupId: group.id,
-            groupName: group.name,
-            groupDropId: group.groupDropId,
-            groupReadToken: group.groupReadToken,
-            sharedKey: group.sharedKeyBase64,
-            senderAlias: state.userAlias
-        });
         for (const m of members) {
+            const inviteBytes = core.buildGroupInvite({
+                groupId: group.id,
+                groupName: group.name,
+                groupDropId: group.groupDropId,
+                groupReadToken: group.groupReadToken,
+                sharedKey: group.sharedKeyBase64,
+                senderAlias: state.userAlias,
+                to: m.dropId
+            });
             queueSend(() => encryptAndPostDirect(m, inviteBytes));
         }
         $('group-modal').classList.add('hidden');
@@ -1527,15 +1535,18 @@ export function startApp(env) {
         if (!g) return;
         const newKey = core.generateGroupKey();
         g.sharedKeyBase64 = newKey;
-        const ctrlBytes = core.buildGroupControl({
-            groupId: g.id,
-            action: 'key_rotate',
-            newSharedKey: newKey,
-            senderAlias: state.userAlias
-        });
         for (const m of g.members) {
             const c = state.contacts.find((x) => x.dropId === m.dropId);
-            if (c) queueSend(() => encryptAndPostDirect(c, ctrlBytes));
+            if (c) {
+                const ctrlBytes = core.buildGroupControl({
+                    groupId: g.id,
+                    action: 'key_rotate',
+                    newSharedKey: newKey,
+                    senderAlias: state.userAlias,
+                    to: c.dropId
+                });
+                queueSend(() => encryptAndPostDirect(c, ctrlBytes));
+            }
         }
         $('group-manage-modal').classList.add('hidden');
         log(`[GROUP] Rotated AES-256 key for "${g.name}".`, 'success');
@@ -1548,7 +1559,8 @@ export function startApp(env) {
             groupId: g.id,
             action: 'leave',
             targetDropId: state.identity?.dropId,
-            senderAlias: state.userAlias
+            senderAlias: state.userAlias,
+            to: g.groupDropId
         });
         queueSend(() => encryptAndPostGroup(g, ctrlBytes));
         state.groups = state.groups.filter((x) => x.id !== g.id);
@@ -1583,7 +1595,8 @@ export function startApp(env) {
             introDropId: target.dropId,
             introArmoredKey: target.publicKeyArmored,
             introSafetyCode: sc,
-            senderAlias: state.userAlias
+            senderAlias: state.userAlias,
+            to: active.dropId
         });
         await queueSend(() => sendToActiveChat(bytes));
         $('introduce-modal').classList.add('hidden');
@@ -1619,13 +1632,14 @@ export function startApp(env) {
             log('[PROFILE] Alias saved locally (no contacts to sync yet).', 'info');
             return;
         }
-        const bytes = core.buildProfileUpdate({
-            profileAlias: state.userAlias || undefined,
-            avatarBase64: state.myAvatarBase64 || undefined,
-            avatarHash: state.myAvatarHash || undefined,
-            senderAlias: state.userAlias || undefined
-        });
         for (const c of state.contacts) {
+            const bytes = core.buildProfileUpdate({
+                profileAlias: state.userAlias || undefined,
+                avatarBase64: state.myAvatarBase64 || undefined,
+                avatarHash: state.myAvatarHash || undefined,
+                senderAlias: state.userAlias || undefined,
+                to: c.dropId
+            });
             queueSend(() => encryptAndPostDirect(c, bytes));
         }
         log(`[PROFILE] Broadcast profile update to ${state.contacts.length} contact(s).`, 'success');
@@ -1792,9 +1806,11 @@ export function startApp(env) {
                 const bytes = new Uint8Array(await blob.arrayBuffer());
                 const rawMime = mimeType.split(';')[0];
                 const activeGroup = getActiveGroup();
+                const currentContact = getActiveContact();
                 const opts = {
                     senderAlias: state.userAlias || undefined,
                     groupId: activeGroup ? activeGroup.id : undefined,
+                    to: activeGroup ? activeGroup.groupDropId : currentContact?.dropId,
                     ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
                 };
                 await queueSend(() => sendToActiveChat(core.buildMedia(rawMime, `voice_${Date.now()}.${ext}`, bytes, opts)));
@@ -1928,7 +1944,8 @@ export function startApp(env) {
             publicKeyArmored: state.identity.publicKeyArmored,
             avatarBase64: state.myAvatarBase64 || undefined,
             avatarHash: state.myAvatarHash || undefined,
-            senderAlias: state.userAlias || undefined
+            senderAlias: state.userAlias || undefined,
+            to: contact.dropId
         });
         renderPeerAndHeader();
         await queueSend(() => encryptAndPostDirect(contact, bytes));
@@ -1939,7 +1956,8 @@ export function startApp(env) {
         try {
             const bytes = core.buildProfileUpdate({
                 contactPolicy: policy,
-                policyForDropId: contact.dropId
+                policyForDropId: contact.dropId,
+                to: contact.dropId
             });
             await queueSend(() => encryptAndPostDirect(contact, bytes));
         } catch (error) {
@@ -1996,8 +2014,12 @@ export function startApp(env) {
         try {
             const canonical = core.extractRendezvousCode(rawInput);
             const formatted = `${canonical.slice(0, 5)}-${canonical.slice(5)}`;
-            const slotId = await core.deriveRendezvousSlotId(canonical);
-            const r = await api('GET', `/api/v2/rendezvous/${slotId}`);
+            const slotIdV2 = await core.deriveRendezvousSlotIdV2(canonical);
+            let r = await api('GET', `/api/v2/rendezvous/${slotIdV2}`);
+            if (r.status === 404) {
+                const slotIdV1 = await core.deriveRendezvousSlotId(canonical);
+                r = await api('GET', `/api/v2/rendezvous/${slotIdV1}`);
+            }
             if (!r.ok || !r.json?.sealedBlob) {
                 throw new Error(r.json?.error || 'Invite link/code not found, expired, or already used.');
             }
@@ -2257,7 +2279,7 @@ export function startApp(env) {
         state.unreadByChat.set(active.dropId, 0);
         renderChatList();
         renderMessages(true);
-        const bytes = core.buildClearChat({ senderAlias: state.userAlias || undefined });
+        const bytes = core.buildClearChat({ senderAlias: state.userAlias || undefined, to: active.dropId });
         await queueSend(() => encryptAndPostDirect(active, bytes));
         log(`[CHAT] Cleared chat with ${active.alias} for both sides.`, 'warn');
     });

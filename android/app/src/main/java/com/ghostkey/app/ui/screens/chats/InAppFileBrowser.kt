@@ -253,10 +253,12 @@ internal fun InAppFileBrowser(
                         badgeBg = Color(0xFF52A87E),
                         onClick = {
                             haptics.tap()
-                            val appRoot = context.getExternalFilesDir(null) ?: context.filesDir
-                            currentRoot = appRoot
-                            currentDir = appRoot
-                            rootLabel = strings.fileBrowserAppFolder
+                            val appRoot = context.getExternalFilesDir(null)
+                            if (appRoot != null && appRoot.exists()) {
+                                currentRoot = appRoot
+                                currentDir = appRoot
+                                rootLabel = strings.fileBrowserAppFolder
+                            }
                         }
                     )
                 }
@@ -470,7 +472,7 @@ private fun FileItemRow(
             val detail = if (item.isDirectory) {
                 strings.folderLabel
             } else {
-                "${formatBytes(item.sizeBytes)} · ${formatShortDate(item.modifiedSec)}"
+                "${formatBytes(item.sizeBytes, strings)} · ${formatShortDate(item.modifiedSec)}"
             }
             Text(
                 text = detail,
@@ -600,10 +602,10 @@ private fun loadRecentDocuments(context: Context): List<BrowsableFileItem> {
     return result
 }
 
-private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1_048_576 -> String.format(Locale.US, "%.1f MB", bytes / 1_048_576f)
-    bytes >= 1024 -> "${bytes / 1024} KB"
-    else -> "$bytes B"
+private fun formatBytes(bytes: Long, strings: com.ghostkey.app.ui.strings.AppStrings): String = when {
+    bytes >= 1_048_576 -> String.format(Locale.US, "%.1f %s", bytes / 1_048_576f, strings.unitMegabytes)
+    bytes >= 1024 -> "${bytes / 1024} ${strings.unitKilobytes}"
+    else -> "$bytes ${strings.unitBytes}"
 }
 
 private fun formatShortDate(epochSec: Long): String {

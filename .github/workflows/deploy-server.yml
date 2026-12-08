@@ -12,6 +12,9 @@ concurrency:
   group: deploy-relay-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   test-server:
     name: Verify Relay & Web Console

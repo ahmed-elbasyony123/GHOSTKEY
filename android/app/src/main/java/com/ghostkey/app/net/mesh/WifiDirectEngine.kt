@@ -245,21 +245,6 @@ class WifiDirectEngine(
         }.onFailure { onComplete(false) }
     }
 
-    @SuppressLint("MissingPermission")
-    fun connectToPeer(deviceAddress: String, onResult: (Boolean) -> Unit = {}) {
-        val mgr = manager ?: return onResult(false)
-        val ch = channel ?: return onResult(false)
-        if (!MeshPermissions.hasWifiDirectPermissions(appContext)) {
-            _state.value = _state.value.copy(permissionMissing = true)
-            return onResult(false)
-        }
-        val config = WifiP2pConfig().apply { this.deviceAddress = deviceAddress }
-        mgr.connect(ch, config, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() = onResult(true)
-            override fun onFailure(reason: Int) = onResult(false)
-        })
-    }
-
     fun stop() {
         handler.removeCallbacksAndMessages(null)
         val mgr = manager

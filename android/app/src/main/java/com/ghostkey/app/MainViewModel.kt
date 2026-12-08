@@ -2,10 +2,13 @@ package com.ghostkey.app
 
 import android.app.Application
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ghostkey.app.audio.AudioRecorderManager
 import com.ghostkey.app.audio.AudioSessionCoordinator
 import com.ghostkey.app.audio.PlaybackState
 import com.ghostkey.app.crypto.InPersonPairing
@@ -24,6 +27,7 @@ import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import com.ghostkey.app.util.shredCameraCacheDirectory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -38,6 +42,9 @@ enum class AppLanguage(val code: String) {
     AR("ar");
 
     companion object {
+        fun defaultForDevice(): AppLanguage =
+            if (java.util.Locale.getDefault().language.equals("ar", ignoreCase = true)) AR else EN
+
         fun fromCode(code: String?): AppLanguage =
             if (code.equals("ar", ignoreCase = true)) AR else EN
     }
@@ -119,7 +126,7 @@ internal data class MainUiState(
     val offlineBleMeshEnabled: Boolean = false,
     val offlineWifiDirectEnabled: Boolean = false,
     val offlineShareState: OfflineShareState = OfflineShareState(),
-    val language: AppLanguage = AppLanguage.EN,
+    val language: AppLanguage = AppLanguage.defaultForDevice(),
     val themeMode: AppThemeMode = AppThemeMode.LIGHT
 )
 
@@ -139,8 +146,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         messagingService.insertMeshIncoming(senderDropId, ciphertext)
             ?.let { decryptMessage(it, senderDropId, fromRelay = false) }
     }
-    private val messagingService: MessagingService = MessagingService(appContext.contentResolver, transport)
+    companion object {
+        private const val MAX_JOINED_GROUPS = 64
+    }
+
+    private val messagingService: MessagingService = MessagingService(appContext.contentResolver, transport, appContext)
     private val torCoordinator: TorConnectionCoordinator
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isForeground = false
     private var pendingPairUri: String? = null
@@ -207,8 +219,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     offlineWifiDirectEnabled = st.offlineWifiDirectEnabled
                 )
             },
-            onArtiState = { st -> _uiState.value = _uiState.value.copy(artiState = st) },
-            onRelayState = { status, err -> _uiState.value = _uiState.value.copy(relayStatus = status, relayErrorDetail = err) },
+            onArtiState = { st -> _uiState.update { it.copy(artiState = st) } },
+            onRelayState = { status, err -> _uiState.update { it.copy(relayStatus = status, relayErrorDetail = err) } },
             onRelayMessage = { record ->
                 viewModelScope.launch {
                     val msg = messagingService.insertPendingIncoming(record) ?: return@launch
@@ -218,7 +230,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             onRelayConnected = { viewModelScope.launch { messagingService.flushOutbox() } }
         )
 
-        shredCameraCacheDirectory(appContext)
+        viewModelScope.launch(Dispatchers.IO) {
+            shredCameraCacheDirectory(appContext)
+            AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
+        }
         PushNotificationManager.init(appContext)
         observeTransportAndAudio()
         torCoordinator.start()
@@ -238,18 +253,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private fun observeTransportAndAudio() {
         viewModelScope.launch {
             transport.snapshot.collect { snap ->
-                _uiState.value = _uiState.value.copy(
-                    lanPeersCount = snap.lanPeerCount,
-                    blePeersCount = snap.bleMesh.connectedPeers,
-                    wifiDirectPeersCount = snap.wifiDirect.peers.size,
-                    offlineShareState = snap.offlineShare,
-                    relayErrorDetail = snap.relayErrorDetail
-                )
+                _uiState.update {
+                    it.copy(
+                        lanPeersCount = snap.lanPeerCount,
+                        blePeersCount = snap.bleMesh.connectedPeers,
+                        wifiDirectPeersCount = snap.wifiDirect.peers.size,
+                        offlineShareState = snap.offlineShare,
+                        relayErrorDetail = snap.relayErrorDetail
+                    )
+                }
             }
         }
         viewModelScope.launch {
             audioCoordinator.recordingState.collect { rec ->
-                _uiState.value = _uiState.value.copy(isRecordingAudio = rec.isRecording, recordElapsedMs = rec.elapsedMs)
+                _uiState.update { it.copy(isRecordingAudio = rec.isRecording, recordElapsedMs = rec.elapsedMs) }
             }
         }
     }
@@ -261,13 +278,29 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             viewModelScope.launch {
                 runCatching { identityRepo.loadIdentity() }.onSuccess { stored ->
                     lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
-                    _uiState.value = _uiState.value.copy(
-                        appPinConfigured = lockManager.hasAppPin,
-                        duressPinConfigured = lockManager.hasDuressPin
-                    )
+                    migrateLegacyPinsIfNeeded(stored)
+                    _uiState.update {
+                        it.copy(
+                            appPinConfigured = lockManager.hasAppPin,
+                            duressPinConfigured = lockManager.hasDuressPin
+                        )
+                    }
                 }
             }
         }
+    }
+
+    private fun migrateLegacyPinsIfNeeded(stored: StoredIdentity) {
+        if (_uiState.value.ephemeralMode) return
+        if (stored.appPinHash.isNullOrBlank() && !lockManager.appPinHash.isNullOrBlank()) {
+            val migrated = stored.copy(
+                appPinHash = lockManager.appPinHash,
+                duressPinHash = lockManager.duressPinHash,
+                pinSaltHex = lockManager.pinSaltHex
+            )
+            viewModelScope.launch { identityRepo.saveIdentity(migrated, ephemeralMode = false) }
+        }
+        identityRepo.scrubLegacyPinPrefs()
     }
 
     fun onForeground() {
@@ -283,15 +316,25 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun onPauseActivity() {
         isForeground = false
         if (_uiState.value.isRecordingAudio) onCancelAudioRecording()
-        persistCurrentStateSync()
     }
 
     fun onStopActivity() {
-        val state = _uiState.value
-        if (!MainActivity.isExternalPickerActive && state.lockEnabled && !state.ephemeralMode && !state.isOnboarding) {
-            _uiState.value = state.copy(isLocked = true)
+        val skipLock = MainActivity.isExternalPickerActive
+        MainActivity.isExternalPickerActive = false
+        _uiState.update { state ->
+            if (!skipLock && state.lockEnabled && !state.ephemeralMode && !state.isOnboarding) {
+                state.copy(isLocked = true)
+            } else {
+                state
+            }
         }
-        persistCurrentStateSync()
+        val state = _uiState.value
+        if (!state.ephemeralMode && !state.isOnboarding) {
+            viewModelScope.launch(Dispatchers.IO) {
+                identityRepo.saveRelayAndAliasPrefs(state.relayServerUrl, state.userAlias, ephemeralMode = false, markOnboarded = true)
+                buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
+            }
+        }
     }
 
     private fun persistCurrentStateSync() {
@@ -303,7 +346,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onAppUnlocked() {
-        _uiState.value = _uiState.value.copy(isLocked = false)
+        _uiState.update { it.copy(isLocked = false) }
         if (_uiState.value.myPgpKeys == null) bootstrapIdentity()
         else {
             processPendingPairUriIfReady()
@@ -313,7 +356,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun onDeviceLockUnavailable(): Boolean {
         return if (!lockManager.hasAppPin) {
-            _uiState.value = _uiState.value.copy(lockEnabled = false, isLocked = false)
+            _uiState.update { it.copy(lockEnabled = false, isLocked = false) }
             identityRepo.saveLockEnabled(false)
             toast("No device screen lock is set, so the app lock was turned off", Toast.LENGTH_LONG)
             bootstrapIdentity()
@@ -348,61 +391,66 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             identityRepo.saveRelayAndAliasPrefs(cleanRelay, cleanAlias, ephemeralMode = false, markOnboarded = true)
         }
         val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, cleanRelay)
-        _uiState.value = _uiState.value.copy(
-            userAlias = cleanAlias,
-            relayServerUrl = cleanRelay,
-            useTorSocks = needTor,
-            ephemeralMode = ephemeralMode,
-            lockEnabled = lockOn,
-            appPinConfigured = !newAppHash.isNullOrBlank(),
-            duressPinConfigured = !newDuressHash.isNullOrBlank(),
-            isGeneratingKey = true
-        )
+        _uiState.update {
+            it.copy(
+                userAlias = cleanAlias,
+                relayServerUrl = cleanRelay,
+                useTorSocks = needTor,
+                ephemeralMode = ephemeralMode,
+                lockEnabled = lockOn,
+                appPinConfigured = !newAppHash.isNullOrBlank(),
+                duressPinConfigured = !newDuressHash.isNullOrBlank(),
+                isGeneratingKey = true
+            )
+        }
         torCoordinator.applyNetworkConfig()
         torCoordinator.ensureTorEngineRunning()
         generateFreshKeys(cleanAlias, exitOnboardingWhenDone = true)
     }
 
     fun setLanguage(language: AppLanguage) {
-        _uiState.value = _uiState.value.copy(language = language)
+        _uiState.update { it.copy(language = language) }
         identityRepo.saveUiPreferences(language.code, _uiState.value.themeMode.code)
     }
 
     fun setThemeMode(mode: AppThemeMode) {
-        _uiState.value = _uiState.value.copy(themeMode = mode)
+        _uiState.update { it.copy(themeMode = mode) }
         identityRepo.saveUiPreferences(_uiState.value.language.code, mode.code)
     }
 
     fun resetRelayTest() {
-        _uiState.value = _uiState.value.copy(relayTestState = RelayTestState.Idle)
+        _uiState.update { it.copy(relayTestState = RelayTestState.Idle) }
     }
 
     fun testRelayConnection(rawUrl: String) {
         val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(rawUrl)
         if (cleanUrl.isBlank()) {
-            _uiState.value = _uiState.value.copy(relayTestState = RelayTestState.Failed("Relay URL is empty"))
+            _uiState.update { it.copy(relayTestState = RelayTestState.Failed("Relay URL is empty")) }
             return
         }
-        _uiState.value = _uiState.value.copy(relayTestState = RelayTestState.Testing)
+        _uiState.update { it.copy(relayTestState = RelayTestState.Testing) }
         viewModelScope.launch {
             val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, cleanUrl)
             if (needTor && ArtiTorManager.isAvailable && _uiState.value.artiState !is ArtiTorState.Connected) {
                 torCoordinator.ensureTorEngineRunning()
-                // Wait briefly for Tor circuit if testing an .onion address during onboarding
+                // Wait up to Arti's 60s bootstrap timeout when testing an .onion address
                 var waited = 0
-                while (_uiState.value.artiState !is ArtiTorState.Connected && waited < 15) {
+                while (_uiState.value.artiState !is ArtiTorState.Connected &&
+                    _uiState.value.artiState !is ArtiTorState.Error &&
+                    waited < 60
+                ) {
                     delay(1_000L)
                     waited++
                 }
             }
             torClient.pingRelay(cleanUrl)
                 .onSuccess { latency ->
-                    _uiState.value = _uiState.value.copy(relayTestState = RelayTestState.Success(latency))
+                    _uiState.update { it.copy(relayTestState = RelayTestState.Success(latency)) }
                 }
                 .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        relayTestState = RelayTestState.Failed(err.message ?: "Unreachable")
-                    )
+                    _uiState.update {
+                        it.copy(relayTestState = RelayTestState.Failed(err.message ?: "Unreachable"))
+                    }
                 }
         }
     }
@@ -412,7 +460,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             var sawRunning = false
             TorForegroundService.isRunning.collect { running ->
                 if (running) sawRunning = true
-                else if (sawRunning && _uiState.value.keepAlive) _uiState.value = _uiState.value.copy(keepAlive = false)
+                else if (sawRunning && _uiState.value.keepAlive) _uiState.update { it.copy(keepAlive = false) }
             }
         }
     }
@@ -434,10 +482,18 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    private fun applyLoadedIdentity(stored: StoredIdentity) {
+    private fun applyLoadedIdentity(stored: StoredIdentity, preferStored: Boolean = false) {
         val prefs = identityRepo.readPreferences(OrbotPortWatcher.DEFAULT_SOCKS_PORT)
-        val resolvedAlias = prefs.userAlias.ifBlank { stored.userAlias }
-        val resolvedRelay = prefs.relayUrl.ifBlank { stored.relayUrl }
+        val resolvedAlias = if (preferStored) {
+            stored.userAlias.ifBlank { prefs.userAlias }
+        } else {
+            prefs.userAlias.ifBlank { stored.userAlias }
+        }
+        val resolvedRelay = if (preferStored) {
+            stored.relayUrl.ifBlank { prefs.relayUrl }
+        } else {
+            prefs.relayUrl.ifBlank { stored.relayUrl }
+        }
         val loadedContacts = stored.contacts.toMutableList()
         stored.peer?.let { peer ->
             if (loadedContacts.none { it.dropId == peer.dropId }) {
@@ -445,19 +501,24 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             }
         }
         lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
+        migrateLegacyPinsIfNeeded(stored)
 
         val contactsWithSelfChat = withSelfChatContact(stored.mine, loadedContacts)
-        _uiState.value = _uiState.value.copy(
-            myPgpKeys = stored.mine,
-            userAlias = resolvedAlias,
-            relayServerUrl = resolvedRelay,
-            myAvatarBase64 = stored.myAvatarBase64,
-            myAvatarHash = stored.myAvatarHash,
-            contacts = contactsWithSelfChat,
-            groups = stored.groups,
-            appPinConfigured = lockManager.hasAppPin,
-            duressPinConfigured = lockManager.hasDuressPin
-        )
+        val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, resolvedRelay)
+        _uiState.update {
+            it.copy(
+                myPgpKeys = stored.mine,
+                userAlias = resolvedAlias,
+                relayServerUrl = resolvedRelay,
+                useTorSocks = needTor,
+                myAvatarBase64 = stored.myAvatarBase64,
+                myAvatarHash = stored.myAvatarHash,
+                contacts = contactsWithSelfChat,
+                groups = stored.groups,
+                appPinConfigured = lockManager.hasAppPin,
+                duressPinConfigured = lockManager.hasDuressPin
+            )
+        }
         torCoordinator.applyNetworkConfig()
         torCoordinator.ensureTorEngineRunning()
         val st = _uiState.value
@@ -480,10 +541,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private fun buildIdentitySnapshot(): StoredIdentity? {
         val st = _uiState.value
         val mine = st.myPgpKeys ?: return null
-        val firstPeer = st.contacts.firstOrNull()?.let { PeerIdentity(it.publicKeyArmored, it.fingerprint, it.dropId) }
         return StoredIdentity(
             mine = mine,
-            peer = firstPeer,
+            peer = null,
             userAlias = st.userAlias,
             relayUrl = st.relayServerUrl,
             myAvatarBase64 = st.myAvatarBase64,
@@ -504,47 +564,56 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun generateFreshKeys(alias: String? = null, exitOnboardingWhenDone: Boolean = false) {
         val resolvedAlias = if (!alias.isNullOrBlank()) GhostKeyUtils.sanitizeAlias(alias) else _uiState.value.userAlias
-        _uiState.value = _uiState.value.copy(userAlias = resolvedAlias, isGeneratingKey = true)
+        _uiState.update { it.copy(userAlias = resolvedAlias, isGeneratingKey = true) }
         viewModelScope.launch {
             try {
                 val pair = identityRepo.generateFreshIdentity(resolvedAlias.ifBlank { null })
                 messagingService.clearAllMessages()
                 StandalonePgpEngine.clearCache()
-                _uiState.value = _uiState.value.copy(
-                    myPgpKeys = pair,
-                    contacts = withSelfChatContact(pair, _uiState.value.contacts),
-                    isGeneratingKey = false,
-                    isOnboarding = if (exitOnboardingWhenDone) false else _uiState.value.isOnboarding,
-                    activeChatContact = null,
-                    activeChatGroup = null,
-                    activeChatIsRequest = false
-                )
+                _uiState.update { cur ->
+                    cur.copy(
+                        myPgpKeys = pair,
+                        contacts = withSelfChatContact(pair, cur.contacts),
+                        activeChatContact = null,
+                        activeChatGroup = null,
+                        activeChatIsRequest = false
+                    )
+                }
                 if (!_uiState.value.ephemeralMode) {
                     buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
+                    identityRepo.scrubLegacyPinPrefs()
+                }
+                _uiState.update { cur ->
+                    cur.copy(
+                        isGeneratingKey = false,
+                        isOnboarding = if (exitOnboardingWhenDone) false else cur.isOnboarding
+                    )
                 }
                 val st = _uiState.value
                 torCoordinator.connectOrAwaitTor(pair, st.groups, st.offlineBleMeshEnabled, st.offlineWifiDirectEnabled)
                 processPendingPairUriIfReady()
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isGeneratingKey = false,
-                    isOnboarding = if (exitOnboardingWhenDone) false else _uiState.value.isOnboarding
-                )
+                _uiState.update { cur ->
+                    cur.copy(
+                        isGeneratingKey = false,
+                        isOnboarding = if (exitOnboardingWhenDone) false else cur.isOnboarding
+                    )
+                }
                 toast("Key generation failed: ${e.message}", Toast.LENGTH_LONG)
             }
         }
     }
 
     fun setOfflineBleMeshEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(offlineBleMeshEnabled = enabled) }
         val st = _uiState.value
-        _uiState.value = st.copy(offlineBleMeshEnabled = enabled)
         identityRepo.saveOfflineMeshPrefs(enabled, st.offlineWifiDirectEnabled)
         if (enabled) st.myPgpKeys?.dropId?.let { transport.bleMesh.start(it) } else transport.bleMesh.stop()
     }
 
     fun setOfflineWifiDirectEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(offlineWifiDirectEnabled = enabled) }
         val st = _uiState.value
-        _uiState.value = st.copy(offlineWifiDirectEnabled = enabled)
         identityRepo.saveOfflineMeshPrefs(st.offlineBleMeshEnabled, enabled)
         if (enabled) transport.wifiDirect.startDiscovery() else transport.wifiDirect.stop()
     }
@@ -565,20 +634,31 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         allowUnverifiedMessages = st.allowUnverifiedMessages,
                         fromRelay = fromRelay,
                         onGroupInviteReceived = { newGroup ->
-                            val cur = _uiState.value.groups
-                            if (cur.none { it.id == newGroup.id || it.groupDropId == newGroup.groupDropId }) {
-                                _uiState.value = _uiState.value.copy(groups = cur + newGroup)
+                            var added = false
+                            _uiState.update { cur ->
+                                if (cur.groups.size < MAX_JOINED_GROUPS &&
+                                    cur.groups.none { it.id == newGroup.id || it.groupDropId == newGroup.groupDropId }
+                                ) {
+                                    added = true
+                                    cur.copy(groups = cur.groups + newGroup)
+                                } else cur
+                            }
+                            if (added) {
                                 torCoordinator.addSubscription(newGroup.groupDropId, newGroup.groupReadToken)
-                                persistCurrentStateSync()
+                                persistIdentityAsync()
                                 toast("Invited to group: ${newGroup.name} 👥", Toast.LENGTH_LONG)
                             }
                         },
                         onProfileUpdated = { senderDrop, alias, avatarB64, avatarHash ->
-                            val updatedContacts = vault.updateContactProfile(_uiState.value.contacts, senderDrop, alias, avatarB64, avatarHash)
-                            if (updatedContacts !== _uiState.value.contacts) {
-                                _uiState.value = _uiState.value.copy(contacts = updatedContacts)
-                                persistIdentityAsync()
+                            var changed = false
+                            _uiState.update { cur ->
+                                val updatedContacts = vault.updateContactProfile(cur.contacts, senderDrop, alias, avatarB64, avatarHash)
+                                if (updatedContacts !== cur.contacts) {
+                                    changed = true
+                                    cur.copy(contacts = updatedContacts)
+                                } else cur
                             }
+                            if (changed) persistIdentityAsync()
                         },
                         onGroupControlReceived = { ctrl, senderDrop -> handleIncomingGroupControl(ctrl, senderDrop) },
                         onChatClearedByPeer = { _, peerAlias ->
@@ -588,36 +668,56 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         onContactPolicyReceived = ::handleIncomingContactPolicy
                     )
                     if (decrypted != null) {
-                        val activeId = _uiState.value.activeChatGroup?.id ?: _uiState.value.activeChatContact?.dropId
-                        if (isForeground && _uiState.value.navScreen == AppNavScreen.CHAT_VIEW && activeId == decrypted.chatId) {
+                        val stNow = _uiState.value
+                        val activeId = stNow.activeChatGroup?.id ?: stNow.activeChatContact?.dropId
+                        val isChatMuted = stNow.groups.firstOrNull { it.id == decrypted.chatId }?.isMuted == true ||
+                            stNow.contacts.firstOrNull { it.dropId == decrypted.chatId }?.isMuted == true
+                        if (isForeground && stNow.navScreen == AppNavScreen.CHAT_VIEW && activeId == decrypted.chatId) {
                             markChatRead(decrypted.chatId)
-                        } else if (!isForeground) {
-                            PushNotificationManager.postMessageNotification(appContext, decrypted.isAudio, decrypted.isMedia)
+                        } else if (!isForeground &&
+                            !isChatMuted &&
+                            !decrypted.isAuxiliaryEvent &&
+                            decrypted.content !is MessageContent.ProfileUpdate &&
+                            decrypted.content !is MessageContent.GroupControl
+                        ) {
+                            PushNotificationManager.postMessageNotification(appContext)
                         }
                     }
                 } catch (_: Exception) {
-                    if (!isForeground) PushNotificationManager.postMessageNotification(appContext, false, false)
+                    // Errors during decryption are handled inside decryptAndProcess without spurious notifications
                 }
             }
         }
     }
 
     private fun handleIncomingGroupControl(ctrl: MessageContent.GroupControl, senderDrop: String?) {
-        val cur = _uiState.value.groups
-        val idx = cur.indexOfFirst { it.id == ctrl.groupId }
-        if (idx < 0) return
-        val group = cur[idx]
-        val updatedGroup = when (ctrl.action) {
-            WireMessage.GROUP_ACTION_LEAVE -> vault.removeGroupMember(group, ctrl.targetDropId ?: senderDrop ?: return)
-            WireMessage.GROUP_ACTION_KEY_ROTATE -> group.copy(sharedKeyBase64 = ctrl.newSharedKey ?: return)
-            else -> return
+        if (senderDrop.isNullOrBlank()) return
+        var applied = false
+        _uiState.update { cur ->
+            val idx = cur.groups.indexOfFirst { it.id == ctrl.groupId }
+            if (idx < 0) return@update cur
+            val group = cur.groups[idx]
+            if (group.members.none { it.dropId == senderDrop }) return@update cur
+            val updatedGroup = when (ctrl.action) {
+                WireMessage.GROUP_ACTION_LEAVE -> {
+                    val target = ctrl.targetDropId ?: senderDrop
+                    if (target != senderDrop) return@update cur
+                    vault.removeGroupMember(group, target)
+                }
+                WireMessage.GROUP_ACTION_KEY_ROTATE -> {
+                    val nextKey = ctrl.newSharedKey ?: return@update cur
+                    group.copy(sharedKeyBase64 = nextKey)
+                }
+                else -> return@update cur
+            }
+            applied = true
+            val list = cur.groups.toMutableList().apply { set(idx, updatedGroup) }
+            cur.copy(
+                groups = list,
+                activeChatGroup = if (cur.activeChatGroup?.id == updatedGroup.id) updatedGroup else cur.activeChatGroup
+            )
         }
-        val list = cur.toMutableList().apply { set(idx, updatedGroup) }
-        _uiState.value = _uiState.value.copy(
-            groups = list,
-            activeChatGroup = if (_uiState.value.activeChatGroup?.id == updatedGroup.id) updatedGroup else _uiState.value.activeChatGroup
-        )
-        persistIdentityAsync()
+        if (applied) persistIdentityAsync()
     }
 
     private fun activeTarget(): ChatTarget? {
@@ -663,24 +763,27 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun handleIncomingContactPolicy(sender: Contact, policy: String) {
-        val st = _uiState.value
-        val current = st.contacts.find { it.dropId == sender.dropId } ?: return
-        if (!current.outgoingRequestPending || current.fingerprint != sender.fingerprint) return
-        val updated = when (policy) {
-            "allow" -> current.copy(remoteAllowsUnverifiedMessages = true)
-            "deny" -> current.copy(remoteAllowsUnverifiedMessages = false)
-            "accepted" -> current.copy(
-                outgoingRequestPending = false,
-                remoteAllowsUnverifiedMessages = false
+        var changed = false
+        _uiState.update { st ->
+            val current = st.contacts.find { it.dropId == sender.dropId } ?: return@update st
+            if (!current.outgoingRequestPending || current.fingerprint != sender.fingerprint) return@update st
+            val updated = when (policy) {
+                "allow" -> current.copy(remoteAllowsUnverifiedMessages = true)
+                "deny" -> current.copy(remoteAllowsUnverifiedMessages = false)
+                "accepted" -> current.copy(
+                    outgoingRequestPending = false,
+                    remoteAllowsUnverifiedMessages = false
+                )
+                else -> return@update st
+            }
+            changed = true
+            st.copy(
+                contacts = st.contacts.map { if (it.dropId == sender.dropId) updated else it },
+                activeChatContact = st.activeChatContact?.takeIf { it.dropId == sender.dropId }?.let { updated }
+                    ?: st.activeChatContact
             )
-            else -> return
         }
-        _uiState.value = st.copy(
-            contacts = st.contacts.map { if (it.dropId == sender.dropId) updated else it },
-            activeChatContact = st.activeChatContact?.takeIf { it.dropId == sender.dropId }?.let { updated }
-                ?: st.activeChatContact
-        )
-        persistIdentityAsync()
+        if (changed) persistIdentityAsync()
     }
 
     private fun launchSendToActiveChat(
@@ -726,7 +829,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         if (uris.isEmpty()) return
         val cleanCaption = caption.trim()
         launchSendToActiveChat(
-            onUnavailable = { uris.forEach(::deleteTemporaryCameraMedia) }
+            onUnavailable = { uris.forEach { deleteTemporaryCameraMedia(appContext, it) } }
         ) { target, keys, alias ->
             var lastState = DeliveryState.NONE
             var firstFailure: Throwable? = null
@@ -744,7 +847,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     messagingService.sendText(target, cleanCaption, keys, alias, replyToId = null)
                 }
             } finally {
-                uris.drop(nextUriIndex).forEach(::deleteTemporaryCameraMedia)
+                uris.drop(nextUriIndex).forEach { deleteTemporaryCameraMedia(appContext, it) }
             }
             firstFailure?.let { Result.failure<DeliveryState>(it) } ?: Result.success(lastState)
         }
@@ -800,8 +903,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onStopAudioRecording() {
-        val result = audioCoordinator.stopRecording() ?: return
-        launchSendToActiveChat { t, k, a -> messagingService.sendAudioNote(t, result, k, a) }
+        audioCoordinator.stopRecording { result ->
+            launchSendToActiveChat { t, k, a -> messagingService.sendAudioNote(t, result, k, a) }
+        }
     }
 
     fun onCancelAudioRecording() = audioCoordinator.cancelRecording()
@@ -812,43 +916,47 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun navigateTo(screen: AppNavScreen) {
         val clearActive = screen != AppNavScreen.CHAT_VIEW
-        _uiState.value = _uiState.value.copy(
-            navScreen = screen,
-            activeChatContact = if (clearActive) null else _uiState.value.activeChatContact,
-            activeChatGroup = if (clearActive) null else _uiState.value.activeChatGroup,
-            activeChatIsRequest = if (clearActive) false else _uiState.value.activeChatIsRequest
-        )
+        _uiState.update {
+            it.copy(
+                navScreen = screen,
+                activeChatContact = if (clearActive) null else it.activeChatContact,
+                activeChatGroup = if (clearActive) null else it.activeChatGroup,
+                activeChatIsRequest = if (clearActive) false else it.activeChatIsRequest
+            )
+        }
     }
 
     fun selectChat(chatId: String) {
-        val st = _uiState.value
         markChatRead(chatId)
-        _uiState.value = st.copy(
-            activeChatContact = st.contacts.find { it.dropId == chatId },
-            activeChatGroup = st.groups.find { it.id == chatId },
-            activeChatIsRequest = false,
-            navScreen = AppNavScreen.CHAT_VIEW
-        )
+        _uiState.update { st ->
+            st.copy(
+                activeChatContact = st.contacts.find { it.dropId == chatId },
+                activeChatGroup = st.groups.find { it.id == chatId },
+                activeChatIsRequest = false,
+                navScreen = AppNavScreen.CHAT_VIEW
+            )
+        }
     }
 
     fun selectContactRequest(dropId: String) {
-        val st = _uiState.value
-        val request = st.contactRequests.find { it.dropId == dropId } ?: return
+        val request = _uiState.value.contactRequests.find { it.dropId == dropId } ?: return
         markChatRead(dropId)
-        _uiState.value = st.copy(
-            activeChatContact = Contact(
-                id = request.dropId,
-                alias = request.alias,
-                dropId = request.dropId,
-                publicKeyArmored = request.publicKeyArmored,
-                fingerprint = request.fingerprint,
-                avatarBase64 = request.avatarBase64,
-                avatarHash = request.avatarHash
-            ),
-            activeChatGroup = null,
-            activeChatIsRequest = true,
-            navScreen = AppNavScreen.CHAT_VIEW
-        )
+        _uiState.update { st ->
+            st.copy(
+                activeChatContact = Contact(
+                    id = request.dropId,
+                    alias = request.alias,
+                    dropId = request.dropId,
+                    publicKeyArmored = request.publicKeyArmored,
+                    fingerprint = request.fingerprint,
+                    avatarBase64 = request.avatarBase64,
+                    avatarHash = request.avatarHash
+                ),
+                activeChatGroup = null,
+                activeChatIsRequest = true,
+                navScreen = AppNavScreen.CHAT_VIEW
+            )
+        }
     }
 
     fun markChatRead(chatId: String) {
@@ -856,13 +964,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun dismissKeyChangedWarning(dropId: String) {
-        val st = _uiState.value
-        val updated = st.contacts.map { if (it.dropId == dropId) it.copy(keyChangedWarning = false) else it }
-        _uiState.value = st.copy(
-            contacts = updated,
-            activeChatContact = st.activeChatContact?.takeIf { it.dropId == dropId }?.copy(keyChangedWarning = false)
-                ?: st.activeChatContact
-        )
+        _uiState.update { st ->
+            st.copy(
+                contacts = st.contacts.map { if (it.dropId == dropId) it.copy(keyChangedWarning = false) else it },
+                activeChatContact = st.activeChatContact?.takeIf { it.dropId == dropId }?.copy(keyChangedWarning = false)
+                    ?: st.activeChatContact
+            )
+        }
         persistIdentityAsync()
     }
 
@@ -886,28 +994,29 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         compute: (anyPinned: Boolean, anyMuted: Boolean, anyArchived: Boolean) -> Triple<Boolean?, Boolean?, Boolean?>
     ) {
         if (chatIds.isEmpty()) return
-        val st = _uiState.value
-        val matchingContacts = st.contacts.filter { it.dropId in chatIds }
-        val matchingGroups = st.groups.filter { it.id in chatIds }
-        val allPinned = (matchingContacts.map { it.isPinned } + matchingGroups.map { it.isPinned }).all { it }
-        val allMuted = (matchingContacts.map { it.isMuted } + matchingGroups.map { it.isMuted }).all { it }
-        val allArchived = (matchingContacts.map { it.isArchived } + matchingGroups.map { it.isArchived }).all { it }
-        val (pin, mute, arch) = compute(allPinned, allMuted, allArchived)
-        val updatedContacts = st.contacts.map { c ->
-            if (c.dropId in chatIds) c.copy(
-                isPinned = pin ?: c.isPinned,
-                isMuted = mute ?: c.isMuted,
-                isArchived = arch ?: c.isArchived
-            ) else c
+        _uiState.update { st ->
+            val matchingContacts = st.contacts.filter { it.dropId in chatIds }
+            val matchingGroups = st.groups.filter { it.id in chatIds }
+            val allPinned = (matchingContacts.map { it.isPinned } + matchingGroups.map { it.isPinned }).all { it }
+            val allMuted = (matchingContacts.map { it.isMuted } + matchingGroups.map { it.isMuted }).all { it }
+            val allArchived = (matchingContacts.map { it.isArchived } + matchingGroups.map { it.isArchived }).all { it }
+            val (pin, mute, arch) = compute(allPinned, allMuted, allArchived)
+            val updatedContacts = st.contacts.map { c ->
+                if (c.dropId in chatIds) c.copy(
+                    isPinned = pin ?: c.isPinned,
+                    isMuted = mute ?: c.isMuted,
+                    isArchived = arch ?: c.isArchived
+                ) else c
+            }
+            val updatedGroups = st.groups.map { g ->
+                if (g.id in chatIds) g.copy(
+                    isPinned = pin ?: g.isPinned,
+                    isMuted = mute ?: g.isMuted,
+                    isArchived = arch ?: g.isArchived
+                ) else g
+            }
+            st.copy(contacts = updatedContacts, groups = updatedGroups)
         }
-        val updatedGroups = st.groups.map { g ->
-            if (g.id in chatIds) g.copy(
-                isPinned = pin ?: g.isPinned,
-                isMuted = mute ?: g.isMuted,
-                isArchived = arch ?: g.isArchived
-            ) else g
-        }
-        _uiState.value = st.copy(contacts = updatedContacts, groups = updatedGroups)
         persistIdentityAsync()
     }
 
@@ -929,58 +1038,70 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         if (contact.dropId == st.myPgpKeys?.dropId) {
             val self = st.contacts.firstOrNull { it.isSelfChat } ?: return
-            _uiState.value = st.copy(
-                activeChatContact = self,
+            _uiState.update {
+                it.copy(
+                    activeChatContact = self,
+                    activeChatGroup = null,
+                    activeChatIsRequest = false,
+                    navScreen = AppNavScreen.CHAT_VIEW
+                )
+            }
+            return
+        }
+        var isNew = false
+        var resolved = contact
+        _uiState.update { cur ->
+            isNew = cur.contacts.none { it.dropId == contact.dropId }
+            val updated = vault.upsertContact(cur.contacts, contact)
+            resolved = updated.firstOrNull { it.dropId == contact.dropId } ?: contact
+            cur.copy(
+                contacts = updated,
+                activeChatContact = resolved,
                 activeChatGroup = null,
                 activeChatIsRequest = false,
                 navScreen = AppNavScreen.CHAT_VIEW
             )
-            return
         }
-        val isNew = st.contacts.none { it.dropId == contact.dropId }
-        val updated = vault.upsertContact(st.contacts, contact)
-        val resolved = updated.firstOrNull { it.dropId == contact.dropId } ?: contact
-        _uiState.value = st.copy(
-            contacts = updated,
-            activeChatContact = resolved,
-            activeChatGroup = null,
-            activeChatIsRequest = false,
-            navScreen = AppNavScreen.CHAT_VIEW
-        )
         persistIdentityAsync()
-        if (isNew && (st.myAvatarBase64 != null || st.userAlias.isNotBlank())) {
-            st.myPgpKeys?.let { keys ->
+        val after = _uiState.value
+        if (isNew && (after.myAvatarBase64 != null || after.userAlias.isNotBlank())) {
+            after.myPgpKeys?.let { keys ->
                 viewModelScope.launch {
-                    messagingService.broadcastProfileUpdate(listOf(resolved), keys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
+                    messagingService.broadcastProfileUpdate(listOf(resolved), keys, after.userAlias, after.myAvatarBase64, after.myAvatarHash)
                 }
             }
         }
     }
 
     fun createGroup(group: GroupChat) {
-        val st = _uiState.value
-        _uiState.value = st.copy(groups = st.groups + group, activeChatGroup = group, activeChatContact = null, navScreen = AppNavScreen.CHAT_VIEW)
+        _uiState.update { st ->
+            st.copy(groups = st.groups + group, activeChatGroup = group, activeChatContact = null, navScreen = AppNavScreen.CHAT_VIEW)
+        }
         torCoordinator.addSubscription(group.groupDropId, group.groupReadToken)
         persistIdentityAsync()
+        val st = _uiState.value
         st.myPgpKeys?.let { keys -> viewModelScope.launch { messagingService.inviteMembersToGroup(group, keys, st.userAlias) } }
     }
 
     fun setContactVerified(contactDropId: String, verified: Boolean) {
-        val st = _uiState.value
-        val updated = st.contacts.map { if (it.dropId == contactDropId) it.copy(isVerified = verified, keyChangedWarning = false) else it }
-        _uiState.value = st.copy(
-            contacts = updated,
-            activeChatContact = st.activeChatContact?.takeIf { it.dropId == contactDropId }?.let { updated.find { c -> c.dropId == contactDropId } }
-                ?: st.activeChatContact
-        )
+        _uiState.update { st ->
+            val updated = st.contacts.map { if (it.dropId == contactDropId) it.copy(isVerified = verified, keyChangedWarning = false) else it }
+            st.copy(
+                contacts = updated,
+                activeChatContact = st.activeChatContact?.takeIf { it.dropId == contactDropId }?.let { updated.find { c -> c.dropId == contactDropId } }
+                    ?: st.activeChatContact
+            )
+        }
         persistIdentityAsync()
     }
 
     fun setDisappearingTimerForActiveContact(ttlSeconds: Long?) {
-        val contact = _uiState.value.activeChatContact ?: return
-        val updatedContact = contact.copy(disappearingTtlSeconds = ttlSeconds)
-        val updatedList = _uiState.value.contacts.map { if (it.dropId == contact.dropId) updatedContact else it }
-        _uiState.value = _uiState.value.copy(contacts = updatedList, activeChatContact = updatedContact)
+        _uiState.update { st ->
+            val contact = st.activeChatContact ?: return@update st
+            val updatedContact = contact.copy(disappearingTtlSeconds = ttlSeconds)
+            val updatedList = st.contacts.map { if (it.dropId == contact.dropId) updatedContact else it }
+            st.copy(contacts = updatedList, activeChatContact = updatedContact)
+        }
         persistIdentityAsync()
     }
 
@@ -989,7 +1110,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             val res = vault.loadSanitizedAvatar(uri) ?: return@launch toast("Could not process profile picture", Toast.LENGTH_SHORT)
             val (b64, hash) = res
             if (hash == _uiState.value.myAvatarHash) return@launch
-            _uiState.value = _uiState.value.copy(myAvatarBase64 = b64, myAvatarHash = hash)
+            _uiState.update { it.copy(myAvatarBase64 = b64, myAvatarHash = hash) }
             persistIdentityAsync()
             val st = _uiState.value
             st.myPgpKeys?.let { keys ->
@@ -999,7 +1120,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun clearChatHistory(chatId: String) = messagingService.clearChatMessages(chatId)
+    fun clearChatHistory(chatId: String) = clearChatsHistory(setOf(chatId))
 
     fun deleteMessage(messageId: String) = messagingService.deleteMessageById(messageId)
 
@@ -1024,13 +1145,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             return
         }
         messagingService.clearChatMessages(dropId)
-        val st = _uiState.value
-        val clearedActive = st.activeChatContact?.dropId == dropId
-        _uiState.value = st.copy(
-            contacts = st.contacts.filterNot { it.dropId == dropId },
-            activeChatContact = if (clearedActive) null else st.activeChatContact,
-            navScreen = if (clearedActive) AppNavScreen.CHATS_LIST else st.navScreen
-        )
+        lastReadByChat.update { it - dropId }
+        _uiState.update { st ->
+            val clearedActive = st.activeChatContact?.dropId == dropId
+            st.copy(
+                contacts = st.contacts.filterNot { it.dropId == dropId },
+                activeChatContact = if (clearedActive) null else st.activeChatContact,
+                navScreen = if (clearedActive) AppNavScreen.CHATS_LIST else st.navScreen
+            )
+        }
         persistIdentityAsync()
     }
 
@@ -1047,12 +1170,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         messagingService.clearChatMessages(groupId)
-        val clearedActive = st.activeChatGroup?.id == groupId
-        _uiState.value = st.copy(
-            groups = st.groups.filterNot { it.id == groupId },
-            activeChatGroup = if (clearedActive) null else st.activeChatGroup,
-            navScreen = if (clearedActive) AppNavScreen.CHATS_LIST else st.navScreen
-        )
+        lastReadByChat.update { it - groupId }
+        _uiState.update { cur ->
+            val clearedActive = cur.activeChatGroup?.id == groupId
+            cur.copy(
+                groups = cur.groups.filterNot { it.id == groupId },
+                activeChatGroup = if (clearedActive) null else cur.activeChatGroup,
+                navScreen = if (clearedActive) AppNavScreen.CHATS_LIST else cur.navScreen
+            )
+        }
         persistIdentityAsync()
     }
 
@@ -1066,8 +1192,29 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun importEncryptedBackup(backupJson: String, passphrase: String): Result<Unit> =
         vault.importBackup(backupJson, passphrase).map { stored ->
-            applyLoadedIdentity(stored)
-            if (!_uiState.value.ephemeralMode) identityRepo.saveIdentitySync(stored, ephemeralMode = false)
+            messagingService.clearAllMessages()
+            StandalonePgpEngine.clearCache()
+            lastReadByChat.value = emptyMap()
+            applyLoadedIdentity(stored, preferStored = true)
+            val ephemeral = _uiState.value.ephemeralMode
+            if (!ephemeral) {
+                val lockOn = !stored.appPinHash.isNullOrBlank() || _uiState.value.lockEnabled
+                _uiState.update { it.copy(lockEnabled = lockOn) }
+                identityRepo.saveRelayAndAliasPrefs(
+                    _uiState.value.relayServerUrl,
+                    _uiState.value.userAlias,
+                    ephemeralMode = false,
+                    markOnboarded = true
+                )
+                identityRepo.savePinsToPrefs(
+                    stored.appPinHash,
+                    stored.duressPinHash,
+                    stored.pinSaltHex,
+                    lockEnabled = lockOn,
+                    ephemeralMode = false
+                )
+                identityRepo.saveIdentitySync(stored, ephemeralMode = false)
+            }
         }
 
     fun sendContactIntroduction(targetContact: Contact, contactToIntroduce: Contact) {
@@ -1087,7 +1234,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         vault.parseIntroducedContact(st.myPgpKeys, st.contacts, alias, dropId, armoredKey, safetyCode)
             .onSuccess { contact ->
-                _uiState.value = st.copy(contacts = st.contacts + contact)
+                _uiState.update { it.copy(contacts = it.contacts + contact) }
                 persistIdentityAsync()
                 if (st.myAvatarBase64 != null || st.userAlias.isNotBlank()) {
                     st.myPgpKeys?.let { keys ->
@@ -1105,7 +1252,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         runCatching {
             val locked = lockManager.setAppPin(pin, st.ephemeralMode)
-            _uiState.value = st.copy(lockEnabled = locked, appPinConfigured = lockManager.hasAppPin)
+            _uiState.update { it.copy(lockEnabled = locked, appPinConfigured = lockManager.hasAppPin) }
             persistIdentityAsync()
         }.onFailure { err ->
             toast("Could not save PIN: ${err.message ?: "error"}", Toast.LENGTH_LONG)
@@ -1116,7 +1263,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         runCatching {
             lockManager.setDuressPin(pin, st.lockEnabled, st.ephemeralMode)
-            _uiState.value = st.copy(duressPinConfigured = lockManager.hasDuressPin)
+            _uiState.update { it.copy(duressPinConfigured = lockManager.hasDuressPin) }
             persistIdentityAsync()
         }.onFailure { err ->
             toast("Could not save Duress PIN: ${err.message ?: "error"}", Toast.LENGTH_LONG)
@@ -1142,14 +1289,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             if (newKeepAlive) TorForegroundService.start(appContext) else TorForegroundService.stop(appContext)
         }
 
-        _uiState.value = current.copy(
-            relayServerUrl = cleanUrl,
-            useTorSocks = effectiveTor,
-            keepAlive = newKeepAlive,
-            ephemeralMode = newEphemeral,
-            lockEnabled = effectiveLock,
-            userAlias = cleanAlias
-        )
+        _uiState.update {
+            it.copy(
+                relayServerUrl = cleanUrl,
+                useTorSocks = effectiveTor,
+                keepAlive = newKeepAlive,
+                ephemeralMode = newEphemeral,
+                lockEnabled = effectiveLock,
+                userAlias = cleanAlias
+            )
+        }
 
         identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, newKeepAlive, newEphemeral, effectiveLock)
         if (newEphemeral && !current.ephemeralMode) {
@@ -1172,11 +1321,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val cleanAlias = GhostKeyUtils.sanitizeAlias(newAlias)
         val current = _uiState.value
         val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, cleanUrl)
-        _uiState.value = current.copy(
-            relayServerUrl = cleanUrl,
-            userAlias = cleanAlias,
-            useTorSocks = effectiveTor
-        )
+        _uiState.update {
+            it.copy(
+                relayServerUrl = cleanUrl,
+                userAlias = cleanAlias,
+                useTorSocks = effectiveTor
+            )
+        }
         if (!current.ephemeralMode) {
             identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, current.keepAlive, false, current.lockEnabled)
             persistIdentityAsync()
@@ -1198,24 +1349,24 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun setShowMyQrDialog(show: Boolean) {
         if (show && _uiState.value.myPgpKeys == null) return toast("Generating PGP identity, please wait...", Toast.LENGTH_SHORT)
-        _uiState.value = _uiState.value.copy(showMyQrDialog = show)
+        _uiState.update { it.copy(showMyQrDialog = show) }
     }
 
-    fun setShowPairContactDialog(show: Boolean) { _uiState.value = _uiState.value.copy(showPairContactDialog = show) }
+    fun setShowPairContactDialog(show: Boolean) { _uiState.update { it.copy(showPairContactDialog = show) } }
 
     fun setAllowContactRequests(allowed: Boolean) {
-        _uiState.value = _uiState.value.copy(allowContactRequests = allowed)
+        _uiState.update { it.copy(allowContactRequests = allowed) }
         identityRepo.saveAllowContactRequests(allowed)
     }
 
     fun setScrambleKeypad(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(scrambleKeypad = enabled)
+        _uiState.update { it.copy(scrambleKeypad = enabled) }
         identityRepo.saveScrambleKeypad(enabled)
     }
 
     fun setAllowUnverifiedMessages(allowed: Boolean) {
         val st = _uiState.value
-        _uiState.value = st.copy(allowUnverifiedMessages = allowed)
+        _uiState.update { it.copy(allowUnverifiedMessages = allowed) }
         identityRepo.saveAllowUnverifiedMessages(allowed)
         val policy = if (allowed) "allow" else "deny"
         st.contactRequests.forEach { request -> sendContactPolicy(request, policy) }
@@ -1230,37 +1381,40 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val existing = st.contacts.find { it.dropId == req.dropId }
         if (existing != null) {
             if (existing.fingerprint != req.fingerprint) {
-                val warned = st.contacts.map {
-                    if (it.dropId == req.dropId) it.copy(keyChangedWarning = true) else it
+                _uiState.update { cur ->
+                    cur.copy(contacts = cur.contacts.map { if (it.dropId == req.dropId) it.copy(keyChangedWarning = true) else it })
                 }
-                _uiState.value = st.copy(contacts = warned)
                 toast("Security warning: key mismatch in request from ${existing.alias}", Toast.LENGTH_LONG)
             } else {
                 if (existing.outgoingRequestPending) {
-                    val accepted = existing.copy(
-                        outgoingRequestPending = false,
-                        remoteAllowsUnverifiedMessages = false
-                    )
-                    _uiState.value = st.copy(
-                        contacts = st.contacts.map { if (it.dropId == req.dropId) accepted else it },
-                        activeChatContact = st.activeChatContact
-                            ?.takeIf { it.dropId == req.dropId }
-                            ?.let { accepted }
-                            ?: st.activeChatContact
-                    )
+                    _uiState.update { cur ->
+                        val curContact = cur.contacts.find { it.dropId == req.dropId } ?: return@update cur
+                        val accepted = curContact.copy(
+                            outgoingRequestPending = false,
+                            remoteAllowsUnverifiedMessages = false
+                        )
+                        cur.copy(
+                            contacts = cur.contacts.map { if (it.dropId == req.dropId) accepted else it },
+                            activeChatContact = cur.activeChatContact
+                                ?.takeIf { it.dropId == req.dropId }
+                                ?.let { accepted }
+                                ?: cur.activeChatContact
+                        )
+                    }
                     persistIdentityAsync()
                 }
                 sendContactPolicy(req, "accepted")
             }
             return
         }
-        val nextRequests = st.contactRequests.filterNot { it.dropId == req.dropId } + req
-        _uiState.value = st.copy(contactRequests = nextRequests)
+        _uiState.update { cur ->
+            cur.copy(contactRequests = cur.contactRequests.filterNot { it.dropId == req.dropId } + req)
+        }
         sendContactPolicy(req, if (st.allowUnverifiedMessages) "allow" else "deny")
         if (isForeground) {
             toast("New contact request from ${req.alias}", Toast.LENGTH_SHORT)
         } else {
-            PushNotificationManager.postMessageNotification(appContext, isAudio = false, hasMedia = false)
+            PushNotificationManager.postMessageNotification(appContext)
         }
     }
 
@@ -1268,7 +1422,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         val req = st.contactRequests.find { it.dropId == dropId } ?: return
         sendContactPolicy(req, "accepted")
-        _uiState.value = st.copy(contactRequests = st.contactRequests.filterNot { it.dropId == dropId })
+        _uiState.update { it.copy(contactRequests = it.contactRequests.filterNot { r -> r.dropId == dropId }) }
         val contact = Contact(
             id = req.dropId,
             alias = req.alias,
@@ -1276,25 +1430,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             publicKeyArmored = req.publicKeyArmored,
             fingerprint = req.fingerprint,
             avatarBase64 = req.avatarBase64,
-            avatarHash = req.avatarHash
+            avatarHash = req.avatarHash,
+            outgoingRequestPending = false,
+            remoteAllowsUnverifiedMessages = false
         )
         addOrOpenContact(contact)
-        _uiState.update { current ->
-            val contacts = current.contacts.map {
-                if (it.dropId == dropId) it.copy(
-                    outgoingRequestPending = false,
-                    remoteAllowsUnverifiedMessages = false
-                ) else it
-            }
-            current.copy(
-                contacts = contacts,
-                activeChatContact = current.activeChatContact
-                    ?.takeIf { it.dropId == dropId }
-                    ?.copy(outgoingRequestPending = false, remoteAllowsUnverifiedMessages = false)
-                    ?: current.activeChatContact
-            )
-        }
-        persistIdentityAsync()
     }
 
     fun declineContactRequest(dropId: String) {
@@ -1324,8 +1464,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             remoteAllowsUnverifiedMessages = existing?.takeIf { it.outgoingRequestPending }
                 ?.remoteAllowsUnverifiedMessages ?: false
         )
-        val contacts = vault.upsertContact(st.contacts, requestContact)
-        _uiState.value = st.copy(contacts = contacts)
+        _uiState.update { cur -> cur.copy(contacts = vault.upsertContact(cur.contacts, requestContact)) }
         persistIdentityAsync()
         viewModelScope.launch {
             messagingService.sendContactRequest(requestContact, myKeys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
@@ -1419,8 +1558,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             val result = runCatching {
                 val canonical = RendezvousPairing.extractCode(rawInput)
                 val formatted = RendezvousPairing.formatCode(canonical)
-                val slotId = RendezvousPairing.deriveSlotId(canonical)
-                val sealedBlob = torClient.claimRendezvous(slotId).getOrThrow()
+                val slotV2 = RendezvousPairing.deriveSlotIdV2(canonical)
+                val sealedBlob = torClient.claimRendezvous(slotV2).getOrElse { err ->
+                    if ((err as? RelayHttpException)?.code == 404) {
+                        torClient.claimRendezvous(RendezvousPairing.deriveSlotId(canonical)).getOrThrow()
+                    } else {
+                        throw err
+                    }
+                }
                 val card = RendezvousPairing.openContactCard(canonical, sealedBlob)
                 require(card.dropId != myKeys.dropId) { "Cannot pair with your own identity" }
                 formatted to Contact(
@@ -1507,12 +1652,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun setShowSecurityDiagnostics(show: Boolean) {
         val snap = transport.snapshot.value
-        _uiState.value = _uiState.value.copy(
-            showSecurityDiagnostics = show,
-            lanPeersCount = snap.lanPeerCount,
-            blePeersCount = snap.bleMesh.connectedPeers,
-            wifiDirectPeersCount = snap.wifiDirect.peers.size
-        )
+        _uiState.update {
+            it.copy(
+                showSecurityDiagnostics = show,
+                lanPeersCount = snap.lanPeerCount,
+                blePeersCount = snap.bleMesh.connectedPeers,
+                wifiDirectPeersCount = snap.wifiDirect.peers.size
+            )
+        }
     }
 
     fun copyToClipboard(label: String, value: String) {
@@ -1522,12 +1669,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun executePanicWipe() {
         shredCameraCacheDirectory(appContext)
+        PushNotificationManager.clearMessageNotifications(appContext)
         messagingService.clearAllMessages()
         transport.wipeAll()
         audioCoordinator.wipe()
         lockManager.clearClipboardAndSecrets()
         TorForegroundService.stop(appContext)
         pendingPairUri = null
+        lastReadByChat.value = emptyMap()
         _uiState.value = MainUiState()
     }
 
@@ -1541,6 +1690,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun toast(message: String, duration: Int) {
-        Toast.makeText(appContext, message, duration).show()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Toast.makeText(appContext, message, duration).show()
+        } else {
+            mainHandler.post { Toast.makeText(appContext, message, duration).show() }
+        }
     }
 }

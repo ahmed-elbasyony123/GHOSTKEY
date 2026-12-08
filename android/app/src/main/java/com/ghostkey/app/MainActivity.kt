@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -51,13 +52,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // Block screenshots, screen recording, and app thumbnail preview in recents
+        // Block screenshots, screen recording, app thumbnail preview in recents, tapjacking, and autofill
         if (!BuildConfig.DEBUG) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE
             )
         }
+        window.decorView.filterTouchesWhenObscured = true
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
         // Defer notification permission prompt if the user is still in onboarding (which has a dedicated step)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !viewModel.uiState.value.isOnboarding) {
@@ -100,7 +103,8 @@ class MainActivity : ComponentActivity() {
                                     viewModel.verifyPin(pin)
                                 }
                             },
-                            scrambleKeypad = state.scrambleKeypad
+                            scrambleKeypad = state.scrambleKeypad,
+                            appPinConfigured = state.appPinConfigured
                         )
                     }
                     else -> {

@@ -1,5 +1,6 @@
 package com.ghostkey.app.ui.screens.chats
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
@@ -7,12 +8,12 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.view.Surface
 import android.view.TextureView
-import android.view.ViewGroup
-import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,6 +24,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -68,16 +70,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
+import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -175,68 +174,39 @@ fun MediaViewerDialog(
     }
     val pageCounter = if (items.size > 1) "${pagerState.currentPage + 1} / ${items.size}" else null
 
-    Dialog(
-        onDismissRequest = dismissNow,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    val isDarkTheme = GhostTheme.colors.isDark
+    val view = LocalView.current
+    DisposableEffect(view, isDarkTheme) {
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            val w = (view.context as? Activity)?.window
+            if (w != null) {
+                val controller = WindowCompat.getInsetsController(w, view)
+                controller.isAppearanceLightStatusBars = !isDarkTheme
+                controller.isAppearanceLightNavigationBars = !isDarkTheme
+            }
+        }
+    }
+
+    BackHandler(enabled = true) {
+        dismissNow()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(100f)
     ) {
-        val view = LocalView.current
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        DisposableEffect(dialogWindow) {
-            if (dialogWindow != null) {
-                dialogWindow.setLayout(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                dialogWindow.addFlags(
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                )
-                dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-                dialogWindow.setDimAmount(0f)
-                dialogWindow.setBackgroundDrawableResource(android.R.color.transparent)
-                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
-                @Suppress("DEPRECATION")
-                dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
-                @Suppress("DEPRECATION")
-                dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    dialogWindow.attributes = dialogWindow.attributes.apply {
-                        layoutInDisplayCutoutMode =
-                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                }
-            }
-            onDispose {
-                if (dialogWindow != null) {
-                    WindowCompat.getInsetsController(dialogWindow, view)
-                        .show(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-        }
-
-        LaunchedEffect(dialogWindow, chromeVisible) {
-            if (dialogWindow != null) {
-                val controller = WindowCompat.getInsetsController(dialogWindow, view)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
-                controller.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (chromeVisible) {
-                    controller.show(WindowInsetsCompat.Type.systemBars())
-                } else {
-                    controller.hide(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-        }
-
         AnimatedVisibility(
             visible = visible,
             modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)),
-            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(150))
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.95f, animationSpec = tween(180)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.93f, animationSpec = tween(150))
         ) {
             val dragDistance = abs(swipeOffsetY.value)
             val dragProgress = (dragDistance / 460f).coerceIn(0f, 1f)
@@ -591,6 +561,12 @@ private fun FullscreenVideo(
     var videoWidth by remember(bytes) { mutableIntStateOf(0) }
     var videoHeight by remember(bytes) { mutableIntStateOf(0) }
     var seekFlashText by remember(bytes) { mutableStateOf<String?>(null) }
+    var playbackSpeed by remember(bytes) { mutableFloatStateOf(1f) }
+    var fillScreen by remember(bytes) { mutableStateOf(false) }
+    val latestControlsVisible by rememberUpdatedState(controlsVisible)
+    val latestOnControlsChange by rememberUpdatedState(onControlsVisibilityChange)
+    val latestPositionMs by rememberUpdatedState(positionMs)
+    val latestIsReady by rememberUpdatedState(isReady)
 
     LaunchedEffect(isActivePage) {
         if (!isActivePage && isPlaying) {
@@ -690,23 +666,43 @@ private fun FullscreenVideo(
         player?.let { runCatching { it.setVolume(vol, vol) } }
     }
 
+    fun cyclePlaybackSpeed() {
+        haptics.tick()
+        val next = when (playbackSpeed) {
+            1f -> 1.5f
+            1.5f -> 2f
+            2f -> 0.5f
+            else -> 1f
+        }
+        playbackSpeed = next
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            player?.let { mp ->
+                runCatching {
+                    val wasPlaying = mp.isPlaying
+                    mp.playbackParams = mp.playbackParams.setSpeed(next)
+                    if (!wasPlaying) mp.pause()
+                }
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier.pointerInput(bytes, durationMs) {
             detectTapGestures(
                 onTap = {
                     haptics.tick()
-                    onControlsVisibilityChange(!controlsVisible)
+                    latestOnControlsChange(!latestControlsVisible)
                 },
                 onDoubleTap = { offset ->
                     val curPlayer = player ?: return@detectTapGestures
-                    if (!isReady || durationMs <= 0L) return@detectTapGestures
+                    if (!latestIsReady || durationMs <= 0L) return@detectTapGestures
                     val forward = offset.x > size.width / 2f
                     val deltaMs = if (forward) 5_000L else -5_000L
-                    val target = (positionMs + deltaMs).coerceIn(0L, durationMs)
+                    val target = (latestPositionMs + deltaMs).coerceIn(0L, durationMs)
                     haptics.confirm()
                     positionMs = target
                     runCatching { curPlayer.seekTo(target.toInt()) }
-                    seekFlashText = if (forward) "+5s" else "-5s"
+                    seekFlashText = if (forward) strings.seekForward5s else strings.seekBackward5s
                 }
             )
         },
@@ -718,11 +714,23 @@ private fun FullscreenVideo(
             16f / 9f
         }
         val boxRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else aspectRatio
-        val (surfaceWidth, surfaceHeight) = if (aspectRatio >= boxRatio) {
+        val (fitWidth, fitHeight) = if (aspectRatio >= boxRatio) {
             maxWidth to (maxWidth / aspectRatio)
         } else {
             (maxHeight * aspectRatio) to maxHeight
         }
+        val fillFactor = if (aspectRatio >= boxRatio) {
+            (maxHeight.value / fitHeight.value.coerceAtLeast(1f)).coerceIn(1f, 2.6f)
+        } else {
+            (maxWidth.value / fitWidth.value.coerceAtLeast(1f)).coerceIn(1f, 2.6f)
+        }
+        val animatedVideoScale by animateFloatAsState(
+            targetValue = if (fillScreen) fillFactor else 1f,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            label = "VideoFitFillScale"
+        )
+        val surfaceWidth = fitWidth
+        val surfaceHeight = fitHeight
 
         AndroidView(
             factory = { viewContext ->
@@ -759,7 +767,12 @@ private fun FullscreenVideo(
                     }
                 }
             },
-            modifier = Modifier.size(surfaceWidth, surfaceHeight)
+            modifier = Modifier
+                .size(surfaceWidth, surfaceHeight)
+                .graphicsLayer {
+                    scaleX = animatedVideoScale
+                    scaleY = animatedVideoScale
+                }
         )
 
         androidx.compose.animation.AnimatedVisibility(
@@ -830,22 +843,42 @@ private fun FullscreenVideo(
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    Color.Black.copy(alpha = 0.55f),
-                                    Color.Black.copy(alpha = 0.82f)
+                                    Color.Black.copy(alpha = 0.58f),
+                                    Color.Black.copy(alpha = 0.86f)
                                 )
                             )
                         )
                         .navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 14.dp)
                 ) {
+                    if (isScrubbing) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MaterialSurface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.Black.copy(alpha = 0.78f)
+                            ) {
+                                Text(
+                                    text = "${formatMediaTime(positionMs)} / ${formatMediaTime(durationMs)}",
+                                    color = Color.White,
+                                    style = TabularMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
                             onClick = ::togglePlayPause,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
@@ -857,7 +890,7 @@ private fun FullscreenVideo(
                         Text(
                             text = formatMediaTime(positionMs),
                             color = Color.White,
-                            style = TabularMonoStyle.copy(fontSize = 12.sp)
+                            style = TabularMonoStyle.copy(fontSize = 11.5.sp)
                         )
                         ThinVideoScrubber(
                             positionMs = positionMs,
@@ -874,15 +907,54 @@ private fun FullscreenVideo(
                         Text(
                             text = formatMediaTime(durationMs),
                             color = Color.White.copy(alpha = 0.8f),
-                            style = TabularMonoStyle.copy(fontSize = 12.sp)
+                            style = TabularMonoStyle.copy(fontSize = 11.5.sp)
                         )
+                        // Speed cycle pill (0.5x / 1x / 1.5x / 2x)
+                        val speedLabel = if (playbackSpeed == playbackSpeed.toInt().toFloat()) {
+                            "${playbackSpeed.toInt()}x"
+                        } else {
+                            "${playbackSpeed}x"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (playbackSpeed != 1f) 0.28f else 0.14f))
+                                .clickable { cyclePlaybackSpeed() }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = speedLabel,
+                                color = Color.White,
+                                style = TabularMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        // Fit / Fill aspect toggle
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (fillScreen) 0.28f else 0.14f))
+                                .clickable {
+                                    haptics.tick()
+                                    fillScreen = !fillScreen
+                                }
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (fillScreen) "FIT" else "FILL",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         IconButton(
                             onClick = ::toggleMute,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = if (isMuted) AppIcons.VolumeOff else AppIcons.VolumeUp,
-                                contentDescription = null,
+                                contentDescription = strings.muteToggleLabel,
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -939,6 +1011,7 @@ private fun ThinVideoScrubber(
                         updateFromX(offset.x, size.width, withHaptic = true)
                     },
                     onHorizontalDrag = { change, _ ->
+                        change.consume()
                         updateFromX(change.position.x, size.width, withHaptic = true)
                     },
                     onDragEnd = { onScrubbingChange(false) },
@@ -976,11 +1049,8 @@ private fun decodeViewerBitmap(bytes: ByteArray): Bitmap? {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-    var sample = 1
-    while (bounds.outWidth / sample > 2560 || bounds.outHeight / sample > 2560) {
-        sample *= 2
-    }
-    return BitmapFactory.decodeByteArray(
+    val sample = GhostKeyUtils.calculateInSampleSize(bounds.outWidth, bounds.outHeight, 2560)
+    val raw = BitmapFactory.decodeByteArray(
         bytes,
         0,
         bytes.size,
@@ -988,7 +1058,30 @@ private fun decodeViewerBitmap(bytes: ByteArray): Bitmap? {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-    )
+    ) ?: return null
+
+    val orientation = runCatching {
+        android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
+            .getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            )
+    }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+
+    val matrix = android.graphics.Matrix()
+    when (orientation) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        else -> return raw
+    }
+    return runCatching {
+        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
+            if (it !== raw) raw.recycle()
+        }
+    }.getOrDefault(raw)
 }
 
 private fun formatMediaTime(ms: Long): String {

@@ -30,23 +30,23 @@ object GroupCrypto {
         }
     }
 
-    fun encrypt(plaintext: ByteArray, base64Key: String, aad: ByteArray? = null): String =
+    fun encrypt(plaintext: ByteArray, base64Key: String): String =
         withValidatedKey(base64Key) { keySpec ->
             val iv = ByteArray(GCM_IV_LENGTH).also { random.nextBytes(it) }
-            val ciphertext = runAesGcm(Cipher.ENCRYPT_MODE, keySpec, iv, aad, plaintext)
+            val ciphertext = runAesGcm(Cipher.ENCRYPT_MODE, keySpec, iv, plaintext)
             val combined = ByteArray(iv.size + ciphertext.size)
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
             Base64.getEncoder().encodeToString(combined)
         }
 
-    fun decrypt(base64Ciphertext: String, base64Key: String, aad: ByteArray? = null): ByteArray =
+    fun decrypt(base64Ciphertext: String, base64Key: String): ByteArray =
         withValidatedKey(base64Key) { keySpec ->
             val combined = Base64.getDecoder().decode(base64Ciphertext)
             require(combined.size >= GCM_IV_LENGTH + 16) { "Invalid group ciphertext: must be at least 28 bytes" }
             val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
             val cipherBytes = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
-            runAesGcm(Cipher.DECRYPT_MODE, keySpec, iv, aad, cipherBytes)
+            runAesGcm(Cipher.DECRYPT_MODE, keySpec, iv, cipherBytes)
         }
 
     private inline fun <T> withValidatedKey(base64Key: String, block: (SecretKeySpec) -> T): T {
@@ -59,10 +59,9 @@ object GroupCrypto {
         }
     }
 
-    private fun runAesGcm(mode: Int, key: SecretKeySpec, iv: ByteArray, aad: ByteArray?, input: ByteArray): ByteArray {
+    private fun runAesGcm(mode: Int, key: SecretKeySpec, iv: ByteArray, input: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(mode, key, GCMParameterSpec(GCM_TAG_LENGTH, iv))
-        if (aad != null && aad.isNotEmpty()) cipher.updateAAD(aad)
         return cipher.doFinal(input)
     }
 }

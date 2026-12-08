@@ -8,6 +8,7 @@ function envInt(name, fallback) {
 }
 
 const MAX_ACTIVE_DROPS = envInt('GK_MAX_ACTIVE_DROPS', 10000);
+const MAX_TOTAL_BYTES = envInt('GK_MAX_TOTAL_BYTES', 512 * 1024 * 1024);
 
 module.exports = {
     PORT: envInt('PORT', 8765),
@@ -21,9 +22,18 @@ module.exports = {
     MAX_MESSAGES_PER_MINUTE: envInt('GK_MAX_MSG_PER_MIN', 30),
     MAX_QUEUE_PER_DROP: envInt('GK_MAX_QUEUE', 100),
     MAX_ACTIVE_DROPS,
-    // Cap unclaimed drops so unauthenticated spam cannot starve claimed mailboxes
+    // Cap unclaimed drops & bytes so unauthenticated spam cannot starve claimed mailboxes
     MAX_UNCLAIMED_DROPS: envInt('GK_MAX_UNCLAIMED_DROPS', Math.min(MAX_ACTIVE_DROPS, 5000)),
-    MAX_TOTAL_BYTES: envInt('GK_MAX_TOTAL_BYTES', 512 * 1024 * 1024),
+    MAX_TOTAL_BYTES,
+    MAX_UNCLAIMED_BYTES: envInt('GK_MAX_UNCLAIMED_BYTES', Math.floor(MAX_TOTAL_BYTES * 0.65)),
+    MAX_REGISTER_PER_MIN: envInt('GK_MAX_REGISTER_PER_MIN', 60),
+    MAX_RENDEZVOUS_PER_MIN: envInt('GK_MAX_RENDEZVOUS_PER_MIN', 60),
+    MAX_CONCURRENT_BODIES: envInt('GK_MAX_CONCURRENT_BODIES', 32),
+    MAX_INFLIGHT_BODY_BYTES: envInt('GK_MAX_INFLIGHT_BODY_BYTES', 128 * 1024 * 1024),
+    MAX_WS_CLIENTS: envInt('GK_MAX_WS_CLIENTS', 2000),
+    WS_AUTH_TIMEOUT_MS: envInt('GK_WS_AUTH_TIMEOUT_MS', 30000),
+    MAX_SUBSCRIBERS_PER_DROP: envInt('GK_MAX_SUBSCRIBERS_PER_DROP', 16),
+    WS_MAX_MSGS_PER_MIN: envInt('GK_WS_MAX_MSGS_PER_MIN', 1200),
     CLAIM_IDLE_MS: envInt('GK_CLAIM_IDLE_MS', 3 * 24 * 60 * 60 * 1000),
     GC_INTERVAL_MS: envInt('GK_GC_INTERVAL_MS', 30000),
     HEARTBEAT_MS: envInt('GK_HEARTBEAT_MS', 30000),

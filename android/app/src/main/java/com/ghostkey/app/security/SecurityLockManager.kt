@@ -2,8 +2,11 @@ package com.ghostkey.app.security
 
 import android.app.KeyguardManager
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import com.ghostkey.app.data.IdentityRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -14,14 +17,26 @@ import kotlinx.coroutines.launch
  */
 internal class SecurityLockManager(
     private val context: Context,
-    private val identityRepo: IdentityRepository
+    private val identityRepo: IdentityRepository,
+    private val nowMs: () -> Long = System::currentTimeMillis
 ) {
     var appPinHash: String? = null
     var duressPinHash: String? = null
     var pinSaltHex: String? = null
 
+    var failedPinAttempts: Int = 0
+        private set
+    var lockedOutUntilMs: Long = 0L
+        private set
+
     val hasAppPin: Boolean get() = !appPinHash.isNullOrBlank()
     val hasDuressPin: Boolean get() = !duressPinHash.isNullOrBlank()
+    val isLockedOut: Boolean get() = nowMs() < lockedOutUntilMs
+
+    fun remainingLockoutSeconds(): Long {
+        val rem = lockedOutUntilMs - nowMs()
+        return if (rem <= 0L) 0L else (rem + 999L) / 1000L
+    }
 
     fun loadFromPrefs(prefsAppPin: String?, prefsDuressPin: String?, prefsSalt: String?) {
         appPinHash = prefsAppPin
@@ -52,6 +67,11 @@ internal class SecurityLockManager(
     }
 
     fun setAppPin(pin: String?, ephemeralMode: Boolean): Boolean {
+        if (pin != null && !duressPinHash.isNullOrBlank() &&
+            identityRepo.verifyPinConstantTime(pin, duressPinHash, pinSaltHex)
+        ) {
+            throw IllegalArgumentException("App PIN cannot match Duress PIN")
+        }
         val salt = if (pin != null) identityRepo.ensurePinSalt(pinSaltHex) else pinSaltHex
         val hash = if (pin != null) identityRepo.hashPin(pin, salt) else null
         pinSaltHex = salt
@@ -62,6 +82,11 @@ internal class SecurityLockManager(
     }
 
     fun setDuressPin(pin: String?, lockEnabled: Boolean, ephemeralMode: Boolean) {
+        if (pin != null && !appPinHash.isNullOrBlank() &&
+            identityRepo.verifyPinConstantTime(pin, appPinHash, pinSaltHex)
+        ) {
+            throw IllegalArgumentException("Duress PIN cannot match App PIN")
+        }
         val salt = if (pin != null) identityRepo.ensurePinSalt(pinSaltHex) else pinSaltHex
         val hash = if (pin != null) identityRepo.hashPin(pin, salt) else null
         pinSaltHex = salt
@@ -70,13 +95,25 @@ internal class SecurityLockManager(
     }
 
     fun verifyPin(pin: String): Boolean {
-        if (!duressPinHash.isNullOrBlank() && identityRepo.verifyPinConstantTime(pin, duressPinHash, pinSaltHex)) {
+        val now = nowMs()
+        if (now < lockedOutUntilMs) {
             return false
         }
-        if (!appPinHash.isNullOrBlank() && identityRepo.verifyPinConstantTime(pin, appPinHash, pinSaltHex)) {
+        if (appPinHash.isNullOrBlank()) {
+            return false
+        }
+        if (identityRepo.verifyPinConstantTime(pin, appPinHash, pinSaltHex)) {
+            failedPinAttempts = 0
+            lockedOutUntilMs = 0L
             return true
         }
-        return appPinHash.isNullOrBlank() && duressPinHash.isNullOrBlank()
+        failedPinAttempts++
+        if (failedPinAttempts >= 5) {
+            val exponent = (failedPinAttempts - 5).coerceAtMost(6)
+            val delayMs = (5_000L shl exponent).coerceAtMost(300_000L)
+            lockedOutUntilMs = now + delayMs
+        }
+        return false
     }
 
     fun isDuressPin(pin: String): Boolean =
@@ -87,7 +124,14 @@ internal class SecurityLockManager(
 
     fun copySensitiveWithAutoClear(label: String, value: String, scope: CoroutineScope) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+        val clip = ClipData.newPlainText(label, value).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+        }
+        clipboard.setPrimaryClip(clip)
         scope.launch {
             delay(45_000L)
             runCatching {
@@ -106,6 +150,8 @@ internal class SecurityLockManager(
         appPinHash = null
         duressPinHash = null
         pinSaltHex = null
+        failedPinAttempts = 0
+        lockedOutUntilMs = 0L
         identityRepo.wipeAllSync()
     }
 }

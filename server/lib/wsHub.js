@@ -9,11 +9,15 @@ function createWsHub(server, store) {
         path: '/api/v2/live',
         maxPayload: cfg.WS_MAX_PAYLOAD,
         verifyClient: (info, callback) => {
+            if (wss.clients.size >= cfg.MAX_WS_CLIENTS) {
+                return callback(false, 503, 'Relay at capacity');
+            }
             const origin = info.origin;
             if (!origin) return callback(true);
             try {
-                const host = new URL(origin).hostname.toLowerCase();
-                if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.onion')) {
+                const originHost = new URL(origin).host.toLowerCase();
+                const reqHost = String(info.req.headers.host || '').trim().toLowerCase();
+                if (reqHost && originHost === reqHost) {
                     return callback(true);
                 }
                 return callback(false, 403, 'Forbidden Origin');
@@ -67,10 +71,33 @@ function createWsHub(server, store) {
     wss.on('connection', (ws) => {
         ws.subs = new Set();
         ws.isAlive = true;
+        ws.msgWinStart = Date.now();
+        ws.msgCount = 0;
+        let authTimer = setTimeout(() => {
+            if (ws.subs.size === 0 && ws.readyState === 1) {
+                ws.close(4008, 'Subscription timeout');
+            }
+        }, cfg.WS_AUTH_TIMEOUT_MS);
+        if (typeof authTimer.unref === 'function') authTimer.unref();
+
         ws.on('pong', () => { ws.isAlive = true; });
 
         ws.on('message', (raw, isBinary) => {
             if (isBinary) return;
+            const now = Date.now();
+            if ((now - ws.msgWinStart) >= 60000) {
+                ws.msgWinStart = now;
+                ws.msgCount = 0;
+            }
+            ws.msgCount++;
+            if (ws.msgCount > cfg.WS_MAX_MSGS_PER_MIN) {
+                if (ws.msgCount > cfg.WS_MAX_MSGS_PER_MIN * 2) {
+                    ws.close(1008, 'Rate limit exceeded');
+                    return;
+                }
+                return wsSend(ws, { type: 'RATE_LIMITED', error: 'WebSocket rate limit exceeded' });
+            }
+
             let data;
             try { data = JSON.parse(raw.toString('utf8')); } catch (_) { return; }
             if (!data || typeof data !== 'object') return;
@@ -80,6 +107,10 @@ function createWsHub(server, store) {
                 if (!dropId) return wsSend(ws, { type: 'ERROR', error: 'Invalid dropId' });
                 if (!ws.subs.has(dropId) && ws.subs.size >= cfg.MAX_SUBS_PER_SOCKET) {
                     return wsSend(ws, { type: 'ERROR', dropId, error: 'Too many subscriptions' });
+                }
+                const existingSubs = store.activeSubscriptions.get(dropId);
+                if (existingSubs && !existingSubs.has(ws) && existingSubs.size >= cfg.MAX_SUBSCRIBERS_PER_DROP) {
+                    return wsSend(ws, { type: 'ERROR', dropId, error: 'Too many subscribers for mailbox' });
                 }
                 const auth = store.authenticate(dropId, data.readToken);
                 if (!auth.ok) {
@@ -93,6 +124,10 @@ function createWsHub(server, store) {
                     ws.subs.add(dropId);
                     if (!store.activeSubscriptions.has(dropId)) store.activeSubscriptions.set(dropId, new Set());
                     store.activeSubscriptions.get(dropId).add(ws);
+                }
+                if (authTimer) {
+                    clearTimeout(authTimer);
+                    authTimer = null;
                 }
                 wsSend(ws, { type: 'SUBSCRIBED', dropId });
                 store.purgeExpired(auth.drop, Date.now());
@@ -125,6 +160,10 @@ function createWsHub(server, store) {
         });
 
         ws.on('close', () => {
+            if (authTimer) {
+                clearTimeout(authTimer);
+                authTimer = null;
+            }
             for (const dropId of Array.from(ws.subs)) unsubscribe(ws, dropId);
         });
         ws.on('error', () => ws.terminate());

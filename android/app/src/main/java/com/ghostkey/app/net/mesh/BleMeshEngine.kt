@@ -35,10 +35,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -69,6 +71,8 @@ class BleMeshEngine(
         val MESH_CHAR_UUID: UUID = UUID.fromString("0000F7B2-0000-1000-8000-00805F9B34FB")
         val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
         private const val MAX_CLIENT_CONNECTIONS = 4
+        private const val MAX_SERVER_CENTRALS = 8
+        private const val MAX_ORIGIN_TAGS = 256
         private const val SCAN_RATE_LIMIT_MS = 5_000L
         private const val SCAN_RETRY_BASE_MS = 3_000L
         private const val SCAN_MAX_RETRY_DELAY_MS = 30_000L
@@ -84,14 +88,20 @@ class BleMeshEngine(
     val status: StateFlow<BleMeshStatus> = _status.asStateFlow()
 
     private val router = MeshRouter()
-    private val fragmenter = BleFragmenter()
+    private val outgoingFragmenter = BleFragmenter()
+    private val peerFragmenters = ConcurrentHashMap<String, BleFragmenter>()
     private val writeMutex = Mutex()
 
     private val serverCentrals = ConcurrentHashMap<String, BluetoothDevice>()
     private val serverLinkIDs = ConcurrentHashMap<String, String>()
     private val clientGatts = ConcurrentHashMap<String, BluetoothGatt>()
     private val clientCharacteristics = ConcurrentHashMap<String, BluetoothGattCharacteristic>()
-    private val discoveredOriginTags = ConcurrentHashMap<String, String>() // originTagHex -> MAC
+    private val discoveredOriginTags: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+                size > MAX_ORIGIN_TAGS
+        }
+    )
 
     @Volatile private var myDropId: String = ""
     @Volatile private var isActive = false
@@ -113,12 +123,12 @@ class BleMeshEngine(
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
             advertiseRetryCount = 0
-            _status.value = _status.value.copy(isAdvertising = true)
+            _status.update { it.copy(isAdvertising = true) }
         }
 
         override fun onStartFailure(errorCode: Int) {
             Log.w(TAG, "BLE advertising failed: code=$errorCode")
-            _status.value = _status.value.copy(isAdvertising = false)
+            _status.update { it.copy(isAdvertising = false) }
             if (errorCode == ADVERTISE_FAILED_TOO_MANY_ADVERTISERS ||
                 errorCode == ADVERTISE_FAILED_INTERNAL_ERROR ||
                 errorCode !in listOf(
@@ -144,7 +154,7 @@ class BleMeshEngine(
         @SuppressLint("MissingPermission")
         override fun onScanFailed(errorCode: Int) {
             isCurrentlyScanning = false
-            _status.value = _status.value.copy(isScanning = false)
+            _status.update { it.copy(isScanning = false) }
             stopScanInternal(force = true)
             val baseDelay = when (errorCode) {
                 5 -> SCAN_RETRY_BASE_MS * 3 // out of resources
@@ -187,10 +197,6 @@ class BleMeshEngine(
         startScanWatchdog(adapter, meshScope)
     }
 
-    fun updateIdentity(myDropId: String) {
-        this.myDropId = myDropId
-    }
-
     @SuppressLint("MissingPermission")
     fun stop() {
         isActive = false
@@ -222,6 +228,7 @@ class BleMeshEngine(
         serverCentrals.clear()
         serverLinkIDs.clear()
         discoveredOriginTags.clear()
+        peerFragmenters.clear()
         gattServer = null
         serverCharacteristic = null
         advertiser = null
@@ -238,18 +245,17 @@ class BleMeshEngine(
     fun broadcastEncrypted(recipientDropId: String?, ciphertext: String): Boolean {
         if (!isActive || !_status.value.isRunning) return false
         val envelopeBytes = JSONObject().apply {
-            put("senderDropId", myDropId)
             put("ciphertext", ciphertext)
         }.toString().toByteArray(Charsets.UTF_8)
 
         // Guard against oversized media envelopes that exceed the ~46 KB BLE fragmentation limit
-        if (envelopeBytes.size + 256 > fragmenter.maxPacketBytes) return false
+        if (envelopeBytes.size + 256 > outgoingFragmenter.maxPacketBytes) return false
 
         val packet = router.createOutgoingPacket(
             recipientDropId = recipientDropId,
             payloadBytes = envelopeBytes
         )
-        if (!fragmenter.canFragment(packet.encode().size)) return false
+        if (!outgoingFragmenter.canFragment(packet.encode().size)) return false
         val meshScope = scope ?: return false
         meshScope.launch { sendPacketToAllConnected(packet) }
         return serverCentrals.isNotEmpty() || clientGatts.isNotEmpty()
@@ -281,19 +287,28 @@ class BleMeshEngine(
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
                 if (!isActive) return
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    val addr = device.address ?: return
+                    if (!serverCentrals.containsKey(addr) && serverCentrals.size >= MAX_SERVER_CENTRALS) {
+                        if (MeshPermissions.hasBlePermissions(context)) {
+                            runCatching { gattServer?.cancelConnection(device) }
+                        }
+                        return
+                    }
                     val linkId = UUID.randomUUID().toString()
-                    serverLinkIDs[device.address] = linkId
-                    serverCentrals[device.address] = device
+                    serverLinkIDs[addr] = linkId
+                    serverCentrals[addr] = device
                     updatePeerCount()
                     scope?.launch {
                         delay(800)
-                        if (isActive && serverLinkIDs[device.address] == linkId) {
+                        if (isActive && serverLinkIDs[addr] == linkId) {
                             replayStoredPacketsToCentral(device)
                         }
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    serverLinkIDs.remove(device.address)
-                    serverCentrals.remove(device.address)
+                    val addr = device.address ?: return
+                    serverLinkIDs.remove(addr)
+                    serverCentrals.remove(addr)
+                    peerFragmenters.remove(addr)
                     updatePeerCount()
                 }
             }
@@ -319,7 +334,7 @@ class BleMeshEngine(
                     runCatching { gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null) }
                 }
                 if (characteristic.uuid == MESH_CHAR_UUID && value != null) {
-                    handleIncomingFragment(value)
+                    handleIncomingFragment(device.address ?: "unknown", value)
                 }
             }
 
@@ -427,10 +442,10 @@ class BleMeshEngine(
         isCurrentlyScanning = true
         runCatching {
             leScanner.startScan(filters, settings, scanCallback)
-            _status.value = _status.value.copy(isScanning = true)
+            _status.update { it.copy(isScanning = true) }
         }.onFailure {
             isCurrentlyScanning = false
-            _status.value = _status.value.copy(isScanning = false)
+            _status.update { it.copy(isScanning = false) }
         }
     }
 
@@ -441,7 +456,7 @@ class BleMeshEngine(
             runCatching { scanner?.stopScan(scanCallback) }
         }
         isCurrentlyScanning = false
-        _status.value = _status.value.copy(isScanning = false)
+        _status.update { it.copy(isScanning = false) }
     }
 
     private fun scheduleScanRestart(baseDelayMs: Long) {
@@ -496,6 +511,7 @@ class BleMeshEngine(
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     clientGatts.remove(addr)
                     clientCharacteristics.remove(addr)
+                    peerFragmenters.remove(addr)
                     runCatching { gatt.close() }
                     updatePeerCount()
                 }
@@ -527,20 +543,21 @@ class BleMeshEngine(
                 characteristic: BluetoothGattCharacteristic,
                 value: ByteArray
             ) {
-                if (characteristic.uuid == MESH_CHAR_UUID) handleIncomingFragment(value)
+                if (characteristic.uuid == MESH_CHAR_UUID) handleIncomingFragment(addr, value)
             }
 
             @Deprecated("Deprecated in API 33")
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
                 @Suppress("DEPRECATION")
                 val v = characteristic.value ?: return
-                if (characteristic.uuid == MESH_CHAR_UUID) handleIncomingFragment(v)
+                if (characteristic.uuid == MESH_CHAR_UUID) handleIncomingFragment(addr, v)
             }
         }, BluetoothDevice.TRANSPORT_LE)
     }
 
-    private fun handleIncomingFragment(chunkBytes: ByteArray) {
-        val fullPacketBytes = fragmenter.onChunkReceived(chunkBytes) ?: return
+    private fun handleIncomingFragment(peerAddr: String, chunkBytes: ByteArray) {
+        val peerFrag = peerFragmenters.computeIfAbsent(peerAddr) { BleFragmenter() }
+        val fullPacketBytes = peerFrag.onChunkReceived(chunkBytes) ?: return
         val decision = router.onIncomingBytes(
             rawBytes = fullPacketBytes,
             myDropId = myDropId,
@@ -558,7 +575,7 @@ class BleMeshEngine(
         }
         val relay = decision.relayPacket
         if (relay != null) {
-            _status.value = _status.value.copy(relayedCount = _status.value.relayedCount + 1)
+            _status.update { it.copy(relayedCount = it.relayedCount + 1) }
             scope?.launch {
                 // Bitchat jitter before rebroadcasting to avoid BLE collisions
                 delay(Random.nextLong(8L, 26L))
@@ -569,8 +586,8 @@ class BleMeshEngine(
 
     private suspend fun sendPacketToAllConnected(packet: MeshPacket) {
         val raw = packet.encode()
-        if (!fragmenter.canFragment(raw.size)) return
-        val chunks = fragmenter.fragment(raw)
+        if (!outgoingFragmenter.canFragment(raw.size)) return
+        val chunks = outgoingFragmenter.fragment(raw)
         writeMutex.withLock {
             for ((addr, gatt) in clientGatts) {
                 val char = clientCharacteristics[addr] ?: continue
@@ -600,8 +617,8 @@ class BleMeshEngine(
         writeMutex.withLock {
             for (pkt in pending) {
                 val raw = pkt.encode()
-                if (!fragmenter.canFragment(raw.size)) continue
-                sendChunksWithDelay(fragmenter.fragment(raw), transmit)
+                if (!outgoingFragmenter.canFragment(raw.size)) continue
+                sendChunksWithDelay(outgoingFragmenter.fragment(raw), transmit)
             }
         }
     }
@@ -647,6 +664,6 @@ class BleMeshEngine(
 
     private fun updatePeerCount() {
         val uniqueCount = (serverCentrals.keys + clientGatts.keys).distinct().size
-        _status.value = _status.value.copy(connectedPeers = uniqueCount)
+        _status.update { it.copy(connectedPeers = uniqueCount) }
     }
 }

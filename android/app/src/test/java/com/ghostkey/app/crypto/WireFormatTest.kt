@@ -34,7 +34,7 @@ class WireFormatTest {
         val dropId = StandalonePgpEngine.deriveDropId(token)
         val groupKey = GroupCrypto.generateGroupKey()
 
-        val memberDrop = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val bob = StandalonePgpEngine.generateKeyPair("Bob")
         val valid = WireFormat.buildGroupInvite(
             groupId = "grp-1",
             groupName = "Alpha",
@@ -43,10 +43,16 @@ class WireFormatTest {
             sharedKey = groupKey,
             members = listOf(
                 GroupMember(
-                    dropId = memberDrop,
+                    dropId = bob.dropId,
                     alias = "Bob",
-                    publicKeyArmored = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nFAKE\n-----END PGP PUBLIC KEY BLOCK-----",
-                    fingerprint = "AABBCCDD"
+                    publicKeyArmored = bob.publicKeyArmored,
+                    fingerprint = bob.fingerprint
+                ),
+                GroupMember(
+                    dropId = bob.dropId,
+                    alias = "Spoof",
+                    publicKeyArmored = bob.publicKeyArmored,
+                    fingerprint = "DEADBEEF"
                 )
             ),
             senderAlias = "Alice"
@@ -56,7 +62,8 @@ class WireFormatTest {
         assertTrue(parsed!!.isGroupInvite)
         assertEquals(groupKey, parsed.sharedKey)
         assertEquals(1, parsed.groupMembers?.size)
-        assertEquals(memberDrop, parsed.groupMembers?.first()?.dropId)
+        assertEquals(bob.dropId, parsed.groupMembers?.first()?.dropId)
+        assertEquals(bob.fingerprint, parsed.groupMembers?.first()?.fingerprint)
 
         val forgedDrop = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
         val forged = WireFormat.buildGroupInvite(
@@ -336,5 +343,24 @@ class WireFormatTest {
         assertTrue(failed)
         assertNull(WireFormat.parse("""{"v":2,"type":"reaction","targetMsgId":"$targetId","emoji":"<b>"}""".toByteArray()))
         assertNull(WireFormat.parse("""{"v":2,"type":"reaction","targetMsgId":"bad/id!","emoji":"🔥"}""".toByteArray()))
+    }
+
+    @Test
+    fun envelope_roundTripsRecipientDropIdAndSanitizesSenderAliasAndBidiFilename() {
+        val toDrop = "c".repeat(64)
+        val raw = WireFormat.buildMedia(
+            mimeType = "image/webp",
+            filename = "evil\u202Egpj.webp",
+            bytes = byteArrayOf(1, 2, 3),
+            senderAlias = "Alice\u202E<>",
+            recipientDropId = toDrop
+        )
+        val parsed = WireFormat.parse(raw)
+        assertNotNull(parsed)
+        assertEquals(toDrop, parsed!!.recipientDropId)
+        assertEquals("Alice", parsed.senderAlias)
+        assertEquals("evilgpj.webp", parsed.filename)
+
+        assertNull(WireFormat.parse("""{"v":2,"type":"text","text":"hi","to":"bad"}""".toByteArray()))
     }
 }

@@ -35,6 +35,11 @@ object GhostTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalGhostStrings.current
+
+    val isRtl: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLayoutDirection.current == LayoutDirection.Rtl
 }
 
 fun RelayStatus.statusColor(palette: GhostKeyPalette): Color = when (this) {

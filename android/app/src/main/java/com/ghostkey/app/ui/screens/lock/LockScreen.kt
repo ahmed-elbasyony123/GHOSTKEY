@@ -41,10 +41,12 @@ fun LockScreen(
     onUnlock: () -> Unit,
     onDeviceUnlock: () -> Unit,
     onVerifyPin: (String) -> Boolean,
-    scrambleKeypad: Boolean = false
+    scrambleKeypad: Boolean = false,
+    appPinConfigured: Boolean = true
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
 
     var enteredPin by remember { mutableStateOf("") }
@@ -97,14 +99,14 @@ fun LockScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -116,7 +118,7 @@ fun LockScreen(
                     },
                     hideEyes = enteredPin.isNotEmpty(),
                     errorTrigger = errorCount,
-                    size = 88.dp,
+                    size = 96.dp,
                     modifier = Modifier.staggeredEntrance(0)
                 )
 
@@ -131,7 +133,7 @@ fun LockScreen(
                         color = palette.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = if (isRtl) 0.sp else 0.8.sp
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -144,95 +146,100 @@ fun LockScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                if (appPinConfigured) {
+                    Spacer(modifier = Modifier.height(22.dp))
 
-                PinCodeBoxes(
-                    pinLength = maxOf(6, enteredPin.length),
-                    enteredLength = enteredPin.length,
-                    isError = isError,
-                    errorKey = errorCount,
-                    modifier = Modifier.staggeredEntrance(2)
-                )
+                    PinCodeBoxes(
+                        pinLength = maxOf(6, enteredPin.length),
+                        enteredLength = enteredPin.length,
+                        isError = isError,
+                        errorKey = errorCount,
+                        modifier = Modifier.staggeredEntrance(2)
+                    )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                Box(
-                    modifier = Modifier.heightIn(min = 22.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedContent(
-                        targetState = isError,
-                        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                        label = "LockError"
-                    ) { err ->
-                        if (err) {
-                            Text(
-                                text = strings.invalidPinError,
-                                color = palette.error,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        } else {
-                            Spacer(modifier = Modifier.height(1.dp))
+                    Box(
+                        modifier = Modifier.heightIn(min = 22.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = isError,
+                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                            label = "LockError"
+                        ) { err ->
+                            if (err) {
+                                Text(
+                                    text = strings.invalidPinError,
+                                    color = palette.error,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.height(1.dp))
+                            }
                         }
                     }
                 }
             }
 
-            // Compact overlay slot for manual submit (any 4..8 digit PIN) without pushing keypad up
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = enteredPin.length >= 4,
-                    enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
-                    exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
+            if (appPinConfigured) {
+                // Compact overlay slot for manual submit (any 4..8 digit PIN) without pushing keypad up
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    PrimaryActionButton(
-                        text = strings.continueBtn,
-                        onClick = { submitPin(enteredPin) },
-                        modifier = Modifier
-                            .widthIn(max = 220.dp)
-                            .heightIn(min = 48.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            InAppNumericKeypad(
-                onDigit = ::handleDigit,
-                onBackspace = {
-                    if (enteredPin.isNotEmpty()) {
-                        enteredPin = enteredPin.dropLast(1)
-                        isError = false
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = enteredPin.length >= 4,
+                        enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
+                        exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
+                    ) {
+                        PrimaryActionButton(
+                            text = strings.continueBtn,
+                            onClick = { submitPin(enteredPin) },
+                            modifier = Modifier
+                                .widthIn(max = 220.dp)
+                                .heightIn(min = 48.dp)
+                        )
                     }
-                },
-                onClear = {
-                    enteredPin = ""
-                    isError = false
-                },
-                showBiometricKey = enteredPin.isEmpty(),
-                onBiometricClick = onDeviceUnlock,
-                digitsOrder = digitsOrder,
-                modifier = Modifier.staggeredEntrance(3)
-            )
+                }
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            TextButton(onClick = {
-                haptics.tap()
-                onDeviceUnlock()
-            }) {
-                Text(
-                    text = strings.deviceLockFallback,
-                    color = palette.textSecondary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium
+                InAppNumericKeypad(
+                    onDigit = ::handleDigit,
+                    onBackspace = {
+                        if (enteredPin.isNotEmpty()) {
+                            enteredPin = enteredPin.dropLast(1)
+                            isError = false
+                        }
+                    },
+                    onClear = {
+                        enteredPin = ""
+                        isError = false
+                    },
+                    showBiometricKey = enteredPin.isEmpty(),
+                    onBiometricClick = onDeviceUnlock,
+                    digitsOrder = digitsOrder,
+                    modifier = Modifier.staggeredEntrance(3)
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+            } else {
+                Spacer(modifier = Modifier.height(24.dp))
+                PrimaryActionButton(
+                    text = strings.deviceLockFallback,
+                    onClick = {
+                        haptics.tap()
+                        onDeviceUnlock()
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 260.dp)
+                        .staggeredEntrance(2)
+                )
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }

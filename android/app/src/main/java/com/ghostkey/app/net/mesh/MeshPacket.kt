@@ -313,7 +313,7 @@ class MeshRouter(
 ) {
     private val seenIds = LinkedHashSet<String>()
     private val storeQueue = ArrayList<Pair<Long, MeshPacket>>()
-    private val sessionOriginTag = MeshPacket.randomBytes(MeshPacket.TAG_LEN)
+    private var sessionOriginTag = MeshPacket.randomBytes(MeshPacket.TAG_LEN)
     private var signingKeyPair: KeyPair = MeshPacket.generateEphemeralSigningKeyPair()
     private val random = SecureRandom()
 
@@ -392,6 +392,7 @@ class MeshRouter(
     fun clear() {
         seenIds.clear()
         storeQueue.clear()
+        sessionOriginTag = MeshPacket.randomBytes(MeshPacket.TAG_LEN)
         signingKeyPair = MeshPacket.generateEphemeralSigningKeyPair()
     }
 

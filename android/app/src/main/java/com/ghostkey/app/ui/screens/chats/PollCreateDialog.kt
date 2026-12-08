@@ -35,9 +35,11 @@ fun PollCreateDialog(
     var options by remember { mutableStateOf(listOf("", "")) }
     var focusNewestOption by remember { mutableStateOf(false) }
     val newestOptionFocusRequester = remember { FocusRequester() }
-    val normalizedOptions = options.map(String::trim)
-    val nonBlankLower = normalizedOptions.filter(String::isNotBlank).map(String::lowercase)
-    val hasDuplicates = nonBlankLower.distinct().size != nonBlankLower.size
+    val normalizedOptions = remember(options) { options.map(String::trim) }
+    val optionCounts = remember(normalizedOptions) {
+        normalizedOptions.filter(String::isNotBlank).groupingBy(String::lowercase).eachCount()
+    }
+    val hasDuplicates = remember(optionCounts) { optionCounts.values.any { it > 1 } }
     val isValid = question.isNotBlank() &&
         normalizedOptions.size in 2..10 &&
         normalizedOptions.all(String::isNotBlank) &&
@@ -77,7 +79,7 @@ fun PollCreateDialog(
             options.forEachIndexed { index, option ->
                 val isLast = index == options.lastIndex
                 val trimmedLower = option.trim().lowercase()
-                val isDuplicate = trimmedLower.isNotEmpty() && nonBlankLower.count { it == trimmedLower } > 1
+                val isDuplicate = trimmedLower.isNotEmpty() && (optionCounts[trimmedLower] ?: 0) > 1
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = option,
@@ -89,6 +91,9 @@ fun PollCreateDialog(
                         label = { Text("${strings.pollOptionPlaceholder} ${index + 1}") },
                         singleLine = true,
                         isError = isDuplicate,
+                        supportingText = if (isDuplicate) {
+                            { Text(strings.duplicatePollOptionError, color = palette.error, fontSize = 11.sp) }
+                        } else null,
                         textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                         shape = RoundedCornerShape(14.dp),
                         keyboardOptions = KeyboardOptions(

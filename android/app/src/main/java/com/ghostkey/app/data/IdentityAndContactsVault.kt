@@ -52,9 +52,6 @@ internal class IdentityAndContactsVault(
         return contacts.toMutableList().apply { set(idx, merged) }
     }
 
-    fun dismissKeyChangeWarning(contacts: List<Contact>, dropId: String): List<Contact> =
-        contacts.map { if (it.dropId == dropId) it.copy(keyChangedWarning = false) else it }
-
     fun updateContactProfile(
         contacts: List<Contact>,
         dropId: String,
@@ -96,7 +93,7 @@ internal class IdentityAndContactsVault(
         }
         val info = runCatching { StandalonePgpEngine.parsePeerKey(armoredKey) }.getOrNull()
             ?: return Result.failure(IllegalArgumentException("Invalid PGP key in contact introduction"))
-        if (info.dropId != null && info.dropId != cleanDropId) {
+        if (info.dropId.isNullOrBlank() || info.dropId != cleanDropId) {
             return Result.failure(SecurityException("Security warning: Introduced Drop-ID does not match key!"))
         }
         if (contacts.any { it.dropId == cleanDropId || it.fingerprint == info.fingerprint }) {
@@ -104,8 +101,6 @@ internal class IdentityAndContactsVault(
         }
         val cleanAlias = GhostKeyUtils.sanitizeAlias(alias)
         val verifiedSas = myKeys?.let { StandalonePgpEngine.generateSafetyCode(it.fingerprint, info.fingerprint) }
-        val isVerified = safetyCode != null && verifiedSas != null &&
-            safetyCode.replace(" ", "") == verifiedSas.replace(" ", "")
         return Result.success(
             Contact(
                 id = cleanDropId,
@@ -113,7 +108,7 @@ internal class IdentityAndContactsVault(
                 dropId = cleanDropId,
                 publicKeyArmored = info.publicKeyArmored,
                 fingerprint = info.fingerprint,
-                isVerified = isVerified,
+                isVerified = false,
                 safetyCode = verifiedSas
             )
         )

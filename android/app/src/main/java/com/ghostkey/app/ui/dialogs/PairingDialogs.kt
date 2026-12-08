@@ -1,9 +1,6 @@
 package com.ghostkey.app.ui.dialogs
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -81,11 +78,11 @@ fun MyQrCodeDialog(
     myDropId: String,
     myFingerprint: String,
     myPublicKeyArmored: String,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
-    val context = LocalContext.current
     val haptics = rememberGhostHaptics()
 
     val contactCardJson = remember(myAlias, myDropId, myFingerprint, myPublicKeyArmored) {
@@ -181,9 +178,7 @@ fun MyQrCodeDialog(
                 text = strings.copyContactCardBtn,
                 onClick = {
                     haptics.confirm()
-                    val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clip.setPrimaryClip(ClipData.newPlainText("GhostKey Contact Card", contactCardJson))
-                    Toast.makeText(context, strings.copiedNotice, Toast.LENGTH_SHORT).show()
+                    onCopyText("GhostKey Contact Card", contactCardJson)
                 }
             )
         }
@@ -503,11 +498,22 @@ fun PairContactDialog(
                         value = customAlias,
                         onValueChange = { customAlias = it },
                         label = { Text(strings.displayNameLabel) },
+                        textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    Text("${strings.dropIdLabel}: ${card.dropId}", color = palette.textSecondary, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                    Text(
+                        text = "${strings.dropIdLabel}: ${card.dropId}",
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = LocalTextStyle.current.copy(
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textDirection = TextDirection.Ltr
+                        )
+                    )
                 }
 
                 if (sasCode != null) {
@@ -525,7 +531,11 @@ fun PairContactDialog(
                         Text(
                             text = sasCode.replace(" ", "  "),
                             color = palette.textPrimary,
-                            style = TabularMonoStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                            style = TabularMonoStyle.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                textDirection = TextDirection.Ltr
+                            ),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -550,10 +560,11 @@ fun PairContactDialog(
                     Button(
                         onClick = {
                             haptics.confirm()
+                            val cleanAlias = com.ghostkey.app.util.GhostKeyUtils.sanitizeAlias(customAlias)
                             onContactVerified(
                                 Contact(
                                     id = card.dropId,
-                                    alias = customAlias.ifBlank { card.alias },
+                                    alias = cleanAlias.ifBlank { card.alias },
                                     dropId = card.dropId,
                                     publicKeyArmored = card.publicKeyArmored,
                                     fingerprint = card.fingerprint,
@@ -562,7 +573,7 @@ fun PairContactDialog(
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = palette.onConnected),
                         modifier = Modifier
                             .weight(1.4f)
                             .height(50.dp)

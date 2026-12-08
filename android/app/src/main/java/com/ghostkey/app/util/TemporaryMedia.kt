@@ -32,9 +32,17 @@ fun shredAndDeleteFile(file: File?) {
     file.delete()
 }
 
-fun deleteTemporaryCameraMedia(uri: Uri) {
+fun isCameraCacheFile(context: Context, file: File): Boolean = runCatching {
+    val cameraRoot = File(context.cacheDir, "camera").canonicalPath + File.separator
+    file.canonicalPath.startsWith(cameraRoot)
+}.getOrDefault(false)
+
+fun deleteTemporaryCameraMedia(context: Context, uri: Uri) {
     if (uri.scheme == "file") {
-        shredAndDeleteFile(uri.path?.let(::File))
+        val file = uri.path?.let(::File) ?: return
+        if (isCameraCacheFile(context, file)) {
+            shredAndDeleteFile(file)
+        }
     }
 }
 

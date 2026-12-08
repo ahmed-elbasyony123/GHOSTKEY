@@ -75,35 +75,6 @@ internal object AppIcons {
         }
     }
 
-    val BatteryChargingFull: ImageVector by lazy {
-        materialIcon(name = "BatteryChargingFull") {
-            materialPath {
-                moveTo(15.67f, 4.0f)
-                horizontalLineTo(14.0f)
-                verticalLineTo(2.0f)
-                horizontalLineToRelative(-4.0f)
-                verticalLineToRelative(2.0f)
-                horizontalLineTo(8.33f)
-                curveTo(7.6f, 4.0f, 7.0f, 4.6f, 7.0f, 5.33f)
-                verticalLineToRelative(15.33f)
-                curveTo(7.0f, 21.4f, 7.6f, 22.0f, 8.33f, 22.0f)
-                horizontalLineToRelative(7.33f)
-                curveToRelative(0.74f, 0.0f, 1.34f, -0.6f, 1.34f, -1.33f)
-                verticalLineTo(5.33f)
-                curveTo(17.0f, 4.6f, 16.4f, 4.0f, 15.67f, 4.0f)
-                close()
-                moveTo(11.0f, 20.0f)
-                verticalLineToRelative(-5.5f)
-                horizontalLineTo(9.0f)
-                lineTo(13.0f, 7.0f)
-                verticalLineToRelative(5.5f)
-                horizontalLineToRelative(2.0f)
-                lineTo(11.0f, 20.0f)
-                close()
-            }
-        }
-    }
-
     val BugReport: ImageVector by lazy {
         materialIcon(name = "BugReport") {
             materialPath {
@@ -692,43 +663,6 @@ internal object AppIcons {
                 reflectiveCurveToRelative(0.9f, -2.0f, 2.0f, -2.0f)
                 reflectiveCurveToRelative(2.0f, 0.9f, 2.0f, 2.0f)
                 reflectiveCurveToRelative(-0.9f, 2.0f, -2.0f, 2.0f)
-                close()
-            }
-        }
-    }
-
-    val LockOpen: ImageVector by lazy {
-        materialIcon(name = "LockOpen") {
-            materialPath {
-                moveTo(12.0f, 17.0f)
-                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
-                reflectiveCurveToRelative(-0.9f, -2.0f, -2.0f, -2.0f)
-                reflectiveCurveToRelative(-2.0f, 0.9f, -2.0f, 2.0f)
-                reflectiveCurveToRelative(0.9f, 2.0f, 2.0f, 2.0f)
-                close()
-                moveTo(18.0f, 8.0f)
-                horizontalLineToRelative(-1.0f)
-                verticalLineTo(6.0f)
-                curveToRelative(0.0f, -2.76f, -2.24f, -5.0f, -5.0f, -5.0f)
-                reflectiveCurveTo(7.0f, 3.24f, 7.0f, 6.0f)
-                horizontalLineToRelative(1.9f)
-                curveToRelative(0.0f, -1.71f, 1.39f, -3.1f, 3.1f, -3.1f)
-                curveToRelative(1.71f, 0.0f, 3.1f, 1.39f, 3.1f, 3.1f)
-                verticalLineToRelative(2.0f)
-                horizontalLineTo(6.0f)
-                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
-                verticalLineToRelative(10.0f)
-                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
-                horizontalLineToRelative(12.0f)
-                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
-                verticalLineTo(10.0f)
-                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
-                close()
-                moveTo(18.0f, 20.0f)
-                horizontalLineTo(6.0f)
-                verticalLineTo(10.0f)
-                horizontalLineToRelative(12.0f)
-                verticalLineToRelative(10.0f)
                 close()
             }
         }

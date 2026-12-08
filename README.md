@@ -123,7 +123,7 @@ flowchart TD
 │   │   ├── ghostkey-core.mjs    # Crypto: OpenPGP, Wire v2, rendezvous seal/open
 │   │   ├── ghostkey-ui.mjs      # Rendering: chat bubbles, polls, media, signatures
 │   │   └── ghostkey-i18n.mjs    # Bilingual strings (EN + AR)
-│   ├── test/                    # 42 automated tests (relay, crypto, UI, e2e)
+│   ├── test/                    # 45 automated tests (relay, crypto, UI, e2e)
 │   ├── torrc                    # Tor v3 Onion Service config template
 │   └── package.json
 │
@@ -169,7 +169,7 @@ flowchart TD
 │   │       ├── components/             # OwlyMascot, MessageBubble (tails & albums), AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad (LTR-locked + scramble)
 │   │       ├── theme/                  # Light/Dark GhostKeyPalette, frosted overlays, GhostSpacing & TabularMono
 │   │       └── strings/Strings.kt      # 100% bilingual EN + AR (RTL) strings
-│   ├── app/src/test/                   # 7 Kotlin test suites
+│   ├── app/src/test/                   # 9 Kotlin test suites
 │   └── build.gradle.kts                # Release signing + CI versionCode injection
 │
 ├── docs/ARCHITECTURE.md         # Cryptographic architecture & threat model
@@ -187,7 +187,7 @@ flowchart TD
 ```bash
 cd server
 npm install
-npm test    # Runs 42 automated unit, integration & e2e tests
+npm test    # Runs 45 automated unit, integration & e2e tests
 npm start   # Binds to 127.0.0.1:8765 (serves API + Web Console)
 ```
 
@@ -262,14 +262,14 @@ flowchart LR
 Every push to `main` automatically:
 1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
 2. Builds Arti Tor engine (Rust → `libarti_mobile.so` for arm64-v8a, cached)
-3. Runs Kotlin unit tests (8 test suites: crypto, wire format, polls, contacts, mesh, utils, rendezvous, localization)
+3. Runs Kotlin unit tests (9 test suites: crypto, wire format, polls, reactions, contacts, mesh, utils, rendezvous, localization)
 4. Decodes the release keystore from GitHub Secrets
 5. Builds R8-shrunk release APK signed with a **stable RSA-4096 keystore**
 6. Auto-increments patch version / `versionCode` and publishes a GitHub Release
 
 ### Server Auto-Deploy
 Every push to `main` that changes `server/`:
-1. Runs 42 server tests (relay, crypto, web console, e2e)
+1. Runs 45 server tests (relay, crypto, web console, e2e)
 2. Syncs files to the production Tor onion host via SSH/rsync
 3. Installs production dependencies and restarts the relay service
 4. Verifies the relay is healthy (`/api/v2/ping`)
@@ -286,6 +286,7 @@ All messages use a unified JSON envelope with version tagging and random padding
 | `media` | Image, video, file, or Opus audio attachment (Base64, up to 15 MB raw) |
 | `poll` | Encrypted poll question with 2–10 options |
 | `poll_vote` | Signed poll vote linked to `pollId` and `optionId` |
+| `reaction` | Encrypted emoji reaction toggle on a message (`targetMsgId`, `emoji`) |
 | `group_invite` | Group invitation (`groupDropId`, `sharedKey`, optional member roster) |
 | `group_control` | Key rotation (`key_rotate`) or leave notifications |
 | `introduction` | Third-party contact introduction with safety code |
@@ -319,7 +320,7 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 | **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
 | **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity. |
-| **Testing** | ✅ 43/43 Server + 9 Android test suites | Automated CI on every push. |
+| **Testing** | ✅ 45/45 Server + 9 Android test suites | Automated CI on every push. |
 
 ---
 

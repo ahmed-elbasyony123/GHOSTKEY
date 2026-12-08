@@ -2,6 +2,8 @@ package com.ghostkey.app.ui.dialogs
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -84,47 +86,54 @@ fun CreateGroupDialog(
                     }
                 }
 
-                contacts.forEach { contact ->
-                    val isSelected = selectedDropIds.contains(contact.dropId)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isSelected) palette.selectionHighlight else palette.surface)
-                            .toggleable(
-                                value = isSelected,
-                                role = Role.Checkbox,
-                                onValueChange = { checked ->
-                                    haptics.tick()
-                                    if (checked) selectedDropIds.add(contact.dropId)
-                                    else selectedDropIds.remove(contact.dropId)
-                                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(contacts, key = { it.dropId }) { contact ->
+                        val isSelected = selectedDropIds.contains(contact.dropId)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isSelected) palette.selectionHighlight else palette.surface)
+                                .toggleable(
+                                    value = isSelected,
+                                    role = Role.Checkbox,
+                                    onValueChange = { checked ->
+                                        haptics.tick()
+                                        if (checked) selectedDropIds.add(contact.dropId)
+                                        else selectedDropIds.remove(contact.dropId)
+                                    }
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            AvatarView(
+                                title = contact.alias,
+                                seed = contact.dropId,
+                                avatarBase64 = contact.avatarBase64,
+                                isVerifiedRing = contact.isVerified,
+                                size = 38.dp
                             )
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        AvatarView(
-                            title = contact.alias,
-                            seed = contact.dropId,
-                            avatarBase64 = contact.avatarBase64,
-                            isVerifiedRing = contact.isVerified,
-                            size = 38.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(contact.alias, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                "${contact.dropId.take(10)}...",
-                                color = palette.textSecondary,
-                                fontSize = 11.sp,
-                                style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.alias, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${contact.dropId.take(10)}...",
+                                    color = palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr)
+                                )
+                            }
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = null,
+                                colors = CheckboxDefaults.colors(checkedColor = palette.accent)
                             )
                         }
-                        Checkbox(
-                            checked = isSelected,
-                            onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = palette.accent)
-                        )
                     }
                 }
             } else {
@@ -144,7 +153,7 @@ fun CreateGroupDialog(
             onClick = {
                 if (groupName.isBlank()) {
                     haptics.reject()
-                    errorText = strings.groupNameLabel
+                    errorText = strings.groupNameRequiredError
                     return@PrimaryActionButton
                 }
                 haptics.confirm()

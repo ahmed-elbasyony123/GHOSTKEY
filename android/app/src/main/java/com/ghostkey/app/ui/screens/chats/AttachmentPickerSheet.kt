@@ -114,6 +114,7 @@ fun AttachmentPickerSheet(
     var hasMediaAccess by remember { mutableStateOf(hasMediaAccess(context)) }
     var assets by remember { mutableStateOf<List<GalleryAsset>>(emptyList()) }
     var selectedUris by remember { mutableStateOf(emptyList<Uri>()) }
+    var capturedCameraUris by remember { mutableStateOf(emptySet<Uri>()) }
     var captionText by remember { mutableStateOf("") }
     var selectedAlbum by remember { mutableStateOf(strings.attachmentAllMedia) }
     var albumMenuExpanded by remember { mutableStateOf(false) }
@@ -156,7 +157,8 @@ fun AttachmentPickerSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = {
-            selectedUris.forEach(::deleteTemporaryCameraMedia)
+            capturedCameraUris.forEach { deleteTemporaryCameraMedia(context, it) }
+            capturedCameraUris = emptySet()
             onDismiss()
         },
         sheetState = sheetState,
@@ -175,9 +177,10 @@ fun AttachmentPickerSheet(
                 onCaptured = { uri ->
                     if (selectedUris.size < MAX_MEDIA_SELECTION) {
                         selectedUris = selectedUris + uri
+                        capturedCameraUris = capturedCameraUris + uri
                         showSelectionLimit = false
                     } else {
-                        deleteTemporaryCameraMedia(uri)
+                        deleteTemporaryCameraMedia(context, uri)
                         showSelectionLimit = true
                     }
                     showCamera = false
@@ -388,7 +391,7 @@ fun AttachmentPickerSheet(
                                             mediaPermissionLauncher.launch(mediaPermissions())
                                         }
                                     ) {
-                                        Text(strings.attachmentAllMedia, color = palette.textPrimary)
+                                        Text(strings.allowMediaAccessBtn, color = palette.textPrimary)
                                     }
                                     TextButton(
                                         onClick = {
@@ -519,7 +522,10 @@ fun AttachmentPickerSheet(
                             },
                             onRemove = { uri ->
                                 haptics.tick()
-                                deleteTemporaryCameraMedia(uri)
+                                if (uri in capturedCameraUris) {
+                                    deleteTemporaryCameraMedia(context, uri)
+                                    capturedCameraUris = capturedCameraUris - uri
+                                }
                                 selectedUris = selectedUris - uri
                             }
                         )
@@ -575,6 +581,7 @@ fun AttachmentPickerSheet(
                                         val uris = selectedUris
                                         val cap = captionText
                                         selectedUris = emptyList()
+                                        capturedCameraUris = emptySet()
                                         captionText = ""
                                         onSendMedia(uris, cap)
                                         onDismiss()
@@ -907,8 +914,10 @@ private fun SelectedMediaStrip(
 @Composable
 private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val palette = GhostTheme.colors
     val cacheKey = remember(uri) { "thumb_${uri}" }
     val cached = remember(cacheKey) { GhostBitmapCache.get(cacheKey) }
+    var loadDone by remember(uri) { mutableStateOf(cached != null) }
     val imageBitmap by produceState(initialValue = cached, uri) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
@@ -916,6 +925,7 @@ private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modi
                     GhostBitmapCache.put(cacheKey, it)
                 }
             }
+            loadDone = true
         }
     }
     if (imageBitmap != null) {
@@ -925,11 +935,23 @@ private fun MediaThumbnail(uri: Uri, isVideo: Boolean, modifier: Modifier = Modi
             contentScale = ContentScale.Crop,
             modifier = modifier
         )
-    } else {
+    } else if (!loadDone) {
         Box(modifier.ghostShimmer(), contentAlignment = Alignment.Center) {
             if (isVideo) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
             }
+        }
+    } else {
+        Box(
+            modifier = modifier.background(palette.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isVideo) Icons.Default.PlayArrow else AppIcons.AttachFile,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }

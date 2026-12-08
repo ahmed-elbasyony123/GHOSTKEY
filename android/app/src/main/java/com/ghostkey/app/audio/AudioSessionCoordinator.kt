@@ -2,13 +2,16 @@ package com.ghostkey.app.audio
 
 import android.content.Context
 import android.os.SystemClock
+import com.ghostkey.app.util.shredAndDeleteFile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class AudioRecordingState(
     val isRecording: Boolean = false,
@@ -48,14 +51,39 @@ internal class AudioSessionCoordinator(
         return true
     }
 
-    fun stopRecording(): AudioRecordResult? {
+    fun stopRecording(onResult: (AudioRecordResult) -> Unit) {
         resetRecordingState()
-        return recorder.stopRecording()
+        val pending = recorder.stopAndDetachFile() ?: return
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val file = pending.file
+                    if (!file.exists() || file.length() == 0L || pending.durationMs < 500L) {
+                        null
+                    } else {
+                        AudioRecordResult(
+                            bytes = file.readBytes(),
+                            mimeType = pending.mimeType,
+                            filename = pending.filename,
+                            durationMs = pending.durationMs
+                        )
+                    }
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    shredAndDeleteFile(pending.file)
+                }
+            }
+            if (result != null) onResult(result)
+        }
     }
 
     fun cancelRecording() {
         resetRecordingState()
-        recorder.cancelRecording()
+        val pendingFile = recorder.cancelRecording(shredSync = false)
+        if (pendingFile != null) {
+            scope.launch(Dispatchers.IO) { shredAndDeleteFile(pendingFile) }
+        }
     }
 
     private fun resetRecordingState() {

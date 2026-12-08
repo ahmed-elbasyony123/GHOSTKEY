@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.net.URI
 import java.net.NetworkInterface
 import java.security.MessageDigest
 import java.time.Instant
@@ -23,21 +24,26 @@ internal object GhostKeyUtils {
     fun sanitizeAlias(raw: String?, maxLen: Int = 64): String =
         raw?.trim()?.replace(ALIAS_CONTROL_CHARS, "")?.take(maxLen)?.trim().orEmpty()
 
+    private fun isOnionOrLoopbackHost(host: String): Boolean {
+        val h = host.trim().lowercase(Locale.US)
+        return h.endsWith(".onion") || h == "127.0.0.1" || h == "localhost" || h == "10.0.2.2" || h == "::1" || h == "[::1]"
+    }
+
     fun sanitizeRelayUrl(url: String): String {
         var clean = url.trim().trimEnd('/')
-        if (clean.isNotEmpty() && !clean.startsWith("http://") && !clean.startsWith("https://")) {
-            clean = if (
-                clean.contains(".onion", ignoreCase = true) ||
-                clean.startsWith("127.0.0.1") ||
-                clean.startsWith("localhost") ||
-                clean.startsWith("10.0.2.2")
-            ) {
-                "http://$clean"
-            } else {
-                "https://$clean"
-            }
+        if (clean.isEmpty()) return ""
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            val hostPart = clean.substringBefore('/').substringBefore(':')
+            clean = if (isOnionOrLoopbackHost(hostPart)) "http://$clean" else "https://$clean"
         }
-        return clean
+        val parsed = runCatching { URI(clean) }.getOrNull() ?: return ""
+        val scheme = parsed.scheme?.lowercase(Locale.US) ?: return ""
+        val host = parsed.host ?: return ""
+        return when (scheme) {
+            "https" -> clean
+            "http" -> if (isOnionOrLoopbackHost(host)) clean else ""
+            else -> ""
+        }
     }
 
     fun formatDurationMmSs(ms: Long): String {

@@ -164,12 +164,11 @@ internal fun IdentityRelayStep(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .staggeredEntrance(2),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = {
@@ -177,7 +176,8 @@ internal fun IdentityRelayStep(
                         onTestRelay()
                     },
                     enabled = relayUrl.isNotBlank() && relayTestState !is RelayTestState.Testing,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     if (relayTestState is RelayTestState.Testing) {
                         CircularProgressIndicator(
@@ -195,11 +195,11 @@ internal fun IdentityRelayStep(
                 AnimatedContent(
                     targetState = relayTestState,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.9f, animationSpec = GhostSprings.Bouncy)) togetherWith
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = GhostSprings.Bouncy)) togetherWith
                             fadeOut(tween(120))
                     },
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .shakeOnError(relayTestState is RelayTestState.Failed, key = relayTestState),
                     label = "RelayTestResult"
                 ) { testState ->
@@ -207,11 +207,11 @@ internal fun IdentityRelayStep(
                         is RelayTestState.Success -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.connected, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${strings.connectionOkPrefix} (${testState.latencyMs} ms)",
+                                    text = "${strings.connectionOkPrefix} (${testState.latencyMs} ${strings.latencyMsUnit})",
                                     color = palette.connected,
-                                    fontSize = 12.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -219,12 +219,13 @@ internal fun IdentityRelayStep(
                         is RelayTestState.Failed -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "${strings.connectionFailedPrefix}: ${testState.reason}",
                                     color = palette.error,
-                                    fontSize = 12.sp,
-                                    maxLines = 2
+                                    fontSize = 12.5.sp,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
                         }

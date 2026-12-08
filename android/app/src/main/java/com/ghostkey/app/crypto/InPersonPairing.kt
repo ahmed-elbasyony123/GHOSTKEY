@@ -5,11 +5,12 @@ import androidx.camera.core.ImageProxy
 import com.ghostkey.app.util.GhostKeyUtils
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
-import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONObject
 
@@ -66,7 +67,7 @@ object InPersonPairing {
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             val source = RGBLuminanceSource(width, height, pixels)
             val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-            val result = MultiFormatReader().decode(binaryBitmap)
+            val result = QRCodeReader().decode(binaryBitmap)
             result.text
         } catch (_: Exception) {
             null
@@ -98,9 +99,8 @@ object InPersonPairing {
                 false
             )
             val binaryBitmap = BinaryBitmap(HybridBinarizer(source))
-            val hints = mapOf(com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))
-            val reader = MultiFormatReader().apply { setHints(hints) }
-            val result = reader.decodeWithState(binaryBitmap)
+            val hints = mapOf(DecodeHintType.TRY_HARDER to true)
+            val result = QRCodeReader().decode(binaryBitmap, hints)
             result.text
         } catch (_: Exception) {
             null

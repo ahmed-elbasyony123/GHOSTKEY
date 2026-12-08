@@ -12,8 +12,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +49,6 @@ internal fun MainApp(
     val state by viewModel.uiState.collectAsState()
     val summaries by viewModel.chatSummaries.collectAsState()
     val activeMessages by viewModel.activeChatMessages.collectAsState()
-    val allMessages by viewModel.messages.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
     val toastState = rememberGhostToastState()
     val slideSign = rtlSlideSign()
@@ -239,6 +240,10 @@ internal fun MainApp(
                                 toastState.show(strings.copiedNotice)
                             }
                         },
+                        onCopyText = { label, value ->
+                            viewModel.copyToClipboard(label, value)
+                            toastState.show(strings.copiedNotice)
+                        },
                         onGenerateNewKey = { showNewIdentityConfirm = true },
                         onExportBackup = viewModel::exportEncryptedBackup,
                         onImportBackup = viewModel::importEncryptedBackup,
@@ -290,12 +295,29 @@ internal fun MainApp(
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            NavigationIsland(
-                currentScreen = state.navScreen,
-                onSelect = viewModel::navigateTo,
-                unreadChatsCount = unreadChatsCount,
-                torAlertDot = torAlertDot
-            )
+            val bg = GhostTheme.colors.background
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to androidx.compose.ui.graphics.Color.Transparent,
+                                0.35f to bg.copy(alpha = 0.84f),
+                                0.72f to bg.copy(alpha = 0.98f),
+                                1.0f to bg
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                NavigationIsland(
+                    currentScreen = state.navScreen,
+                    onSelect = viewModel::navigateTo,
+                    unreadChatsCount = unreadChatsCount,
+                    torAlertDot = torAlertDot
+                )
+            }
         }
 
         GhostToastHost(
@@ -333,7 +355,7 @@ internal fun MainApp(
             safetyNumber = if (myKeys != null && peerFp.isNotBlank()) {
                 StandalonePgpEngine.generateSafetyCode(myKeys.fingerprint, peerFp)
             } else {
-                "NO PEER SELECTED"
+                strings.noPeerSelected
             },
             recipientFingerprint = peerFp,
             isPeerVerified = activeContact?.isVerified ?: false,
@@ -377,6 +399,10 @@ internal fun MainApp(
             myDropId = myKeysForQr.dropId,
             myFingerprint = myKeysForQr.fingerprint,
             myPublicKeyArmored = myKeysForQr.publicKeyArmored,
+            onCopyText = { label, value ->
+                viewModel.copyToClipboard(label, value)
+                toastState.show(strings.copiedNotice)
+            },
             onDismiss = { viewModel.setShowMyQrDialog(false) }
         )
     }
@@ -419,6 +445,10 @@ internal fun MainApp(
             state = state.offlineShareState,
             onStartSharing = viewModel::startOfflineApkSharing,
             onStopSharing = viewModel::stopOfflineApkSharing,
+            onCopyText = { label, value ->
+                viewModel.copyToClipboard(label, value)
+                toastState.show(strings.copiedNotice)
+            },
             onDismiss = { showOfflineShareDialog = false }
         )
     }

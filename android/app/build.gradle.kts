@@ -8,10 +8,10 @@ android {
     namespace = "com.ghostkey.app"
     compileSdk = 34
 
-    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 29
+    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 114
     val ciVersionName = (project.findProperty("versionName") as? String)
         ?.takeIf { it.isNotBlank() }
-        ?: "3.0.1"
+        ?: "3.0.5"
 
     signingConfigs {
         create("release") {
@@ -85,6 +85,8 @@ android {
             excludes += "META-INF/*.kotlin_module"
             excludes += "org/bouncycastle/pqc/**"
             excludes += "org/bouncycastle/x509/**"
+            excludes += "okhttp3/internal/publicsuffix/publicsuffixes.gz"
+            excludes += "kotlin/**/*.kotlin_builtins"
         }
     }
 }
@@ -103,7 +105,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
 
     // Standalone Embedded OpenPGP Engine (Bouncy Castle)
     implementation("org.bouncycastle:bcpg-jdk18on:1.78.1")

@@ -28,9 +28,6 @@ object MeshPermissions {
         )
     }
 
-    fun requiredAllMeshPermissions(): List<String> =
-        (requiredBlePermissions() + requiredWifiDirectPermissions()).distinct()
-
     fun hasBlePermissions(context: Context): Boolean =
         requiredBlePermissions().all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED

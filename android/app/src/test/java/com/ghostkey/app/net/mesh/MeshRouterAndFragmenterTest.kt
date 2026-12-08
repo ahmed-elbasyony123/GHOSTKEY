@@ -63,6 +63,12 @@ class MeshRouterAndFragmenterTest {
         val stale = senderRouter.createOutgoingPacket(targetDrop, "stale".toByteArray(), nowMs = now - 600_000L)
         val staleDecision = receiverRouter.onIncomingBytes(stale.encode(), myDropId = targetDrop, nowMs = now)
         assertFalse(staleDecision.deliverLocally)
+
+        // clear() rotates sessionOriginTag
+        val beforeClearTag = senderRouter.currentOriginTag
+        senderRouter.clear()
+        val afterClearTag = senderRouter.currentOriginTag
+        assertFalse(beforeClearTag.contentEquals(afterClearTag))
     }
 
     @Test

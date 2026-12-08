@@ -32,7 +32,9 @@ class GhostKeyUtilsTest {
     fun sanitizers_stripControlCharsAndDefaultScheme() {
         assertEquals("Alice", GhostKeyUtils.sanitizeAlias("  Alice\n<>\t\u202E  "))
         assertEquals("http://abc123.onion", GhostKeyUtils.sanitizeRelayUrl("abc123.onion/"))
+        assertEquals("http://127.0.0.1:8080", GhostKeyUtils.sanitizeRelayUrl("http://127.0.0.1:8080/"))
         assertEquals("https://relay.example.com", GhostKeyUtils.sanitizeRelayUrl("relay.example.com/"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://clearnet.example.com"))
         assertEquals(4, GhostKeyUtils.calculateInSampleSize(4000, 3000, 1024))
     }
 

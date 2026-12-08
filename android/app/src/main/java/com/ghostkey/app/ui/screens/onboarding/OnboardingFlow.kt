@@ -137,26 +137,9 @@ fun OnboardingFlow(
         enabled = step == 0 || isGeneratingKey,
         min = 0.95f,
         max = 1.07f,
-        durationMs = 1300,
+        durationMs = 1500,
         label = "StageHaloInner"
     )
-    val infinite = rememberInfiniteTransition(label = "KeygenSpin")
-    val ringRotation by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
-        label = "KeygenOrbit"
-    )
-
-    BackHandler(enabled = step > 0 && !isGeneratingKey) {
-        if (step == 2 && pinFirst != null) {
-            pinFirst = null
-            pinInput = ""
-            pinMismatchError = false
-        } else {
-            step = (step - 1).coerceAtLeast(0)
-        }
-    }
 
     Scaffold(
         containerColor = palette.background
@@ -184,21 +167,22 @@ fun OnboardingFlow(
                     val langInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
+                            .heightIn(min = 44.dp)
                             .pressBounce(langInteraction, pressedScale = 0.92f)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .background(palette.surface)
-                            .border(1.dp, palette.divider, RoundedCornerShape(20.dp))
+                            .border(1.dp, palette.divider, RoundedCornerShape(22.dp))
                             .clickable(interactionSource = langInteraction, indication = null) {
                                 haptics.tick()
                                 val next = if (language == AppLanguage.EN) AppLanguage.AR else AppLanguage.EN
                                 onToggleLanguage(next)
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = ExtraIcons.Language,
-                            contentDescription = "Language",
+                            contentDescription = strings.languageToggleLabel,
                             tint = palette.accent,
                             modifier = Modifier.size(16.dp)
                         )
@@ -318,7 +302,6 @@ fun OnboardingFlow(
                             .graphicsLayer {
                                 scaleX = innerHalo
                                 scaleY = innerHalo
-                                if (isGeneratingKey) rotationZ = ringRotation
                             }
                             .clip(CircleShape)
                             .background(palette.accent.copy(alpha = 0.11f))

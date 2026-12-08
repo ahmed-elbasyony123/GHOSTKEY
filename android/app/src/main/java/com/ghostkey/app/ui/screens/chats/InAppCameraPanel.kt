@@ -216,13 +216,23 @@ fun InAppCameraPanel(
                     .build()
                 val videoCapture = VideoCapture.withOutput(recorder)
                 provider.unbindAll()
-                val camera = provider.bindToLifecycle(
-                    lifecycleOwner,
-                    selector,
-                    preview,
-                    imageCapture,
-                    videoCapture
-                )
+                val camera = try {
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        selector,
+                        preview,
+                        imageCapture,
+                        videoCapture
+                    )
+                } catch (_: IllegalArgumentException) {
+                    // Fallback for LEGACY/LIMITED Camera2 devices that only support 2 concurrent surfaces
+                    provider.unbindAll()
+                    if (isVideoMode) {
+                        provider.bindToLifecycle(lifecycleOwner, selector, preview, videoCapture)
+                    } else {
+                        provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+                    }
+                }
                 boundCameraState.value = camera
                 cameraProviderState.value = provider
                 imageCaptureState.value = imageCapture
@@ -343,9 +353,9 @@ fun InAppCameraPanel(
                             else -> ExtraIcons.FlashOff
                         },
                         contentDescription = when (flashMode) {
-                            ImageCapture.FLASH_MODE_ON -> "Flash on"
-                            ImageCapture.FLASH_MODE_AUTO -> "Flash auto"
-                            else -> "Flash off"
+                            ImageCapture.FLASH_MODE_ON -> strings.flashOnLabel
+                            ImageCapture.FLASH_MODE_AUTO -> strings.flashAutoLabel
+                            else -> strings.flashOffLabel
                         },
                         tint = if (flashMode == ImageCapture.FLASH_MODE_OFF) palette.textSecondary else palette.accent
                     )
@@ -452,33 +462,39 @@ fun InAppCameraPanel(
             animationSpec = tween(200),
             label = "ShutterBg"
         )
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(
-                onClick = {
-                    haptics.tick()
-                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                        CameraSelector.LENS_FACING_FRONT
-                    } else {
-                        CameraSelector.LENS_FACING_BACK
-                    }
-                },
-                enabled = !isRecording,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(palette.surfaceVariant)
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Icon(
-                    imageVector = AppIcons.FlipCamera,
-                    contentDescription = strings.attachmentTakePhoto,
-                    tint = if (!isRecording) palette.textPrimary else palette.textTertiary,
-                    modifier = Modifier.graphicsLayer { rotationY = flipRotation }
-                )
+                IconButton(
+                    onClick = {
+                        haptics.tick()
+                        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                            CameraSelector.LENS_FACING_FRONT
+                        } else {
+                            CameraSelector.LENS_FACING_BACK
+                        }
+                    },
+                    enabled = !isRecording,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(palette.surfaceVariant)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.FlipCamera,
+                        contentDescription = strings.flipCameraLabel,
+                        tint = if (!isRecording) palette.textPrimary else palette.textTertiary,
+                        modifier = Modifier.graphicsLayer { rotationY = flipRotation }
+                    )
+                }
             }
 
             if (isVideoMode) {
@@ -490,7 +506,6 @@ fun InAppCameraPanel(
                     enabled = cameraReady,
                     interactionSource = shutterInteraction,
                     modifier = Modifier
-                        .align(Alignment.Center)
                         .size(68.dp)
                         .pressBounce(shutterInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
@@ -531,7 +546,6 @@ fun InAppCameraPanel(
                     enabled = cameraReady,
                     interactionSource = shutterInteraction,
                     modifier = Modifier
-                        .align(Alignment.Center)
                         .size(68.dp)
                         .pressBounce(shutterInteraction, pressedScale = 0.88f)
                         .clip(CircleShape)
@@ -542,47 +556,53 @@ fun InAppCameraPanel(
             }
 
             // Thumb-zone Photo / Video mode pill
-            Row(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(palette.surfaceVariant)
-                    .padding(3.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (!isVideoMode) palette.accent else Color.Transparent)
-                        .clickable(enabled = !isRecording) {
-                            haptics.tick()
-                            isVideoMode = false
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(palette.surfaceVariant)
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        strings.attachmentPhotoMode,
-                        color = if (!isVideoMode) palette.accentText else palette.textSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (isVideoMode) palette.accent else Color.Transparent)
-                        .clickable(enabled = !isRecording) {
-                            haptics.tick()
-                            isVideoMode = true
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        strings.attachmentVideoMode,
-                        color = if (isVideoMode) palette.accentText else palette.textSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (!isVideoMode) palette.accent else Color.Transparent)
+                            .clickable(enabled = !isRecording) {
+                                haptics.tick()
+                                isVideoMode = false
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            strings.attachmentPhotoMode,
+                            color = if (!isVideoMode) palette.accentText else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isVideoMode) palette.accent else Color.Transparent)
+                            .clickable(enabled = !isRecording) {
+                                haptics.tick()
+                                isVideoMode = true
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            strings.attachmentVideoMode,
+                            color = if (isVideoMode) palette.accentText else palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

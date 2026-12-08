@@ -56,55 +56,69 @@ fun PinCodeBoxes(
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
+    val count = pinLength.coerceAtLeast(1)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            modifier = modifier.shakeOnError(isError, key = errorKey),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "$enteredLength / $count"
+                },
+            contentAlignment = Alignment.Center
         ) {
-            for (i in 0 until pinLength) {
-                val isFilled = i < enteredLength
-                val isActive = i == enteredLength && !isError
-                val borderColor by animateColorAsState(
-                    targetValue = when {
-                        isError -> palette.error
-                        isActive -> palette.accent
-                        isFilled -> palette.textPrimary
-                        else -> palette.divider
-                    },
-                    label = "PinBoxBorder"
-                )
-                val boxScale by animateFloatAsState(
-                    targetValue = if (isActive) 1.07f else 1f,
-                    animationSpec = GhostSprings.Bouncy,
-                    label = "PinBoxScale"
-                )
-                Box(
-                    modifier = Modifier
-                        .size(width = 40.dp, height = 48.dp)
-                        .graphicsLayer {
-                            scaleX = boxScale
-                            scaleY = boxScale
-                        }
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isActive) palette.accentSoft else palette.surface)
-                        .border(if (isActive || isError) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isFilled,
-                        enter = scaleIn(
-                            initialScale = 0.2f,
-                            animationSpec = GhostSprings.Bouncy
-                        ) + fadeIn(),
-                        exit = scaleOut(targetScale = 0.2f) + fadeOut()
+            val spacing = if (count >= 7) 6.dp else 10.dp
+            val maxBoxWidth = ((maxWidth - spacing * (count - 1)) / count).coerceIn(28.dp, 42.dp)
+            val boxHeight = (maxBoxWidth * 1.2f).coerceIn(38.dp, 50.dp)
+            val dotSize = if (maxBoxWidth < 34.dp) 10.dp else 12.dp
+            Row(
+                modifier = Modifier.shakeOnError(isError, key = errorKey),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0 until count) {
+                    val isFilled = i < enteredLength
+                    val isActive = i == enteredLength && !isError
+                    val borderColor by animateColorAsState(
+                        targetValue = when {
+                            isError -> palette.error
+                            isActive -> palette.accent
+                            isFilled -> palette.textPrimary
+                            else -> palette.divider
+                        },
+                        label = "PinBoxBorder"
+                    )
+                    val boxScale by animateFloatAsState(
+                        targetValue = if (isActive) 1.06f else 1f,
+                        animationSpec = GhostSprings.Bouncy,
+                        label = "PinBoxScale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = maxBoxWidth, height = boxHeight)
+                            .graphicsLayer {
+                                scaleX = boxScale
+                                scaleY = boxScale
+                            }
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isActive) palette.accentSoft else palette.surface)
+                            .border(if (isActive || isError) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(if (isError) palette.error else palette.textPrimary)
-                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isFilled,
+                            enter = scaleIn(
+                                initialScale = 0.2f,
+                                animationSpec = GhostSprings.Bouncy
+                            ) + fadeIn(),
+                            exit = scaleOut(targetScale = 0.2f) + fadeOut()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(dotSize)
+                                    .clip(CircleShape)
+                                    .background(if (isError) palette.error else palette.textPrimary)
+                            )
+                        }
                     }
                 }
             }
@@ -128,7 +142,8 @@ fun InAppNumericKeypad(
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
-    val cancelLabel = GhostTheme.strings.cancelBtn
+    val strings = GhostTheme.strings
+    val clearLabel = strings.clearKeyLabel
     val haptics = rememberGhostHaptics()
     val digits = remember(digitsOrder) {
         if (digitsOrder != null && digitsOrder.size == 10) digitsOrder
@@ -211,7 +226,7 @@ fun InAppNumericKeypad(
                                 }
                                 .semantics {
                                     if (key == "C") {
-                                        contentDescription = cancelLabel
+                                        contentDescription = clearLabel
                                     }
                                 },
                             contentAlignment = Alignment.Center
@@ -219,21 +234,21 @@ fun InAppNumericKeypad(
                             when (key) {
                                 "DEL" -> Icon(
                                     imageVector = AppIcons.Backspace,
-                                    contentDescription = "Backspace",
+                                    contentDescription = strings.backspaceLabel,
                                     tint = palette.textSecondary,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 "BIO" -> Icon(
                                     imageVector = AppIcons.Fingerprint,
-                                    contentDescription = GhostTheme.strings.deviceLockFallback,
+                                    contentDescription = strings.deviceLockFallback,
                                     tint = palette.accent,
                                     modifier = Modifier.size(26.dp)
                                 )
                                 else -> Text(
-                                    text = key,
+                                    text = if (key == "C") strings.clearKeyShort else key,
                                     color = if (key == "C") palette.textSecondary else palette.textPrimary,
-                                    fontSize = if (key == "C") 18.sp else 24.sp,
-                                    fontWeight = if (key == "C") FontWeight.Medium else FontWeight.SemiBold,
+                                    fontSize = if (key == "C") 16.sp else 24.sp,
+                                    fontWeight = if (key == "C") FontWeight.SemiBold else FontWeight.SemiBold,
                                     fontFamily = FontFamily.SansSerif
                                 )
                             }

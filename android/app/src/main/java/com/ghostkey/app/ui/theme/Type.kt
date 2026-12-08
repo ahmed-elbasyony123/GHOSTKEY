@@ -7,16 +7,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Canonical spacing scale across all GhostKey screens and sheets. */
-object GhostSpacing {
-    val xs = 4.dp
-    val sm = 8.dp
-    val md = 12.dp
-    val lg = 16.dp
-    val xl = 24.dp
-    val xxl = 32.dp
-}
-
 /** Canonical corner-radius scale across cards, bubbles, sheets, and pills. */
 object GhostRadii {
     val xs = 8.dp
@@ -27,22 +17,55 @@ object GhostRadii {
     val pill = 32.dp
 }
 
+/**
+ * Complete Material 3 typography scale tuned for crisp bilingual (EN + AR) legibility
+ * with generous line-heights that prevent Arabic ascender/descender clipping.
+ */
 val GhostTypography = Typography(
-    displaySmall = TextStyle(
-        fontSize = 30.sp,
+    displayLarge = TextStyle(
+        fontSize = 44.sp,
         fontWeight = FontWeight.Bold,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.5).sp
+        lineHeight = 52.sp
+    ),
+    displayMedium = TextStyle(
+        fontSize = 36.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 44.sp
+    ),
+    displaySmall = TextStyle(
+        fontSize = 28.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 36.sp
+    ),
+    headlineLarge = TextStyle(
+        fontSize = 26.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 34.sp
+    ),
+    headlineMedium = TextStyle(
+        fontSize = 24.sp,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 32.sp
     ),
     headlineSmall = TextStyle(
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 30.sp
     ),
-    titleMedium = TextStyle(
-        fontSize = 18.sp,
+    titleLarge = TextStyle(
+        fontSize = 20.sp,
         fontWeight = FontWeight.SemiBold,
-        lineHeight = 25.sp
+        lineHeight = 28.sp
+    ),
+    titleMedium = TextStyle(
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 24.sp
+    ),
+    titleSmall = TextStyle(
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 21.sp
     ),
     bodyLarge = TextStyle(
         fontSize = 16.sp,
@@ -52,30 +75,28 @@ val GhostTypography = Typography(
     bodyMedium = TextStyle(
         fontSize = 14.sp,
         fontWeight = FontWeight.Normal,
-        lineHeight = 20.sp
+        lineHeight = 21.sp
     ),
     bodySmall = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.Normal,
-        lineHeight = 17.sp
+        lineHeight = 18.sp
+    ),
+    labelLarge = TextStyle(
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 20.sp
     ),
     labelMedium = TextStyle(
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
-        lineHeight = 15.sp
+        lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
-        lineHeight = 13.sp
+        lineHeight = 14.sp
     )
-)
-
-val MonoSmallStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
-    fontSize = 12.sp,
-    fontWeight = FontWeight.Normal,
-    lineHeight = 17.sp
 )
 
 val TabularMonoStyle = TextStyle(

@@ -1,12 +1,13 @@
 package com.ghostkey.app.audio
 
-import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
+import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class PlaybackState(
     val activeMessageId: String? = null,
@@ -19,37 +20,13 @@ data class PlaybackState(
 }
 
 /**
- * In-memory MediaDataSource to stream audio bytes directly from RAM into MediaPlayer.
- * Zero bytes are written to disk, achieving maximum anti-forensics.
- */
-class MemoryAudioDataSource(private var data: ByteArray) : MediaDataSource() {
-
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position >= data.size) return -1
-        val remaining = data.size - position.toInt()
-        val toRead = minOf(size, remaining)
-        System.arraycopy(data, position.toInt(), buffer, offset, toRead)
-        return toRead
-    }
-
-    override fun getSize(): Long = data.size.toLong()
-
-    override fun close() {
-        // No-op
-    }
-
-    fun zeroOut() {
-        data.fill(0)
-    }
-}
-
-/**
  * Manages audio playback for encrypted voice notes in RAM.
  */
 class AudioPlayerManager {
 
     private var mediaPlayer: MediaPlayer? = null
-    private var currentDataSource: MemoryAudioDataSource? = null
+    private var currentDataSource: MemoryMediaDataSource? = null
+    private var currentAudioBytes: ByteArray? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private val _playbackState = MutableStateFlow(PlaybackState())
@@ -95,8 +72,9 @@ class AudioPlayerManager {
         stop()
 
         try {
-            val dataSource = MemoryAudioDataSource(audioBytes)
+            val dataSource = MemoryMediaDataSource(audioBytes)
             currentDataSource = dataSource
+            currentAudioBytes = audioBytes
 
             val player = MediaPlayer()
             player.setDataSource(dataSource)
@@ -130,9 +108,11 @@ class AudioPlayerManager {
     fun seekTo(messageId: String, fraction: Float) {
         if (_playbackState.value.activeMessageId != messageId) return
         val player = mediaPlayer ?: return
-        val targetMs = (fraction * player.duration).toInt().coerceIn(0, player.duration)
+        val duration = player.duration
+        if (duration <= 0) return
+        val targetMs = (fraction * duration).toInt().coerceIn(0, duration)
         player.seekTo(targetMs)
-        _playbackState.value = _playbackState.value.copy(currentPositionMs = targetMs.toLong())
+        _playbackState.update { it.copy(currentPositionMs = targetMs.toLong()) }
     }
 
     fun stop() {
@@ -148,6 +128,7 @@ class AudioPlayerManager {
         } catch (_: Exception) {}
         mediaPlayer = null
         currentDataSource = null
+        currentAudioBytes = null
         _playbackState.value = PlaybackState()
     }
 
@@ -155,8 +136,8 @@ class AudioPlayerManager {
      * Emergency Panic Wipe: Purges all active audio buffers and zeroizes memory.
      */
     fun wipe() {
-        currentDataSource?.zeroOut()
-        currentDataSource = null
+        currentAudioBytes?.fill(0)
+        currentAudioBytes = null
         stop()
     }
 }

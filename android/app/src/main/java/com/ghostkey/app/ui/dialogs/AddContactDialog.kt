@@ -167,12 +167,12 @@ fun AddDirectChatDialog(
                     val trimmed = armoredKey.trim()
                     if (trimmed.isBlank()) {
                         haptics.reject()
-                        errorText = strings.addContactGuide
+                        errorText = strings.invalidKeyError
                         return@PrimaryActionButton
                     }
                     val card = InPersonPairing.parseContactCard(trimmed)
-                        ?: throw IllegalArgumentException(strings.addContactGuide)
-                    if (card.dropId.isBlank()) throw IllegalArgumentException(strings.addContactGuide)
+                        ?: throw IllegalArgumentException(strings.invalidKeyError)
+                    if (card.dropId.isBlank()) throw IllegalArgumentException(strings.invalidKeyError)
                     val cleanAlias = GhostKeyUtils.sanitizeAlias(alias)
                     val finalAlias = cleanAlias.ifBlank { card.alias.ifBlank { "${strings.peerLabel} ${card.fingerprint.take(6)}" } }
                     haptics.confirm()
@@ -187,7 +187,7 @@ fun AddDirectChatDialog(
                     )
                 } catch (e: Exception) {
                     haptics.reject()
-                    errorText = e.message ?: strings.connectionFailedPrefix
+                    errorText = e.message ?: strings.invalidKeyError
                 }
             }
         )

@@ -25,7 +25,8 @@ object ArtiTorManager {
     private val _state = MutableStateFlow<ArtiTorState>(ArtiTorState.Idle)
     val state: StateFlow<ArtiTorState> = _state.asStateFlow()
 
-    private var activePort: Int = 0
+    @Volatile private var activePort: Int = 0
+    @Volatile private var socksSecret: String? = null
     private var progressJob: Job? = null
     private var stopJob: Job? = null
     private var isLibraryLoaded = false
@@ -43,9 +44,11 @@ object ArtiTorManager {
     }
 
     val isAvailable: Boolean get() = isLibraryLoaded
+    val currentSocksPort: Int get() = activePort
+    fun currentSocksSecret(): String? = socksSecret
 
     @Synchronized
-    fun start(context: Context, scope: CoroutineScope = artiScope): Boolean {
+    fun start(context: Context): Boolean {
         if (!isLibraryLoaded) {
             _state.value = ArtiTorState.Error("Arti native library (libarti_mobile.so) not present")
             return false
@@ -91,9 +94,11 @@ object ArtiTorManager {
                 val detail = if (!nativeErr.isNullOrBlank()) ": $nativeErr" else ""
                 _state.value = ArtiTorState.Error("Failed to bind Arti local SOCKS5 proxy$detail")
                 activePort = 0
+                socksSecret = null
                 return@launch
             }
 
+            socksSecret = try { getSocksSecretNative() } catch (_: Throwable) { null }
             activePort = port
             _state.value = ArtiTorState.Starting(0, socksPort = port)
 
@@ -110,6 +115,11 @@ object ArtiTorManager {
                     _state.value = ArtiTorState.Connected(port)
                     break
                 } else if (progress < 0) {
+                    lifecycleMutex.withLock {
+                        try { stopNative() } catch (_: Throwable) {}
+                    }
+                    activePort = 0
+                    socksSecret = null
                     _state.value = ArtiTorState.Error("Arti Tor circuit bootstrap failed in native engine")
                     break
                 } else {
@@ -123,6 +133,11 @@ object ArtiTorManager {
                 // Strict 60s timeout: Require 100% bootstrap; do not declare connected on partial bootstrap
                 if (elapsedMs >= 60_000L) {
                     android.util.Log.e("GhostKey-Arti", "Tor bootstrap timed out at $progress% after 60s")
+                    lifecycleMutex.withLock {
+                        try { stopNative() } catch (_: Throwable) {}
+                    }
+                    activePort = 0
+                    socksSecret = null
                     _state.value = ArtiTorState.Error("Tor circuit bootstrap timed out ($progress%)")
                     break
                 }
@@ -149,25 +164,41 @@ object ArtiTorManager {
             }
         }
         activePort = 0
+        socksSecret = null
         _state.value = ArtiTorState.Idle
     }
 
     /**
      * Panic Wipe / Zero-Disk compliance:
-     * Completely stops Arti Tor and deletes arti_state and arti_cache directories from storage.
+     * Completely stops Arti Tor, joins in-flight lifecycle jobs, and deletes arti_state and arti_cache.
      */
     @Synchronized
     fun wipe(context: Context) {
-        progressJob?.cancel()
+        val pj = progressJob
         progressJob = null
+        val sj = stopJob
+        stopJob = null
+        pj?.cancel()
+
         if (isLibraryLoaded) {
+            // Signal shutdown immediately to wake any in-flight startNative(), then serialize under lifecycleMutex
             try {
                 stopNative()
             } catch (t: Throwable) {
                 android.util.Log.e("GhostKey-Arti", "Error stopping native Arti during wipe: ${t.message}", t)
             }
+            runBlocking(Dispatchers.IO) {
+                try { pj?.join() } catch (_: Throwable) {}
+                try { sj?.join() } catch (_: Throwable) {}
+                lifecycleMutex.withLock {
+                    try {
+                        stopNative()
+                    } catch (_: Throwable) {}
+                }
+            }
         }
         activePort = 0
+        socksSecret = null
         _state.value = ArtiTorState.Idle
 
         // Recursively delete state and cache directories
@@ -194,5 +225,6 @@ object ArtiTorManager {
     private external fun startNative(stateDir: String, cacheDir: String): Int
     private external fun getBootstrapProgressNative(): Int
     private external fun getLastErrorNative(): String?
+    private external fun getSocksSecretNative(): String?
     private external fun stopNative()
 }

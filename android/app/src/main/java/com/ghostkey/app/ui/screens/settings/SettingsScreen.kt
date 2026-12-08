@@ -1,8 +1,5 @@
 package com.ghostkey.app.ui.screens.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -30,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +90,7 @@ fun SettingsScreen(
     onSetAppPin: (String?) -> Unit,
     onSetDuressPin: (String?) -> Unit,
     onCopyKey: () -> Unit,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
     onGenerateNewKey: () -> Unit,
     onExportBackup: (String) -> Result<String>,
     onImportBackup: (String, String) -> Result<Unit>,
@@ -135,7 +135,7 @@ fun SettingsScreen(
         if (grants.values.all { it }) {
             onToggleBleMesh(true)
         } else {
-            onShowToast(strings.bleMeshSubtitle, true)
+            onShowToast(strings.permissionRequiredNotice, true)
         }
     }
 
@@ -145,7 +145,7 @@ fun SettingsScreen(
         if (grants.values.all { it }) {
             onToggleWifiDirect(true)
         } else {
-            onShowToast(strings.wifiDirectSubtitle, true)
+            onShowToast(strings.permissionRequiredNotice, true)
         }
     }
 
@@ -153,19 +153,20 @@ fun SettingsScreen(
         val effectiveTor = useTorSocks || relayUrl.contains(".onion", ignoreCase = true)
         onSaveSettings(relayUrl, effectiveTor, keepAlive, ephemeralMode, lockEnabled, alias)
         if (showFeedback) {
-            onShowToast(strings.saveAndConnectBtn, false)
+            onShowToast(strings.settingsSavedNotice, false)
         }
     }
 
+    val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 104.dp),
+            .padding(bottom = navBottomPad + 104.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
@@ -214,7 +215,10 @@ fun SettingsScreen(
                         color = palette.textSecondary,
                         fontSize = 11.5.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        style = androidx.compose.ui.text.TextStyle(
+                            textDirection = if (relayUrl.isNotBlank()) androidx.compose.ui.text.style.TextDirection.Ltr else androidx.compose.ui.text.style.TextDirection.Content
+                        )
                     )
                 }
                 Icon(
@@ -318,12 +322,12 @@ fun SettingsScreen(
                 onClick = {
                     haptics.confirm()
                     val diag = buildDiagnosticsReport(relayUrl, relayStatus, relayErrorDetail, useTorSocks, ephemeralMode)
-                    val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clip.setPrimaryClip(ClipData.newPlainText("GhostKey Diagnostics", diag))
-                    onShowToast(strings.copiedNotice, false)
+                    onCopyText("GhostKey Diagnostics", diag)
                 },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(AppIcons.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -570,7 +574,7 @@ fun SettingsScreen(
     if (showExportBackupSheet) {
         BackupExportSheet(
             onExport = onExportBackup,
-            onCopied = { onShowToast(strings.copiedNotice, false) },
+            onCopyText = onCopyText,
             onDismiss = { showExportBackupSheet = false }
         )
     }
@@ -620,15 +624,6 @@ private fun StealthSecuritySheet(
                 color = palette.textSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp
-            )
-            HorizontalDivider(color = palette.divider)
-            SettingsToggleRow(
-                icon = ExtraIcons.Tune,
-                title = strings.scrambleKeypadTitle,
-                subtitle = strings.scrambleKeypadSubtitle,
-                checked = scrambleKeypad,
-                onCheckedChange = onToggleScrambleKeypad,
-                iconTint = palette.accent
             )
         }
     }
@@ -723,12 +718,11 @@ private fun KeypadPinSetupSheet(
 @Composable
 private fun BackupExportSheet(
     onExport: (String) -> Result<String>,
-    onCopied: () -> Unit,
+    onCopyText: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
-    val context = LocalContext.current
     val haptics = rememberGhostHaptics()
     var passphrase by remember { mutableStateOf("") }
     var exportedJson by remember { mutableStateOf<String?>(null) }
@@ -748,6 +742,7 @@ private fun BackupExportSheet(
                     onValueChange = { passphrase = it; error = null },
                     label = { Text(strings.backupPassphraseLabel) },
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -789,9 +784,7 @@ private fun BackupExportSheet(
                     text = strings.copyBtn,
                     onClick = {
                         haptics.confirm()
-                        val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clip.setPrimaryClip(ClipData.newPlainText("GhostKey Encrypted Backup", exportedJson))
-                        onCopied()
+                        onCopyText("GhostKey Encrypted Backup", exportedJson!!)
                         onDismiss()
                     }
                 )
@@ -853,6 +846,7 @@ private fun BackupImportSheet(
                 onValueChange = { passphrase = it; error = null },
                 label = { Text(strings.backupPassphraseLabel) },
                 visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()

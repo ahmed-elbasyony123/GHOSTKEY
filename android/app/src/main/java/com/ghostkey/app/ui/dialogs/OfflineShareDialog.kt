@@ -1,9 +1,5 @@
 package com.ghostkey.app.ui.dialogs
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -49,6 +45,7 @@ fun OfflineShareDialog(
     state: OfflineShareState,
     onStartSharing: (createWifiDirectGroup: Boolean) -> Unit,
     onStopSharing: () -> Unit,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -109,9 +106,7 @@ fun OfflineShareDialog(
                     OutlinedButton(
                         onClick = {
                             haptics.confirm()
-                            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clip.setPrimaryClip(ClipData.newPlainText("GhostKey Share URL", url))
-                            Toast.makeText(context, strings.copiedNotice, Toast.LENGTH_SHORT).show()
+                            onCopyText("GhostKey Share URL", url)
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -121,9 +116,9 @@ fun OfflineShareDialog(
                         Text(strings.copyLinkBtn)
                     }
                 }
-                val sizeMb = String.format(Locale.US, "%.1f MB", state.apkSizeBytes / (1024.0 * 1024.0))
+                val sizeMb = String.format(Locale.US, "%.1f %s", state.apkSizeBytes / (1024.0 * 1024.0), strings.unitMegabytes)
                 Text(
-                    text = "$sizeMb · ${state.downloadsServed}",
+                    text = "$sizeMb · ${state.downloadsServed} ${strings.downloadsServedLabel}",
                     color = palette.textSecondary,
                     style = TabularMonoStyle.copy(fontSize = 12.sp)
                 )

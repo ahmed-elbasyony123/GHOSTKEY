@@ -61,6 +61,7 @@ internal class TorConnectionCoordinator(
     private suspend fun handleArtiStateChange(state: ArtiTorState) {
         when (state) {
             is ArtiTorState.Starting -> {
+                stopOrbotWatcher()
                 onRelayState(RelayStatus.BUILDING_CIRCUIT, null)
                 if (state.socksPort > 0 && socksPort != state.socksPort) {
                     socksPort = state.socksPort
@@ -68,6 +69,7 @@ internal class TorConnectionCoordinator(
                 }
             }
             is ArtiTorState.Connected -> {
+                stopOrbotWatcher()
                 artiRetryCount = 0
                 socksPort = state.socksPort
                 applyNetworkConfig()
@@ -89,7 +91,7 @@ internal class TorConnectionCoordinator(
                 val params = getParams()
                 if (artiRetryCount < 2 && requiresTor(params.useTorSocks, params.relayServerUrl)) {
                     artiRetryCount++
-                    ArtiTorManager.start(appContext, scope)
+                    ArtiTorManager.start(appContext)
                 } else {
                     startOrbotWatcher()
                 }
@@ -113,7 +115,7 @@ internal class TorConnectionCoordinator(
         if (ArtiTorManager.isAvailable) {
             if (needed && (latestArtiState is ArtiTorState.Idle || latestArtiState is ArtiTorState.Error)) {
                 artiRetryCount = 0
-                ArtiTorManager.start(appContext, scope)
+                ArtiTorManager.start(appContext)
             } else if (!needed && latestArtiState !is ArtiTorState.Idle) {
                 ArtiTorManager.stop()
             }
@@ -205,9 +207,10 @@ internal class TorConnectionCoordinator(
         if (orbotWatcher != null) return
         orbotWatcher = OrbotPortWatcher(appContext) { port ->
             scope.launch {
+                val arti = ArtiTorManager.state.value
+                if (arti is ArtiTorState.Starting || arti is ArtiTorState.Connected) return@launch
                 val changed = socksPort != port
                 socksPort = port
-                identityRepo.saveOrbotPort(port)
                 applyNetworkConfig()
                 if (changed) {
                     val params = getParams()
@@ -219,9 +222,13 @@ internal class TorConnectionCoordinator(
         }.also { it.start() }
     }
 
-    fun stop() {
-        ArtiTorManager.stop()
+    private fun stopOrbotWatcher() {
         orbotWatcher?.stop()
         orbotWatcher = null
+    }
+
+    fun stop() {
+        ArtiTorManager.stop()
+        stopOrbotWatcher()
     }
 }

@@ -1,21 +1,20 @@
 package com.ghostkey.app.crypto
 
-import com.ghostkey.app.data.Contact
+import com.ghostkey.app.util.GhostKeyUtils
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
  * Zero-knowledge 5-minute Rendezvous invite codes & links (`XXXXX-XXXXX`, `#pair=`, `ghostkey://pair?c=`).
  *
  * Byte-for-byte compatible with the Web Console (`ghostkey-core.mjs`):
- * - Lookup ID (`slotId`) = SHA-256("gk-rv-id-v1:" + canonicalCode)
+ * - Lookup ID v2 (`slotIdV2`) = PBKDF2-HMAC-SHA256("gk-rv-id-v2:" + canonicalCode, "gk-rv-slot", 100_000, 256 bits)
+ * - Legacy Lookup ID v1 (`slotId`) = SHA-256("gk-rv-id-v1:" + canonicalCode)
  * - Encryption key = PBKDF2-HMAC-SHA256("gk-rv-enc-v1:" + canonicalCode, salt, 100_000, 256 bits)
  * - Cipher = AES-256-GCM with 12-byte IV and AAD = "ghostkey-rendezvous-v1"
  */
@@ -27,6 +26,7 @@ object RendezvousPairing {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
+    private val SLOT_V2_SALT = "gk-rv-slot".toByteArray(Charsets.UTF_8)
     private val AAD = "ghostkey-rendezvous-v1".toByteArray(Charsets.UTF_8)
     private val LINK_PARAM_REGEX = Regex("""(?:^|[#&?])(?:pair|c)=([^&#\s]+)""", RegexOption.IGNORE_CASE)
     private val random = SecureRandom()
@@ -82,33 +82,40 @@ object RendezvousPairing {
 
     fun buildAppInviteLink(code: String): String = "ghostkey://pair?c=${formatCode(code)}"
 
+    fun deriveSlotIdV2(codeInput: String): String {
+        val canonical = normalizeCode(codeInput)
+        val input = "gk-rv-id-v2:$canonical".toCharArray()
+        return try {
+            val raw = GhostKeyUtils.pbkdf2HmacSha256(input, SLOT_V2_SALT, PBKDF2_ITERATIONS, 32)
+            GhostKeyUtils.bytesToHex(raw).also { raw.fill(0) }
+        } finally {
+            input.fill('\u0000')
+        }
+    }
+
     fun deriveSlotId(codeInput: String): String {
         val canonical = normalizeCode(codeInput)
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("gk-rv-id-v1:$canonical".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return GhostKeyUtils.bytesToHex(digest)
     }
 
     fun sealContactCard(codeInput: String, contactCardJson: String): SealedRendezvous {
         val canonical = normalizeCode(codeInput)
-        val slotId = deriveSlotId(canonical)
+        val slotId = deriveSlotIdV2(canonical)
         val salt = ByteArray(SALT_BYTES).also { random.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
         val key = deriveAesKey(canonical, salt)
-        return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(AAD)
-            val ctPlusTag = cipher.doFinal(contactCardJson.toByteArray(Charsets.UTF_8))
-            val wrapper = JSONObject()
-                .put("v", 1)
-                .put("salt", Base64.getEncoder().encodeToString(salt))
-                .put("iv", Base64.getEncoder().encodeToString(iv))
-                .put("ct", Base64.getEncoder().encodeToString(ctPlusTag))
-            SealedRendezvous(slotId = slotId, sealedBlob = wrapper.toString())
-        } finally {
-            key.encoded.fill(0)
-        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(AAD)
+        val ctPlusTag = cipher.doFinal(contactCardJson.toByteArray(Charsets.UTF_8))
+        val wrapper = JSONObject()
+            .put("v", 1)
+            .put("salt", Base64.getEncoder().encodeToString(salt))
+            .put("iv", Base64.getEncoder().encodeToString(iv))
+            .put("ct", Base64.getEncoder().encodeToString(ctPlusTag))
+        return SealedRendezvous(slotId = slotId, sealedBlob = wrapper.toString())
     }
 
     fun openContactCard(codeInput: String, sealedBlobJson: String): ContactCard {
@@ -120,14 +127,10 @@ object RendezvousPairing {
         val iv = Base64.getDecoder().decode(wrapper.getString("iv"))
         val ct = Base64.getDecoder().decode(wrapper.getString("ct"))
         val key = deriveAesKey(canonical, salt)
-        val plain = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(AAD)
-            cipher.doFinal(ct)
-        } finally {
-            key.encoded.fill(0)
-        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(AAD)
+        val plain = cipher.doFinal(ct)
         return try {
             InPersonPairing.parseContactCard(String(plain, Charsets.UTF_8))
                 ?: throw IllegalArgumentException("Invalid or unverified Contact Card")
@@ -139,8 +142,7 @@ object RendezvousPairing {
     private fun deriveAesKey(canonicalCode: String, salt: ByteArray): SecretKeySpec {
         val password = "gk-rv-enc-v1:$canonicalCode".toCharArray()
         return try {
-            val spec = PBEKeySpec(password, salt, PBKDF2_ITERATIONS, 256)
-            val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            val raw = GhostKeyUtils.pbkdf2HmacSha256(password, salt, PBKDF2_ITERATIONS, 32)
             SecretKeySpec(raw, "AES").also { raw.fill(0) }
         } finally {
             password.fill('\u0000')

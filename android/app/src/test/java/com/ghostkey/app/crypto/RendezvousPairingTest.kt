@@ -132,14 +132,18 @@ class RendezvousPairingTest {
         assertEquals(canonical, RendezvousPairing.extractCode(link))
     }
 
-    // ─── deriveSlotId ────────────────────────────────────────────────────────────
+    // ─── deriveSlotId / deriveSlotIdV2 ───────────────────────────────────────────
 
     @Test
     fun deriveSlotId_returns64CharLowercaseHex() {
         val canonical = RendezvousPairing.generateCode().replace("-", "")
         val slotId = RendezvousPairing.deriveSlotId(canonical)
+        val slotIdV2 = RendezvousPairing.deriveSlotIdV2(canonical)
         assertEquals(64, slotId.length)
+        assertEquals(64, slotIdV2.length)
+        assertNotEquals(slotId, slotIdV2)
         assertTrue("slotId must be lowercase hex", slotId.all { it in '0'..'9' || it in 'a'..'f' })
+        assertTrue("slotIdV2 must be lowercase hex", slotIdV2.all { it in '0'..'9' || it in 'a'..'f' })
     }
 
     @Test
@@ -148,6 +152,7 @@ class RendezvousPairingTest {
         val id1 = RendezvousPairing.deriveSlotId(canonical)
         val id2 = RendezvousPairing.deriveSlotId(canonical)
         assertEquals(id1, id2)
+        assertEquals(RendezvousPairing.deriveSlotIdV2(canonical), RendezvousPairing.deriveSlotIdV2(canonical))
     }
 
     @Test
@@ -156,6 +161,7 @@ class RendezvousPairingTest {
         val canonical = formatted.replace("-", "")
         // slotId must be same regardless of whether code has dash
         assertEquals(RendezvousPairing.deriveSlotId(formatted), RendezvousPairing.deriveSlotId(canonical))
+        assertEquals(RendezvousPairing.deriveSlotIdV2(formatted), RendezvousPairing.deriveSlotIdV2(canonical))
     }
 
     @Test
@@ -180,8 +186,8 @@ class RendezvousPairingTest {
         val json = fakeContactCardJson()
         val sealed = RendezvousPairing.sealContactCard(canonical, json)
 
-        // slotId should match deriveSlotId
-        assertEquals(RendezvousPairing.deriveSlotId(canonical), sealed.slotId)
+        // slotId should match deriveSlotIdV2
+        assertEquals(RendezvousPairing.deriveSlotIdV2(canonical), sealed.slotId)
 
         // sealedBlob must be a parseable JSON with v, salt, iv, ct keys
         val blob = org.json.JSONObject(sealed.sealedBlob)

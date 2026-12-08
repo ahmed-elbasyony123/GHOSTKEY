@@ -21,6 +21,7 @@ import java.security.Security
 import java.util.Collections
 import java.util.Date
 import java.util.LinkedHashMap
+import java.util.Locale
 
 /**
  * Everything the app needs after creating a new identity.
@@ -243,12 +244,14 @@ object StandalonePgpEngine {
         val master = ring.publicKey ?: throw IllegalArgumentException("Missing primary key in key block")
         if (isUsable(master, now)) {
             for (key in ring) {
-                if (key.isEncryptionKey && isUsable(key, now)) {
+                if (key.isEncryptionKey && isUsable(key, now) &&
+                    (key.keyID == master.keyID || hasValidSubkeyBinding(master, key))
+                ) {
                     return key
                 }
             }
         }
-        throw IllegalArgumentException("No valid (non-revoked, non-expired) encryption key found in text")
+        throw IllegalArgumentException("No valid (non-revoked, non-expired, bound) encryption key found in text")
     }
 
     /**
@@ -265,25 +268,6 @@ object StandalonePgpEngine {
         publicKeyCache[trimmed] = key
         return key
     }
-
-    /**
-     * Extract the master fingerprint as a 40-character hex string.
-     */
-    fun getFingerprint(armored: String): String {
-        val masterKey = readSinglePublicRing(armored).publicKey
-            ?: throw IllegalArgumentException("Could not extract fingerprint from key block")
-        return hex(masterKey.fingerprint, upper = true)
-    }
-
-    /**
-     * Read the peer's Drop-ID from a pasted public key block.
-     *
-     * Preferred source is the key's own certified User ID ("ghostkey drop:<id>"), which cannot be
-     * altered without breaking the self-signature. The "Comment: Drop-ID:" armor header is the
-     * convenience copy; if both exist they must agree. Returns null if the block has no Drop-ID.
-     */
-    fun extractDropId(armored: String): String? =
-        extractDropIdAndAlias(armored, readSinglePublicRing(armored)).first
 
     private fun extractDropIdAndAlias(armored: String, ring: PGPPublicKeyRing): Pair<String?, String?> {
         val fromComment = DROP_ID_COMMENT.find(armored)?.groupValues?.get(1)?.lowercase()
@@ -314,10 +298,13 @@ object StandalonePgpEngine {
             }
         }
 
-        if (fromUserId != null && fromComment != null && fromUserId != fromComment) {
+        if (fromUserId == null) {
+            throw IllegalArgumentException("Public key is missing a self-certified Drop-ID User ID")
+        }
+        if (fromComment != null && fromUserId != fromComment) {
             throw IllegalArgumentException("Drop-ID in the key header does not match the key itself")
         }
-        return (fromUserId ?: fromComment) to extractedAlias
+        return fromUserId to extractedAlias
     }
 
     private fun selfCertificationValid(master: PGPPublicKey, userId: String): Boolean {
@@ -334,9 +321,6 @@ object StandalonePgpEngine {
         }
         return false
     }
-
-    fun extractAlias(armored: String): String? =
-        extractDropIdAndAlias(armored, readSinglePublicRing(armored)).second
 
     /**
      * Validate a pasted peer key block and return what the app needs to store.
@@ -439,22 +423,6 @@ object StandalonePgpEngine {
         HashAlgorithmTags.SHA256, HashAlgorithmTags.SHA384, HashAlgorithmTags.SHA512
     )
 
-    /**
-     * Decrypt an armored OpenPGP message with our private key and check the embedded signature
-     * against [peerPublicKeyArmored] (the stored key of the person we expect to hear from).
-     *
-     * Never throws because of a bad *signature*: that is reported as UNSIGNED or
-     * INVALID_SIGNATURE so the UI can warn instead of silently dropping the message.
-     */
-    fun decrypt(
-        armoredMessage: String,
-        privateKeyArmored: String,
-        peerPublicKeyArmored: String?
-    ): DecryptedMessage {
-        val candidates = listOfNotNull(peerPublicKeyArmored?.ifBlank { null })
-        return decryptMulti(armoredMessage, privateKeyArmored, candidates)
-    }
-
     private data class DecryptedStreamContents(
         val literal: ByteArray,
         val onePassList: List<PGPOnePassSignature>,
@@ -525,8 +493,37 @@ object StandalonePgpEngine {
         throw IllegalArgumentException("Could not find matching private key to decrypt payload")
     }
 
+    private class BoundedInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Int
+    ) : InputStream() {
+        private var readBytes = 0
+
+        override fun read(): Int {
+            if (readBytes >= maxBytes) {
+                throw IllegalArgumentException("Decrypted stream exceeded maximum allowed size ($maxBytes bytes)")
+            }
+            val b = delegate.read()
+            if (b != -1) readBytes++
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            val remaining = maxBytes - readBytes
+            if (remaining <= 0) {
+                throw IllegalArgumentException("Decrypted stream exceeded maximum allowed size ($maxBytes bytes)")
+            }
+            val n = delegate.read(b, off, minOf(len, remaining))
+            if (n > 0) readBytes += n
+            return n
+        }
+    }
+
     private fun readDecryptedPackets(clearStream: InputStream): DecryptedStreamContents {
-        var plainFact = PGPObjectFactory(clearStream, fingerprintCalc())
+        val maxStreamBytes = 26 * 1024 * 1024
+        val maxSigPackets = 4
+        var plainFact = PGPObjectFactory(BoundedInputStream(clearStream, maxStreamBytes), fingerprintCalc())
         val onePassList = mutableListOf<PGPOnePassSignature>()
         val sigList = mutableListOf<PGPSignature>()
         var literal: ByteArray? = null
@@ -540,14 +537,24 @@ object StandalonePgpEngine {
                     if (compressionDepth > 2) {
                         throw IllegalArgumentException("Nested compression depth exceeded limit (possible decompression bomb)")
                     }
-                    plainFact = PGPObjectFactory(plainObj.dataStream, fingerprintCalc())
+                    plainFact = PGPObjectFactory(BoundedInputStream(plainObj.dataStream, maxStreamBytes), fingerprintCalc())
                 }
-                is PGPOnePassSignatureList -> repeat(plainObj.size()) { i -> onePassList.add(plainObj.get(i)) }
+                is PGPOnePassSignatureList -> {
+                    if (onePassList.size + plainObj.size() > maxSigPackets) {
+                        throw IllegalArgumentException("Too many one-pass signature packets")
+                    }
+                    repeat(plainObj.size()) { i -> onePassList.add(plainObj.get(i)) }
+                }
                 is PGPLiteralData -> {
                     literal = GhostKeyUtils.readStreamLimited(plainObj.inputStream, 25 * 1024 * 1024)
                         ?: throw IllegalArgumentException("Decrypted plaintext exceeds maximum allowed size (25 MB)")
                 }
-                is PGPSignatureList -> repeat(plainObj.size()) { i -> sigList.add(plainObj.get(i)) }
+                is PGPSignatureList -> {
+                    if (sigList.size + plainObj.size() > maxSigPackets) {
+                        throw IllegalArgumentException("Too many signature packets")
+                    }
+                    repeat(plainObj.size()) { i -> sigList.add(plainObj.get(i)) }
+                }
             }
             plainObj = plainFact.nextObject()
         }
@@ -587,10 +594,10 @@ object StandalonePgpEngine {
         val ring = readSinglePublicRing(candidateArmored)
         val signingKey = ring.getPublicKey(ops.keyID) ?: return@runCatching null
         val masterKey = ring.publicKey ?: return@runCatching null
-        if (!isUsable(masterKey, now) || !isUsable(signingKey, now) || !hasSignDataFlag(signingKey)) {
+        if (!isUsable(masterKey, now) || !isUsable(signingKey, now) || !hasSignDataFlag(masterKey, signingKey)) {
             return@runCatching null
         }
-        if (signingKey.keyID != masterKey.keyID && !hasValidSubkeyBinding(masterKey, signingKey)) {
+        if (signingKey.keyID != masterKey.keyID && !hasValidSubkeyBinding(masterKey, signingKey, requireBackSig = true)) {
             return@runCatching null
         }
         ops.init(JcaPGPContentVerifierBuilderProvider().setProvider(bcProvider), signingKey)
@@ -598,21 +605,38 @@ object StandalonePgpEngine {
         if (ops.verify(sig)) hex(masterKey.fingerprint, upper = true) else null
     }.getOrNull()
 
-    private fun hasValidSubkeyBinding(masterKey: PGPPublicKey, signingKey: PGPPublicKey): Boolean {
+    private fun hasValidSubkeyBinding(
+        masterKey: PGPPublicKey,
+        signingKey: PGPPublicKey,
+        requireBackSig: Boolean = false
+    ): Boolean {
         val sigs = signingKey.signatures ?: return false
+        val verifier = JcaPGPContentVerifierBuilderProvider().setProvider(bcProvider)
         while (sigs.hasNext()) {
             val sigItem = sigs.next() as? PGPSignature ?: continue
-            if (sigItem.signatureType != PGPSignature.SUBKEY_BINDING &&
-                sigItem.signatureType != PGPSignature.PRIMARYKEY_BINDING
-            ) continue
-            val verifier = JcaPGPContentVerifierBuilderProvider().setProvider(bcProvider)
-            sigItem.init(verifier, masterKey)
-            if (sigItem.verifyCertification(masterKey, signingKey)) return true
+            if (sigItem.signatureType != PGPSignature.SUBKEY_BINDING || sigItem.keyID != masterKey.keyID) continue
+            val validBinding = runCatching {
+                sigItem.init(verifier, masterKey)
+                sigItem.verifyCertification(masterKey, signingKey)
+            }.getOrDefault(false)
+            if (!validBinding) continue
+            if (!requireBackSig) return true
+
+            val embedded = runCatching { sigItem.hashedSubPackets?.embeddedSignatures }.getOrNull() ?: continue
+            for (i in 0 until embedded.size()) {
+                val backSig = embedded.get(i)
+                if (backSig.signatureType != PGPSignature.PRIMARYKEY_BINDING) continue
+                val validBack = runCatching {
+                    backSig.init(verifier, signingKey)
+                    backSig.verifyCertification(masterKey, signingKey)
+                }.getOrDefault(false)
+                if (validBack) return true
+            }
         }
         return false
     }
 
-    private fun hasSignDataFlag(key: PGPPublicKey): Boolean {
+    private fun hasSignDataFlag(masterKey: PGPPublicKey, key: PGPPublicKey): Boolean {
         val algo = key.algorithm
         if (algo != org.bouncycastle.bcpg.PublicKeyAlgorithmTags.EDDSA &&
             algo != org.bouncycastle.bcpg.PublicKeyAlgorithmTags.EDDSA_LEGACY &&
@@ -621,9 +645,26 @@ object StandalonePgpEngine {
             algo != org.bouncycastle.bcpg.PublicKeyAlgorithmTags.RSA_SIGN) {
             return false
         }
+        val verifier = JcaPGPContentVerifierBuilderProvider().setProvider(bcProvider)
         val sigs = key.signatures
         while (sigs.hasNext()) {
             val sig = sigs.next() as? PGPSignature ?: continue
+            if (sig.keyID != masterKey.keyID) continue
+            val valid = runCatching {
+                sig.init(verifier, masterKey)
+                if (key.keyID == masterKey.keyID) {
+                    sig.signatureType in intArrayOf(
+                        PGPSignature.POSITIVE_CERTIFICATION,
+                        PGPSignature.CASUAL_CERTIFICATION,
+                        PGPSignature.NO_CERTIFICATION,
+                        PGPSignature.DEFAULT_CERTIFICATION,
+                        PGPSignature.DIRECT_KEY
+                    ) && verifyMasterSig(sig, masterKey)
+                } else {
+                    sig.signatureType == PGPSignature.SUBKEY_BINDING && sig.verifyCertification(masterKey, key)
+                }
+            }.getOrDefault(false)
+            if (!valid) continue
             val hashedSubpackets = sig.hashedSubPackets ?: continue
             val keyFlags = hashedSubpackets.keyFlags
             if (keyFlags != 0) {
@@ -631,6 +672,18 @@ object StandalonePgpEngine {
             }
         }
         return true
+    }
+
+    private fun verifyMasterSig(sig: PGPSignature, masterKey: PGPPublicKey): Boolean {
+        if (sig.signatureType == PGPSignature.DIRECT_KEY) {
+            return sig.verifyCertification(masterKey)
+        }
+        val uids = masterKey.userIDs
+        while (uids.hasNext()) {
+            val uid = uids.next() as String
+            if (sig.verifyCertification(uid, masterKey)) return true
+        }
+        return false
     }
 
     // ---------------------------------------------------------------------------------------
@@ -653,7 +706,7 @@ object StandalonePgpEngine {
             val b1 = hash[i * 2].toInt() and 0xFF
             val b2 = hash[i * 2 + 1].toInt() and 0xFF
             val num = ((b1 shl 8) or b2) % 100000
-            fullDigits.append(String.format("%05d", num))
+            fullDigits.append(String.format(Locale.US, "%05d", num))
         }
         return fullDigits.toString().chunked(5).joinToString(" ")
     }
