@@ -48,9 +48,13 @@ internal object GhostKeyUtils {
     }
 
     private fun isDisallowedClearnetIp(host: String): Boolean {
-        if (!isStrictIpv4Address(host)) return false
-        val firstOctet = host.substringBefore('.').toIntOrNull() ?: return true
-        return host == "0.0.0.0" || host == "255.255.255.255" || firstOctet == 0
+        if (isStrictIpv4Address(host)) {
+            val firstOctet = host.substringBefore('.').toIntOrNull() ?: return true
+            return host == "0.0.0.0" || host == "255.255.255.255" || firstOctet == 0
+        }
+        // Reject obfuscated/non-canonical IPv4 literals (e.g., octal 0177.0.0.1 or decimal 2130706433)
+        val lastLabel = host.substringAfterLast('.')
+        return lastLabel.isNotEmpty() && lastLabel.all(Char::isDigit)
     }
 
     fun sanitizeRelayUrl(url: String): String {

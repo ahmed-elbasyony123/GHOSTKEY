@@ -310,6 +310,7 @@ object RelayImportParser {
         }
         val labels = host.split('.')
         if (labels.size < 2) return false
+        if (labels.last().all(Char::isDigit)) return false
         return labels.all { DNS_LABEL_REGEX.matches(it) }
     }
 
