@@ -60,8 +60,34 @@ export function TorPacketFlightLab() {
         className="w-full px-4 py-2.5 rounded-xl bg-bg border border-border text-sm text-text focus:outline-none focus:border-accent"
       />
 
-      {/* Animated Tor Circuit Track */}
-      <div className="relative rounded-2xl bg-[var(--chat-bg)] border border-border p-5 overflow-hidden">
+      {/* Animated Tor Circuit Track (forced LTR so hop progression is always Alice -> Bob) */}
+      <div
+        dir="ltr"
+        className="relative rounded-2xl bg-[var(--chat-bg)] border border-border p-5 overflow-hidden"
+      >
+        {/* Connecting Circuit Rail */}
+        <div
+          aria-hidden="true"
+          className="absolute top-[44px] sm:top-[48px] left-[10%] right-[10%] h-[2px] bg-border/80 rounded-full overflow-hidden"
+        >
+          <motion.div
+            animate={{
+              width:
+                stage < 0
+                  ? "0%"
+                  : stage === 0
+                    ? "12%"
+                    : stage === 1
+                      ? "55%"
+                      : stage === 2
+                        ? "78%"
+                        : "100%",
+            }}
+            transition={{ duration: 0.7, ease: "easeInOut" }}
+            className="h-full bg-gradient-to-r from-[#22B2F5] via-[#F5A623] to-[#30D158]"
+          />
+        </div>
+
         <div className="grid grid-cols-5 items-center gap-2 relative z-10 text-center">
           {[
             { label: "Alice", sub: "OpenPGP", active: stage >= 0 },
@@ -149,7 +175,7 @@ export function OwlyNightVisionXRay() {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
 
-  const onMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!boxRef.current) return;
     const rect = boxRef.current.getBoundingClientRect();
     setHoverPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
@@ -182,9 +208,9 @@ export function OwlyNightVisionXRay() {
 
       <div
         ref={boxRef}
-        onMouseMove={onMouseMove}
-        onMouseLeave={() => setHoverPos(null)}
-        className="relative rounded-2xl border border-border overflow-hidden h-56 select-none cursor-crosshair"
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setHoverPos(null)}
+        className="relative rounded-2xl border border-border overflow-hidden h-56 select-none cursor-crosshair touch-none"
       >
         {/* Base Layer: Standard App (ISP Exposed) */}
         <div
@@ -228,6 +254,15 @@ export function OwlyNightVisionXRay() {
             * Zero readable plaintext, zero social graph, zero server disk storage.
           </div>
         </div>
+
+        {/* Glowing vertical split beam when using slider mode */}
+        {!hoverPos && (
+          <div
+            aria-hidden="true"
+            style={{ left: `${lensPct}%` }}
+            className="pointer-events-none absolute inset-y-0 w-[2px] -translate-x-1/2 bg-gradient-to-b from-transparent via-[#22B2F5] to-transparent shadow-[0_0_14px_2px_rgba(34,178,245,0.65)]"
+          />
+        )}
       </div>
     </div>
   );

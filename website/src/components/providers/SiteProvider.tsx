@@ -30,7 +30,7 @@ interface SwoopSession {
   accent: string;
 }
 
-const SWOOP_DURATION_MS = 1350;
+const SWOOP_DURATION_MS = 920;
 
 export function SiteProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLang] = useState<Lang>("ar");
@@ -66,7 +66,8 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      if (window.sessionStorage.getItem("owly_boot_done")) {
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (reduceMotion || window.sessionStorage.getItem("owly_boot_done")) {
         setBootVisible(false);
         return;
       }
@@ -74,7 +75,7 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    const bootTimer = setTimeout(() => setBootVisible(false), 780);
+    const bootTimer = setTimeout(() => setBootVisible(false), 520);
     return () => clearTimeout(bootTimer);
   }, []);
 

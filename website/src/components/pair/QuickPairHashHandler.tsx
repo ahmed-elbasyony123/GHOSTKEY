@@ -46,6 +46,15 @@ export function QuickPairHashHandler() {
       .catch(() => setQrSvg(""));
   }, [pairCode]);
 
+  useEffect(() => {
+    if (!pairCode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPairCode(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pairCode]);
+
   const handleCopy = async () => {
     if (!pairCode) return;
     try {
@@ -64,6 +73,7 @@ export function QuickPairHashHandler() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          onClick={() => setPairCode(null)}
           className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
@@ -73,6 +83,7 @@ export function QuickPairHashHandler() {
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.92, y: 16, opacity: 0 }}
             transition={{ type: "spring", stiffness: 280, damping: 24 }}
+            onClick={(e) => e.stopPropagation()}
             className="w-full max-w-lg rounded-3xl bg-bg border border-border shadow-2xl overflow-hidden"
           >
             <div className="p-6 sm:p-7 space-y-5">

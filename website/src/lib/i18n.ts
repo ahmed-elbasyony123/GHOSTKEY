@@ -107,8 +107,8 @@ export const COPY = {
         },
         {
           id: "media",
-          title: "وسائط وصوتيات Opus واستطلاعات",
-          desc: "رسائل صوتية Opus مضغوطة (32kbps) تُشغّل من الذاكرة فقط، كاميرا داخلية مع مسح صفري للملفات، واستطلاعات موقّعة.",
+          title: "عارض PDF بلا تسريب وصوتيات Opus",
+          desc: "افتح ملفات PDF والمستندات داخل التطبيق دون تصديرها للخارج (مع تمزيق صفري عند الإغلاق)، ورسائل صوتية Opus تُشغّل من الذاكرة فقط.",
         },
       ],
     },
@@ -254,6 +254,14 @@ export const COPY = {
           a: "Panic Wipe زر طوارئ يمسح المفاتيح والبيانات وملفات الكاميرا/الصوت المؤقتة فوراً ويغلق التطبيق. أما Duress PIN فهو رمز قفل بديل يبدو عادياً لكنه يقوم بمسح صامت عند إدخاله.",
         },
         {
+          q: "كيف يحميني عارض PDF والمستندات المدمج من تسريب الملفات؟",
+          a: "يعرض GhostKey ملفات PDF والملفات النصية وJSON ومفاتيح PGP داخل صندوق التطبيق المعزول باستخدام PdfRenderer الأصلي دون إرسال الملف إلى أي تطبيق قراءة خارجي، ثم يمزّق الملف المؤقت بالكتابة الصفرية فور الإغلاق.",
+        },
+        {
+          q: "هل يعمل GhostKey فعلاً عند انقطاع الإنترنت؟",
+          a: "نعم. يدعم التطبيق ثلاث طبقات نقل محلية (BLE Mesh حتى ~100م، Wi-Fi Direct حتى ~200م، وWi-Fi LAN عبر mDNS) بنفس التشفير الكامل End-to-End بدون خادم أو إنترنت.",
+        },
+        {
           q: "هل هناك تتبع أو إعلانات أو تحليلات على تطبيق أو موقع owly.software؟",
           a: "لا توجد أي إعلانات أو خدمات تتبع أو Google Analytics. موقع owly.software يستضيف الواجهة التعريفية وبوابة روابط Quick Pair فقط.",
         },
@@ -366,8 +374,8 @@ export const COPY = {
         },
         {
           id: "media",
-          title: "Opus PTT Voice & Signed Polls",
-          desc: "32kbps Opus voice notes streamed from RAM, zero-overwrite camera temp shredding, and signed group/DM polls.",
+          title: "Zero-Leak PDF Viewer & Opus PTT",
+          desc: "Inspect PDFs, text, JSON, and PGP keys natively inside the app sandbox (zero-shredded on close), plus RAM-streamed 32kbps Opus voice notes.",
         },
       ],
     },
@@ -511,6 +519,14 @@ export const COPY = {
         {
           q: "What is the difference between Panic Wipe and Duress PIN?",
           a: "Panic Wipe immediately destroys keys, circuits, and temporary media buffers and exits the app. Duress PIN looks like a normal unlock code at the lock screen but silently performs a full wipe.",
+        },
+        {
+          q: "How does the built-in Zero-Leak PDF & Document Viewer protect my files?",
+          a: "GhostKey renders PDFs via Android's native PdfRenderer and previews plaintext/JSON/PGP keys directly inside the app sandbox—never exporting files to third-party apps—and overwrites ephemeral temp buffers with zeros on close.",
+        },
+        {
+          q: "Does GhostKey actually work when the internet is completely down?",
+          a: "Yes. GhostKey supports multi-hop BLE Mesh (~100m), Wi-Fi Direct P2P (~200m), and local Wi-Fi LAN mDNS discovery using the exact same End-to-End encryption with zero servers required.",
         },
         {
           q: "Are there ads, trackers, or analytics on owly.software?",

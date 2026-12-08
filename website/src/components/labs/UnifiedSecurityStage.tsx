@@ -14,7 +14,7 @@ import {
 type LabTab = "flight" | "xray" | "vault";
 
 export function UnifiedSecurityStage() {
-  const { lang } = useSite();
+  const { lang, owlyMood } = useSite();
   const [tab, setTab] = useState<LabTab>("flight");
 
   const tabs: Array<{ id: LabTab; labelAr: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -22,8 +22,6 @@ export function UnifiedSecurityStage() {
     { id: "xray", labelAr: "عدسة الرؤية الليلية", labelEn: "Night-Vision X-Ray", icon: Eye },
     { id: "vault", labelAr: "درع الشاشة و Panic Wipe", labelEn: "Shield & Panic Wipe", icon: Lock },
   ];
-
-  const { owlyMood } = useSite();
 
   return (
     <div className="space-y-6">

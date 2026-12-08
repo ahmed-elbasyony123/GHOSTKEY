@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { CheckCircle2, Download, ExternalLink, FileCode2, Package, ShieldCheck } from "lucide-react";
+import { Check, CheckCircle2, Copy, Download, ExternalLink, FileCode2, Package, ShieldCheck } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
@@ -18,13 +18,29 @@ interface ReleaseData {
   apkUrl: string;
   apkName: string;
   apkSizeMb: string;
+  notes?: string;
 }
+
+const BUILD_COMMANDS = `git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
+cd GHOSTKEY/android
+./gradlew assembleRelease`;
 
 export default function DownloadPage() {
   const { t, lang } = useSite();
   const [release, setRelease] = useState<ReleaseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
+  const copyBuildCommands = async () => {
+    try {
+      await navigator.clipboard.writeText(BUILD_COMMANDS);
+      setCopiedCmd(true);
+      setTimeout(() => setCopiedCmd(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -47,6 +63,10 @@ export default function DownloadPage() {
           apkUrl: apk.browser_download_url,
           apkName: apk.name,
           apkSizeMb: `${(apk.size / (1024 * 1024)).toFixed(1)} MB`,
+          notes:
+            typeof json.body === "string" && json.body.trim().length > 0
+              ? json.body.trim().slice(0, 260)
+              : undefined,
         });
         setLoading(false);
       })
@@ -102,23 +122,33 @@ export default function DownloadPage() {
               )}
 
               {!loading && release && (
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-xl bg-bg border border-border p-3">
-                    <div className="text-[11px] text-muted">{t.downloadPage.versionLabel}</div>
-                    <div dir="ltr" className="font-mono font-bold text-sm text-accent mt-0.5">
-                      {release.tag}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="rounded-xl bg-bg border border-border p-3">
+                      <div className="text-[11px] text-muted">{t.downloadPage.versionLabel}</div>
+                      <div dir="ltr" className="font-mono font-bold text-sm text-accent mt-0.5">
+                        {release.tag}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-bg border border-border p-3">
+                      <div className="text-[11px] text-muted">{t.downloadPage.sizeLabel}</div>
+                      <div dir="ltr" className="font-mono font-bold text-sm text-text mt-0.5">
+                        {release.apkSizeMb}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-bg border border-border p-3">
+                      <div className="text-[11px] text-muted">{t.downloadPage.dateLabel}</div>
+                      <div className="font-bold text-xs text-text mt-1">{release.publishedAt}</div>
                     </div>
                   </div>
-                  <div className="rounded-xl bg-bg border border-border p-3">
-                    <div className="text-[11px] text-muted">{t.downloadPage.sizeLabel}</div>
-                    <div dir="ltr" className="font-mono font-bold text-sm text-text mt-0.5">
-                      {release.apkSizeMb}
+                  {release.notes && (
+                    <div
+                      dir="ltr"
+                      className="rounded-xl bg-bg/70 border border-border p-3 font-mono text-[11px] text-muted leading-relaxed line-clamp-3"
+                    >
+                      {release.notes}
                     </div>
-                  </div>
-                  <div className="rounded-xl bg-bg border border-border p-3">
-                    <div className="text-[11px] text-muted">{t.downloadPage.dateLabel}</div>
-                    <div className="font-bold text-xs text-text mt-1">{release.publishedAt}</div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -194,12 +224,31 @@ export default function DownloadPage() {
               <li key={step}>{step}</li>
             ))}
           </ul>
-          <pre
-            dir="ltr"
-            className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 font-mono text-xs overflow-x-auto"
-          >{`git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
-cd GHOSTKEY/android
-./gradlew assembleRelease`}</pre>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={copyBuildCommands}
+              className="absolute top-3 end-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25 transition-colors"
+            >
+              {copiedCmd ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-ok" />
+                  <span>{lang === "ar" ? "تم النسخ" : "Copied"}</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{lang === "ar" ? "نسخ الأوامر" : "Copy"}</span>
+                </>
+              )}
+            </button>
+            <pre
+              dir="ltr"
+              className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 pe-24 font-mono text-xs overflow-x-auto"
+            >
+              {BUILD_COMMANDS}
+            </pre>
+          </div>
         </RevealBlock>
       </section>
     </div>

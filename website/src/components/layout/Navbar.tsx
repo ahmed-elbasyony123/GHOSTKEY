@@ -1,20 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion, useScroll, useSpring } from "framer-motion";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Copy,
   Download,
-  ExternalLink,
   Languages,
   Menu,
   Moon,
-  Shield,
   Sun,
   X,
 } from "lucide-react";
@@ -25,22 +19,18 @@ export function Navbar() {
   const { lang, theme, t, toggleLang, toggleTheme } = useSite();
   const pathname = usePathname() || "/";
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
 
-  useEffect(() => {
-    const onScroll = () => {
-      const h = document.documentElement;
-      const max = h.scrollHeight - h.clientHeight;
-      setScrollProgress(max > 0 ? Math.min(1, window.scrollY / max) : 0);
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, {
+    stiffness: 220,
+    damping: 32,
+    restDelta: 0.001,
+  });
 
   const links = [
     { href: "/", label: t.nav.home },
     { href: "/security/", label: t.nav.security },
+    { href: "/pair/", label: t.nav.pair },
     { href: "/download/", label: t.nav.download },
     { href: "/docs/", label: t.nav.docs },
   ];
@@ -52,10 +42,10 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 backdrop-blur-xl bg-[var(--frosted)] border-b border-border">
-      {/* Scroll progress indicator */}
-      <div
-        className="h-[2px] bg-gradient-to-r from-[#22B2F5] via-[#F5A623] to-[#22B2F5] transition-all duration-75"
-        style={{ width: `${scrollProgress * 100}%` }}
+      {/* GPU-accelerated scroll progress indicator */}
+      <motion.div
+        style={{ scaleX, transformOrigin: lang === "ar" ? "100% 50%" : "0% 50%" }}
+        className="h-[2px] w-full bg-gradient-to-r from-[#22B2F5] via-[#F5A623] to-[#22B2F5]"
       />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -73,13 +63,17 @@ export function Navbar() {
         </Link>
 
         {/* Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-1 bg-surface/80 border border-border rounded-full p-1">
+        <nav
+          aria-label="Main Navigation"
+          className="hidden lg:flex items-center gap-1 bg-surface/80 border border-border rounded-full p-1"
+        >
           {links.map((item) => {
             const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={`relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                   active ? "text-white" : "text-muted hover:text-text"
                 }`}
@@ -128,10 +122,21 @@ export function Navbar() {
             </span>
           </motion.button>
 
+          {!isActive("/download/") && (
+            <Link
+              href="/download/"
+              className="hidden xl:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-accent hover:bg-[var(--accent-strong)] text-white shadow-[0_6px_18px_rgba(34,178,245,0.28)] transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t.nav.download}</span>
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
             aria-label="Toggle Menu"
+            aria-expanded={mobileOpen}
             className="lg:hidden p-2 rounded-xl bg-surface border border-border text-text"
           >
             {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -139,34 +144,39 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="lg:hidden border-t border-border bg-bg px-4 py-3 flex flex-col gap-1.5"
-        >
-          {links.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold ${
-                  active
-                    ? "bg-accent text-white"
-                    : "bg-surface text-text hover:border-accent"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </motion.div>
-      )}
+      {/* Animated Mobile Drawer */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className="lg:hidden overflow-hidden border-t border-border bg-bg"
+          >
+            <div className="px-4 py-3 flex flex-col gap-1.5">
+              {links.map((item) => {
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                      active
+                        ? "bg-accent text-white"
+                        : "bg-surface text-text hover:border-accent"
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }
-
-export { ArrowLeft, ArrowRight, Check, Copy, Download, ExternalLink, Shield };

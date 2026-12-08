@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import {
   Bluetooth,
   Download,
+  ExternalLink,
   Flame,
   KeyRound,
   Lock,
@@ -13,12 +14,15 @@ import {
   QrCode,
   Shield,
   ShieldCheck,
+  Smartphone,
   Sparkles,
 } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 import { CipherScrambleText, RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { UnifiedSecurityStage } from "@/components/labs/UnifiedSecurityStage";
+import { AppShowcase } from "@/components/showcase/AppShowcase";
+import { GITHUB_REPO_URL } from "@/lib/i18n";
 
 const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   arti: Shield,
@@ -30,7 +34,8 @@ const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
 };
 
 export default function HomePage() {
-  const { t } = useSite();
+  const { t, lang } = useSite();
+  const isAr = lang === "ar";
 
   return (
     <div className="bg-cipher-grid">
@@ -89,10 +94,20 @@ export default function HomePage() {
                   <span>{t.hero.ctaSecurity}</span>
                 </Link>
               </motion.div>
+
+              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
+                <Link
+                  href="/pair/"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm bg-surface/60 border border-border hover:border-owly-gold text-text transition-colors"
+                >
+                  <QrCode className="w-4 h-4 text-owly-gold" />
+                  <span>{t.hero.ctaPair}</span>
+                </Link>
+              </motion.div>
             </div>
           </motion.div>
 
-          {/* Clean Open Celestial Stage for Owly (No cluttered box or mood buttons) */}
+          {/* Clean Open Celestial Stage for Owly */}
           <motion.div
             initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -126,6 +141,28 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* INTERACTIVE ANDROID APP SHOWCASE */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 space-y-10 border-b border-border/60">
+        <RevealBlock className="max-w-2xl space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>{isAr ? "نظرة داخل التطبيق" : "Inside GhostKey Android"}</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
+            {isAr
+              ? "أمان بمستوى استخباراتي، بتجربة استخدام يومية سلسة"
+              : "Hardened cryptography with everyday mobile polish"}
+          </h2>
+          <p className="text-sm text-muted">
+            {isAr
+              ? "جرّب المحادثة، عارض PDF المعزول بلا تسريب، وشاشة قفل الرمز التفاعلية مباشرة من هنا."
+              : "Interact with the encrypted chat, zero-leak sandboxed PDF viewer, and live hardware PIN lock right here."}
+          </p>
+        </RevealBlock>
+
+        <AppShowcase />
+      </section>
+
       {/* BENTO FEATURES GRID */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 space-y-10">
         <RevealBlock className="max-w-2xl space-y-2.5">
@@ -155,7 +192,7 @@ export default function HomePage() {
       </section>
 
       {/* UNIFIED INTERACTIVE SECURITY STAGE */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 space-y-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-8">
         <RevealBlock className="max-w-2xl space-y-2.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-owly-gold">
             <Sparkles className="w-3.5 h-3.5" />
@@ -168,6 +205,50 @@ export default function HomePage() {
         </RevealBlock>
 
         <UnifiedSecurityStage />
+      </section>
+
+      {/* FINAL CTA BANNER */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-24">
+        <RevealBlock className="relative overflow-hidden rounded-3xl bg-surface border border-border p-8 sm:p-12 text-center space-y-6">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[220px] rounded-full blur-3xl opacity-60"
+            style={{
+              background:
+                "radial-gradient(circle, var(--hero-glow) 0%, var(--gold-glow) 60%, transparent 78%)",
+            }}
+          />
+          <div className="relative space-y-3 max-w-2xl mx-auto">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-text">
+              {isAr
+                ? "جاهز للتراسل بدون رقم هاتف، وبدون أثر؟"
+                : "Ready for untraceable, phone-free messaging?"}
+            </h2>
+            <p className="text-sm text-muted leading-relaxed">
+              {isAr
+                ? "حمّل أحدث نسخة APK موقّعة من GitHub Releases، أو راجع الكود المصدري الكامل تحت رخصة MIT."
+                : "Install the latest signed Android APK from GitHub Releases, or audit the full MIT-licensed source code yourself."}
+            </p>
+          </div>
+          <div className="relative flex flex-wrap items-center justify-center gap-3.5">
+            <Link
+              href="/download/"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm bg-accent hover:bg-[var(--accent-strong)] text-white shadow-[0_12px_30px_rgba(34,178,245,0.28)] transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              <span>{t.hero.ctaDownload}</span>
+            </Link>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+            >
+              <span>{isAr ? "مراجعة الكود على GitHub" : "Audit Source on GitHub"}</span>
+              <ExternalLink className="w-4 h-4 text-accent" />
+            </a>
+          </div>
+        </RevealBlock>
       </section>
     </div>
   );

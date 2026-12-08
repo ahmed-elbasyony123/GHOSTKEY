@@ -6,6 +6,7 @@ import { useSite } from "@/components/providers/SiteProvider";
 import { RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { MeshRadar } from "@/components/labs/MeshRadar";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
+import { ComparisonMatrix } from "@/components/showcase/ComparisonMatrix";
 
 export default function SecurityPage() {
   const { t } = useSite();
@@ -64,6 +65,11 @@ export default function SecurityPage() {
         {/* Off-Grid Mesh Radar */}
         <RevealBlock>
           <MeshRadar />
+        </RevealBlock>
+
+        {/* Transparent Comparison Matrix */}
+        <RevealBlock>
+          <ComparisonMatrix />
         </RevealBlock>
 
         {/* Audit & Threat Model Table */}
