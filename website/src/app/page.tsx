@@ -155,8 +155,8 @@ export default function HomePage() {
           </h2>
           <p className="text-sm text-muted">
             {isAr
-              ? "جرّب المحادثة، عارض PDF المعزول بلا تسريب، وشاشة قفل الرمز التفاعلية مباشرة من هنا."
-              : "Interact with the encrypted chat, zero-leak sandboxed PDF viewer, and live hardware PIN lock right here."}
+              ? "جرّب المحادثة المشفّرة عبر Tor، ربط Quick Pair بدون رقم هاتف، وشبكة Mesh دون إنترنت مباشرة من هنا."
+              : "Interact with embedded Arti Tor chat, phone-free Quick Pair, and off-grid Mesh networking right here."}
           </p>
         </RevealBlock>
 

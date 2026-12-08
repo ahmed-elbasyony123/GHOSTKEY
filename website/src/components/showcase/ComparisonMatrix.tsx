@@ -49,12 +49,12 @@ const ROWS: CompareRow[] = [
     whatsapp: { state: "no" },
   },
   {
-    labelAr: "عارض PDF ومستندات معزول بلا تسريب",
-    labelEn: "Zero-Leak Sandboxed PDF Viewer",
+    labelAr: "تشفير OpenPGP (Ed25519/X25519) + تحقق بـ 30 رقم",
+    labelEn: "OpenPGP (Ed25519/X25519) + 30-Digit Safety Code",
     ghostkey: { state: "yes" },
-    signal: { state: "no" },
-    telegram: { state: "partial", noteAr: "تصدير خارجي", noteEn: "External" },
-    whatsapp: { state: "no" },
+    signal: { state: "partial", noteAr: "Signal Protocol", noteEn: "Signal Proto" },
+    telegram: { state: "partial", noteAr: "المحادثة السرية فقط", noteEn: "Secret only" },
+    whatsapp: { state: "partial", noteAr: "Signal Protocol", noteEn: "Signal Proto" },
   },
   {
     labelAr: "Panic Wipe و Duress PIN للمسح الفوري",

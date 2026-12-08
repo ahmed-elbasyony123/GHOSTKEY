@@ -107,8 +107,8 @@ export const COPY = {
         },
         {
           id: "media",
-          title: "عارض PDF بلا تسريب وصوتيات Opus",
-          desc: "افتح ملفات PDF والمستندات داخل التطبيق دون تصديرها للخارج (مع تمزيق صفري عند الإغلاق)، ورسائل صوتية Opus تُشغّل من الذاكرة فقط.",
+          title: "وسائط وصوتيات Opus واستطلاعات موقّعة",
+          desc: "رسائل صوتية Opus مضغوطة (32kbps) تُشغّل من الذاكرة فقط، كاميرا داخلية ومستندات معزولة بتمزيق صفري للملفات، واستطلاعات موقّعة.",
         },
       ],
     },
@@ -374,8 +374,8 @@ export const COPY = {
         },
         {
           id: "media",
-          title: "Zero-Leak PDF Viewer & Opus PTT",
-          desc: "Inspect PDFs, text, JSON, and PGP keys natively inside the app sandbox (zero-shredded on close), plus RAM-streamed 32kbps Opus voice notes.",
+          title: "Opus PTT Voice, Media & Signed Polls",
+          desc: "32kbps Opus voice notes streamed from RAM, sandboxed camera & document viewing with zero-overwrite shredding, and signed polls.",
         },
       ],
     },

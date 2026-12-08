@@ -3,23 +3,25 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Delete,
-  FileText,
-  Lock,
+  Bluetooth,
+  Check,
+  Clock,
+  Copy,
   MessageSquareLock,
   Mic,
   Pause,
   Play,
+  QrCode,
+  Radio,
   Search,
   ShieldCheck,
   Sparkles,
-  ZoomIn,
-  ZoomOut,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
-import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 
-type ScreenTab = "chat" | "pdf" | "pin";
+type ScreenTab = "chat" | "pair" | "mesh";
 
 function OwlyEyeDeliveryMark({ state }: { state: "wing" | "eye" }) {
   if (state === "wing") {
@@ -53,9 +55,8 @@ export function AppShowcase() {
 
   const [screen, setScreen] = useState<ScreenTab>("chat");
   const [voicePlaying, setVoicePlaying] = useState(false);
-  const [pdfZoom, setPdfZoom] = useState(100);
-  const [pin, setPin] = useState("");
-  const [pinStatus, setPinStatus] = useState<"idle" | "error" | "ok">("idle");
+  const [copiedPair, setCopiedPair] = useState(false);
+  const [activeMeshPeer, setActiveMeshPeer] = useState<"ble" | "p2p" | "lan">("ble");
 
   const tabs: Array<{
     id: ScreenTab;
@@ -68,66 +69,43 @@ export function AppShowcase() {
     {
       id: "chat",
       icon: MessageSquareLock,
-      titleAr: "محادثة مشفّرة وعلامات Owly",
-      titleEn: "Encrypted Chat & Owly Marks",
+      titleAr: "تراسل مشفّر عبر Arti Tor",
+      titleEn: "Embedded Arti Tor E2EE Chat",
       descAr:
-        "علامات تسليم مخصّصة ببصمة Owly، صوتيات Opus تُشغّل من الذاكرة فقط، وردود فعل فورية مع بحث داخل المحادثة.",
+        "محادثات OpenPGP (Ed25519/X25519) عبر 3 قفزات Tor مدمجة داخل التطبيق، صوتيات Opus من الذاكرة فقط، وعلامات تسليم Owly.",
       descEn:
-        "Custom Owly vector delivery marks (feather, swept wing, guardian eye), RAM-only Opus voice notes, reactions, and in-chat search.",
+        "OpenPGP (Ed25519/X25519) messaging routed over built-in 3-hop Rust Arti Tor, RAM-only Opus voice notes, and Owly delivery marks.",
     },
     {
-      id: "pdf",
-      icon: FileText,
-      titleAr: "عارض PDF ومستندات بلا تسريب",
-      titleEn: "Zero-Leak In-App PDF Viewer",
+      id: "pair",
+      icon: QrCode,
+      titleAr: "ربط Quick Pair بلا خادم يعرفك",
+      titleEn: "Zero-Knowledge Quick Pair",
       descAr:
-        "افتح ملفات PDF والنصوص والمفاتيح مباشرة داخل صندوق التطبيق بدون تصديرها لأي تطبيق خارجي، مع تمزيق صفري عند الإغلاق.",
+        "تبادل مفاتيح عبر كود من 10 أحرف صالح لـ 5 دقائق ويحترق عند أول قراءة — مشفّر محلياً بـ PBKDF2 + AES-256-GCM بدون رقم هاتف.",
       descEn:
-        "Inspect PDFs, JSON, Markdown, and PGP keys natively inside the sandboxed app without leaking files to external viewers—zero-shredded on close.",
+        "Exchange keys with a 10-character, 5-minute burn-after-reading invite sealed locally with PBKDF2 + AES-256-GCM—no phone number ever.",
     },
     {
-      id: "pin",
-      icon: Lock,
-      titleAr: "قفل عتادي و Duress PIN",
-      titleEn: "Hardware Lock & Duress PIN",
+      id: "mesh",
+      icon: Bluetooth,
+      titleAr: "شبكة Mesh بدون إنترنت",
+      titleEn: "Off-Grid Mesh (Zero Internet)",
       descAr:
-        "جرّب إدخال الرمز (1337 للفتح، أو أي رمز خاطئ لرؤية الاهتزاز الأحمر وردّة فعل Owly الحقيقية).",
+        "استمر في التراسل المشفّر حتى عند انقطاع الإنترنت أو حجبه عبر BLE Mesh وWi-Fi Direct وLAN mDNS بنفس تشفير Wire v2.",
       descEn:
-        "Try typing a PIN right here (1337 to unlock, or any other 4 digits to see the red error shake & live Owly reaction).",
+        "Keep communicating during blackouts or censorship via BLE Mesh (~100m), Wi-Fi Direct (~200m), and LAN mDNS with full Wire v2 E2EE.",
     },
   ];
 
-  const handleDigit = (d: string) => {
-    if (pin.length >= 4) return;
-    const next = pin + d;
-    setPin(next);
-    setPinStatus("idle");
-    if (next.length === 4) {
-      if (next === "1337") {
-        setPinStatus("ok");
-      } else {
-        setPinStatus("error");
-        setTimeout(() => {
-          setPin("");
-          setPinStatus("idle");
-        }, 720);
-      }
-    }
-  };
-
-  const handleBackspace = () => {
-    if (pinStatus === "ok") {
-      setPin("");
-      setPinStatus("idle");
-      return;
-    }
-    setPin((p) => p.slice(0, -1));
-    setPinStatus("idle");
+  const handleCopyDemoCode = () => {
+    setCopiedPair(true);
+    setTimeout(() => setCopiedPair(false), 1500);
   };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-      {/* Left / Start: Feature Selector Cards */}
+      {/* Feature Selector Cards */}
       <div className="lg:col-span-6 space-y-3.5">
         {tabs.map((item) => {
           const Icon = item.icon;
@@ -173,7 +151,7 @@ export function AppShowcase() {
         })}
       </div>
 
-      {/* Right / End: High-Fidelity Interactive Android Device Preview */}
+      {/* High-Fidelity Interactive Android Device Preview */}
       <div className="lg:col-span-6 flex justify-center">
         <div className="relative w-full max-w-[340px] rounded-[2.6rem] p-2.5 bg-gradient-to-b from-[#26384E] via-[#131F2E] to-[#0B131E] shadow-[0_28px_70px_rgba(0,0,0,0.5)] border border-white/10">
           {/* Speaker / Camera Cutout */}
@@ -189,9 +167,17 @@ export function AppShowcase() {
               className="px-5 pt-3 pb-1.5 flex items-center justify-between text-[10px] font-mono text-muted bg-surface/90"
             >
               <span>21:00</span>
-              <span className="inline-flex items-center gap-1.5 text-ok font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
-                TOR
+              <span
+                className={`inline-flex items-center gap-1.5 font-bold ${
+                  screen === "mesh" ? "text-[#F5A623]" : "text-ok"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                    screen === "mesh" ? "bg-[#F5A623]" : "bg-ok"
+                  }`}
+                />
+                {screen === "mesh" ? "OFF-GRID MESH" : "ARTI TOR"}
               </span>
             </div>
 
@@ -218,7 +204,7 @@ export function AppShowcase() {
                           <ShieldCheck className="w-3.5 h-3.5 text-ok" />
                         </div>
                         <div className="text-[10px] font-mono text-muted">
-                          Ed25519 · Verified
+                          Ed25519 · .onion v3
                         </div>
                       </div>
                     </div>
@@ -229,38 +215,36 @@ export function AppShowcase() {
 
                   {/* Chat Messages */}
                   <div className="flex-1 p-3.5 space-y-3 bg-cipher-grid">
+                    {/* E2EE Banner Pill */}
+                    <div className="mx-auto w-fit px-2.5 py-1 rounded-full bg-surface/90 border border-border text-[10px] font-mono text-muted flex items-center gap-1.5">
+                      <ShieldCheck className="w-3 h-3 text-ok" />
+                      <span>{isAr ? "تشفير OpenPGP · 3 قفزات Tor" : "OpenPGP E2EE · 3-Hop Tor"}</span>
+                    </div>
+
                     {/* Incoming message */}
                     <div className="max-w-[85%] rounded-2xl rounded-ts-sm bg-surface border border-border px-3.5 py-2.5 text-xs text-text shadow-sm space-y-1">
                       <p className="leading-relaxed">
                         {isAr
-                          ? "تم التحقق من رمز الأمان (30 رقم). ابعتلي تقرير الفحص هنا."
-                          : "30-digit Safety Code verified. Send the audit report here."}
+                          ? "تم التحقق من رمز الأمان (30 رقم). الرسالة وصلت عبر Arti بدون أي IP ظاهر."
+                          : "30-digit Safety Code verified. Received over Arti Tor with zero IP exposure."}
                       </p>
                       <div className="text-[10px] font-mono text-muted text-end">20:58</div>
                     </div>
 
-                    {/* Outgoing PDF attachment */}
-                    <div className="ms-auto max-w-[88%] rounded-2xl rounded-te-sm bg-accent text-white px-3.5 py-2.5 text-xs shadow-md space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => setScreen("pdf")}
-                        className="w-full rounded-xl bg-black/20 hover:bg-black/30 transition-colors p-2.5 flex items-center gap-2.5 text-start"
-                      >
-                        <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
-                          <FileText className="w-4 h-4 text-[#F5A623]" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div dir="ltr" className="font-mono font-bold text-[11px] truncate">
-                            security_audit_v3.pdf
-                          </div>
-                          <div className="text-[10px] text-white/80">
-                            {isAr ? "420 KB · اضغط للمعاينة الآمنة" : "420 KB · Tap for Zero-Leak View"}
-                          </div>
-                        </div>
-                      </button>
-                      <div className="flex items-center justify-end gap-1 text-[10px] text-white/85 font-mono">
-                        <span>20:59</span>
-                        <OwlyEyeDeliveryMark state="eye" />
+                    {/* Outgoing encrypted message with TTL */}
+                    <div className="ms-auto max-w-[85%] rounded-2xl rounded-te-sm bg-accent text-white px-3.5 py-2.5 text-xs shadow-md space-y-1.5">
+                      <p className="leading-relaxed">
+                        {isAr
+                          ? "تمام، الخادم الأعمى مسح الحزمة من الـ RAM فور وصول الـ ACK."
+                          : "Confirmed—blind relay shredded the ciphertext from RAM on ACK."}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-white/85 font-mono">
+                        <span className="inline-flex items-center gap-1 opacity-90">
+                          <Clock className="w-2.5 h-2.5" /> TTL 5m
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          20:59 <OwlyEyeDeliveryMark state="eye" />
+                        </span>
                       </div>
                     </div>
 
@@ -328,210 +312,159 @@ export function AppShowcase() {
                 </motion.div>
               )}
 
-              {screen === "pdf" && (
+              {screen === "pair" && (
                 <motion.div
-                  key="screen-pdf"
+                  key="screen-pair"
                   initial={{ opacity: 0, x: 14 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -14 }}
                   transition={{ duration: 0.22 }}
-                  className="flex-1 flex flex-col bg-[#08101A]"
+                  className="flex-1 flex flex-col justify-between p-4 bg-bg space-y-3"
                 >
-                  {/* Sandboxed PDF Header */}
-                  <div className="px-3.5 py-2.5 bg-[#101C2B] border-b border-white/10 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div dir="ltr" className="text-[11px] font-mono font-bold text-white truncate">
-                        security_audit_v3.pdf
-                      </div>
-                      <div className="text-[10px] text-ok font-mono flex items-center gap-1">
-                        <Lock className="w-2.5 h-2.5" />
-                        <span>{isAr ? "عرض معزول · بلا تصدير" : "SANDBOXED · ZERO LEAK"}</span>
-                      </div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-white font-mono text-[10px]">
-                      1 / 4
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-accent-soft text-accent">
+                      <QrCode className="w-3 h-3" />
+                      <span>QUICK PAIR</span>
+                    </span>
+                    <span dir="ltr" className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-[#F5A623]">
+                      <Clock className="w-3 h-3" />
+                      04:52
                     </span>
                   </div>
 
-                  {/* PDF Page Canvas */}
-                  <div className="flex-1 p-4 flex items-center justify-center overflow-hidden">
-                    <motion.div
-                      animate={{ scale: pdfZoom / 100 }}
-                      transition={{ type: "spring", stiffness: 280, damping: 24 }}
-                      className="w-full rounded-xl bg-white text-[#101B29] p-4 shadow-2xl space-y-2.5"
+                  {/* Sealed Invite Card */}
+                  <div className="rounded-2xl bg-surface border border-border p-4 text-center space-y-3">
+                    <div className="text-[11px] font-bold text-muted">
+                      {isAr ? "كود دعوة لمرة واحدة (يحترق بعد القراءة)" : "One-Time Burn-After-Reading Code"}
+                    </div>
+                    <div
+                      dir="ltr"
+                      className="text-2xl font-mono font-extrabold tracking-widest text-accent"
                     >
-                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                        <span className="font-mono font-extrabold text-[11px] text-[#0F4C81]">
-                          GHOSTKEY AUDIT
-                        </span>
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold">
-                          VERIFIED
-                        </span>
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="h-2 rounded bg-slate-800/80 w-4/5" />
-                        <div className="h-1.5 rounded bg-slate-300 w-full" />
-                        <div className="h-1.5 rounded bg-slate-300 w-11/12" />
-                        <div className="h-1.5 rounded bg-slate-300 w-3/4" />
-                      </div>
-                      <div className="rounded-lg bg-slate-100 p-2 font-mono text-[9px] text-slate-700 space-y-0.5">
-                        <div>CIPHER: Ed25519 + X25519</div>
-                        <div>TRANSPORT: Arti Rust Tor v3</div>
-                        <div>DISK_LEAK: 0 bytes (RAM shred)</div>
-                      </div>
-                      <div className="space-y-1.5 pt-1">
-                        <div className="h-1.5 rounded bg-slate-200 w-full" />
-                        <div className="h-1.5 rounded bg-slate-200 w-5/6" />
-                      </div>
-                    </motion.div>
+                      7K9MP-X4Q2Z
+                    </div>
+                    <div
+                      dir="ltr"
+                      className="rounded-xl bg-[#08131E] border border-[#253444] px-2.5 py-2 font-mono text-[10px] text-sky-300 truncate"
+                    >
+                      owly.software/<span className="text-[#F5A623]">#pair=7K9MP-X4Q2Z</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyDemoCode}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-accent text-white hover:bg-[var(--accent-strong)] transition-colors"
+                    >
+                      {copiedPair ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>
+                        {copiedPair
+                          ? isAr
+                            ? "تم نسخ الرابط الآمن!"
+                            : "Copied Zero-Knowledge Link!"
+                          : isAr
+                            ? "نسخ رابط الدعوة"
+                            : "Copy Invite Link"}
+                      </span>
+                    </button>
                   </div>
 
-                  {/* Zoom & Shred Footer */}
-                  <div className="px-4 py-3 bg-[#101C2B] border-t border-white/10 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPdfZoom((z) => Math.max(85, z - 15))}
-                        aria-label="Zoom out"
-                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
-                      >
-                        <ZoomOut className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="font-mono text-[11px] text-sky-300 w-10 text-center">
-                        {pdfZoom}%
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPdfZoom((z) => Math.min(130, z + 15))}
-                        aria-label="Zoom in"
-                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
-                      >
-                        <ZoomIn className="w-3.5 h-3.5" />
-                      </button>
+                  {/* Crypto Breakdown */}
+                  <div dir="ltr" className="rounded-2xl bg-surface/80 border border-border p-3 font-mono text-[10px] space-y-1.5 text-muted">
+                    <div className="flex justify-between">
+                      <span>KDF:</span>
+                      <span className="text-text font-bold">PBKDF2 (100k) + AES-256-GCM</span>
                     </div>
-                    <span className="text-[10px] font-mono text-[#F5A623]">
-                      0x00 Shred on Close
-                    </span>
+                    <div className="flex justify-between">
+                      <span>SERVER SEES:</span>
+                      <span className="text-ok font-bold">SHA-256(slotId) ONLY</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>SAFETY CODE:</span>
+                      <span className="text-accent font-bold">30 DIGITS VERIFIED</span>
+                    </div>
                   </div>
                 </motion.div>
               )}
 
-              {screen === "pin" && (
+              {screen === "mesh" && (
                 <motion.div
-                  key="screen-pin"
+                  key="screen-mesh"
                   initial={{ opacity: 0, x: 14 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -14 }}
                   transition={{ duration: 0.22 }}
-                  className="flex-1 flex flex-col items-center justify-between p-5 bg-bg"
+                  className="flex-1 flex flex-col justify-between p-4 bg-[#08131E] text-white space-y-3"
                 >
-                  <div className="flex flex-col items-center gap-1.5 pt-1">
-                    <OwlyGuardian
-                      mood={
-                        pinStatus === "ok"
-                          ? "VERIFIED"
-                          : pinStatus === "error"
-                            ? "LOCKED"
-                            : pin.length > 0
-                              ? "SHY_PIN"
-                              : "WAVING"
-                      }
-                      size={104}
-                      interactive={false}
-                    />
-                    <div className="text-xs font-extrabold text-text">
-                      {pinStatus === "ok"
-                        ? isAr
-                          ? "تم الفتح بنجاح!"
-                          : "Vault Unlocked!"
-                        : pinStatus === "error"
-                          ? isAr
-                            ? "رمز خاطئ — حاول 1337"
-                            : "Wrong PIN — try 1337"
-                          : isAr
-                            ? "أدخل رمز القفل (جرّب 1337)"
-                            : "Enter Vault PIN (try 1337)"}
+                  {/* Mini Off-Grid Radar */}
+                  <div className="relative mx-auto w-40 h-40 rounded-full bg-[#0D1D2E] border border-[#22B2F5]/35 flex items-center justify-center overflow-hidden">
+                    {[1, 2].map((ring) => (
+                      <motion.div
+                        key={ring}
+                        animate={{ scale: [0.35, 1.15], opacity: [0.65, 0] }}
+                        transition={{ duration: 2.6, repeat: Infinity, delay: ring * 1.1 }}
+                        className="absolute inset-3 rounded-full border border-[#22B2F5]/60"
+                      />
+                    ))}
+                    <div className="relative z-10 w-11 h-11 rounded-xl bg-[#10243A] border border-[#F5A623]/60 flex flex-col items-center justify-center text-[#F5A623]">
+                      <WifiOff className="w-4 h-4" />
+                      <span className="text-[8px] font-mono">NO NET</span>
                     </div>
                   </div>
 
-                  {/* Animated 4-Box PIN Display */}
-                  <motion.div
-                    dir="ltr"
-                    animate={
-                      pinStatus === "error" ? { x: [0, -10, 10, -7, 7, -3, 3, 0] } : { x: 0 }
-                    }
-                    transition={{ duration: 0.45 }}
-                    className="flex items-center gap-3 my-2"
-                  >
-                    {[0, 1, 2, 3].map((idx) => {
-                      const filled = idx < pin.length;
+                  {/* Interactive Mesh Transport Selector */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold text-sky-200/80 text-center">
+                      {isAr ? "الأقران المكتشفون محلياً (Wire v2 E2EE)" : "Nearby Discovered Peers (Wire v2 E2EE)"}
+                    </div>
+
+                    {[
+                      {
+                        id: "ble" as const,
+                        icon: Bluetooth,
+                        title: "BLE Mesh · ~100m",
+                        peer: isAr ? "طارق · قفزتان مشفّرتان" : "Tarek · 2 Encrypted Hops",
+                        color: "text-[#22B2F5]",
+                      },
+                      {
+                        id: "p2p" as const,
+                        icon: Radio,
+                        title: "Wi-Fi Direct · ~200m",
+                        peer: isAr ? "سارة · اتصال مباشر P2P" : "Sara · Direct P2P Link",
+                        color: "text-[#30D158]",
+                      },
+                      {
+                        id: "lan" as const,
+                        icon: Wifi,
+                        title: "LAN mDNS · Local",
+                        peer: isAr ? "عمر · نفس الشبكة المحلية" : "Omar · Local Subnet",
+                        color: "text-[#F5A623]",
+                      },
+                    ].map((node) => {
+                      const Icon = node.icon;
+                      const selected = activeMeshPeer === node.id;
                       return (
-                        <motion.div
-                          key={idx}
-                          animate={
-                            filled
-                              ? { scale: [1, 1.18, 1], y: [0, -5, 0] }
-                              : { scale: 1, y: 0 }
-                          }
-                          transition={{ type: "spring", stiffness: 450, damping: 18 }}
-                          className={`w-11 h-12 rounded-xl border-2 flex items-center justify-center transition-colors ${
-                            pinStatus === "error"
-                              ? "border-danger bg-danger/15"
-                              : pinStatus === "ok"
-                                ? "border-ok bg-ok/15"
-                                : filled
-                                  ? "border-accent bg-accent-soft"
-                                  : "border-border bg-surface"
+                        <button
+                          key={node.id}
+                          type="button"
+                          onClick={() => setActiveMeshPeer(node.id)}
+                          className={`w-full rounded-xl p-2.5 border text-start flex items-center gap-2.5 transition-colors ${
+                            selected
+                              ? "bg-[#12263C] border-[#22B2F5]/70"
+                              : "bg-[#0D1B2A] border-white/10 hover:border-white/25"
                           }`}
                         >
-                          {filled && (
-                            <span
-                              className={`w-2.5 h-2.5 rounded-full ${
-                                pinStatus === "error"
-                                  ? "bg-danger"
-                                  : pinStatus === "ok"
-                                    ? "bg-ok"
-                                    : "bg-accent"
-                              }`}
-                            />
-                          )}
-                        </motion.div>
+                          <div className={`w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center shrink-0 ${node.color}`}>
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div dir="ltr" className="text-[11px] font-mono font-bold text-white">
+                              {node.title}
+                            </div>
+                            <div className="text-[10px] text-sky-200/75 truncate">{node.peer}</div>
+                          </div>
+                          {selected && <span className="w-2 h-2 rounded-full bg-ok shrink-0" />}
+                        </button>
                       );
                     })}
-                  </motion.div>
-
-                  {/* Compact In-App Keypad */}
-                  <div dir="ltr" className="grid grid-cols-3 gap-2 w-full max-w-[230px]">
-                    {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map(
-                      (key, idx) => {
-                        if (key === "") return <div key={idx} />;
-                        if (key === "del") {
-                          return (
-                            <motion.button
-                              key="del"
-                              type="button"
-                              whileTap={{ scale: 0.9 }}
-                              onClick={handleBackspace}
-                              aria-label="Backspace"
-                              className="h-10 rounded-xl bg-surface border border-border text-muted hover:text-text flex items-center justify-center"
-                            >
-                              <Delete className="w-4 h-4" />
-                            </motion.button>
-                          );
-                        }
-                        return (
-                          <motion.button
-                            key={key}
-                            type="button"
-                            whileTap={{ scale: 0.9 }}
-                            onClick={() => handleDigit(key)}
-                            className="h-10 rounded-xl bg-surface border border-border hover:border-accent font-mono font-bold text-sm text-text transition-colors"
-                          >
-                            {key}
-                          </motion.button>
-                        );
-                      }
-                    )}
                   </div>
                 </motion.div>
               )}
