@@ -255,15 +255,15 @@ async fn run_arti_daemon(
     };
 
     // 3. Create TorClient instance asynchronously using current runtime (cancellable on shutdown)
+    let mut tor_client_builder = TorClient::with_runtime(runtime);
+    tor_client_builder.config(config);
     let tor_client: Arc<TorClient<PreferredRuntime>> = tokio::select! {
         _ = &mut shutdown_rx => {
             IS_RUNNING.store(false, Ordering::Relaxed);
             IS_STARTING.store(false, Ordering::Relaxed);
             return Ok(());
         }
-        res = TorClient::with_runtime(runtime)
-            .config(config)
-            .create_unbootstrapped_async() => {
+        res = tor_client_builder.create_unbootstrapped_async() => {
             match res {
                 Ok(tc) => tc,
                 Err(e) => {
