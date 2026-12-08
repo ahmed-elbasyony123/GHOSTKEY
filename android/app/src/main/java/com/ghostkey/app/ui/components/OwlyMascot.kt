@@ -138,6 +138,8 @@ private object OwlyGuardianPaths {
     val irisRightShade2 = parse("M 131.9 69.1 C 131.0 69.6 130.5 70.0 130.0 70.9 C 131.1 71.1 131.9 70.9 132.9 70.4 C 132.7 69.5 132.7 69.6 131.9 69.1 Z")
     val glintRight = parse("M 136.4 64.0 C 135.9 64.9 135.9 64.9 136.2 65.8 C 137.2 65.9 137.2 65.9 137.9 65.3 C 137.6 64.2 137.5 64.1 136.4 64.0 Z")
     val eyelidRightInk = parse("M 140.1 62.6 C 137.2 62.5 135.4 62.7 134.0 65.4 C 133.8 65.8 133.6 66.3 133.2 66.6 C 131.5 67.6 130.3 67.4 128.9 69.1 C 130.0 69.2 131.1 69.0 132.2 69.1 C 135.9 69.2 140.0 69.7 143.7 69.1 C 144.8 66.4 144.0 64.8 143.0 62.4 C 143.9 61.6 144.8 61.2 146.1 61.1 C 148.1 63.3 147.9 66.3 147.8 69.1 C 148.2 69.1 148.6 69.4 149.0 69.1 C 150.6 68.0 148.3 61.0 147.7 59.6 C 144.5 58.9 142.2 60.5 140.1 62.6 Z M 136.5 63.9 C 137.6 64.1 137.7 64.2 137.9 65.4 C 137.2 65.9 137.2 65.9 136.4 65.9 C 135.8 65.0 135.8 64.8 136.5 63.9 Z")
+    val closedEyeLeft = parse("M 92.5 67.8 Q 101.2 74.8 110.5 69.2")
+    val closedEyeRight = parse("M 129.5 69.2 Q 138.8 74.8 147.5 67.8")
 
     // Beak
     val beakLowerFill = parse("M 117.2 80.1 C 117.8 82.2 118.8 84.8 120.2 86.4 C 121.6 84.9 122.7 82.2 123.1 80.1 C 121.3 79.9 119.1 79.9 117.2 80.1 Z")
@@ -187,6 +189,7 @@ private val CheckStroke = Stroke(width = 3.2f, cap = StrokeCap.Round, join = Str
 private val PadlockStroke = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val KeygenRingStroke = Stroke(width = 1.8f, pathEffect = KeygenDashEffect)
 private val VerifiedRingStroke = Stroke(width = 2.0f)
+private val ClosedEyeStroke = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
 /**
  * GhostKey's 240x240 Rigged Guardian Owly ported from `website/public/owly-guardian.svg`
@@ -299,14 +302,14 @@ fun OwlyMascot(
         label = "OwlyStealth"
     )
     val blinkScaleY by animateFloatAsState(
-        targetValue = if (isBlinking || isShy) 0.12f else 1f,
-        animationSpec = tween(80),
+        targetValue = if (isBlinking || isShy) 0.04f else 1f,
+        animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "OwlyBlink"
     )
-    val eyelidDrop by animateFloatAsState(
-        targetValue = if (isBlinking || isShy) 1.8f else 0f,
-        animationSpec = tween(80),
-        label = "OwlyEyelid"
+    val eyeCloseFraction by animateFloatAsState(
+        targetValue = if (isShy) (1f - errorPeek.value * 0.6f) else if (isBlinking) 1f else 0f,
+        animationSpec = tween(130, easing = FastOutSlowInEasing),
+        label = "OwlyEyeClose"
     )
     val badgeScale by animateFloatAsState(
         targetValue = if (isVerified || isLocked) 1f else 0f,
@@ -369,41 +372,41 @@ fun OwlyMascot(
         }
         val earLeftDeg = when {
             isCurious -> -5.5f
-            isShy -> 5.5f
+            isShy -> -3.5f * shyFraction
             else -> -1.8f * (sinBreath * 0.5f + 0.5f)
         }
         val earRightDeg = -earLeftDeg
 
-        // Articulated left wing angles
-        val leftWingDeg = (42f * shyFraction) + when {
+        // Articulated left wing angles — keep wings snugly tucked in SHY_PIN so the owl silhouette stays full & dignified
+        val leftWingDeg = (-5.5f * shyFraction) + when {
             isShy -> 0f
-            isWaving -> 3.0f * (sinWave * 0.5f + 0.5f)
-            isKeygen -> 5.0f * (sinWave * 0.5f + 0.5f)
-            isVerified -> 7.5f
+            isWaving -> 2.5f * (sinWave * 0.5f + 0.5f)
+            isKeygen -> 4.0f * (sinWave * 0.5f + 0.5f)
+            isVerified -> 5.5f
             else -> 0f
         }
-        val leftForearmDeg = 44f * shyFraction
-        val leftHandDeg = 26f * shyFraction
-        val leftBladeBase = if (isKeygen && !isShy) 4.0f * (sinWave * 0.5f + 0.5f) else 0f
+        val leftForearmDeg = 0f
+        val leftHandDeg = 0f
+        val leftBladeBase = if (isKeygen && !isShy) 3.5f * (sinWave * 0.5f + 0.5f) else 0f
 
-        // Articulated right wing angles (calm wave in WAVING, shy fold in SHY_PIN)
-        val rightWingDeg = (-42f * shyFraction) + when {
+        // Articulated right wing angles (calm wave in WAVING, cozy inward tuck in SHY_PIN)
+        val rightWingDeg = (5.5f * shyFraction) + when {
             isShy -> 0f
-            isWaving -> -12f - 11f * (sinWave2 * 0.5f + 0.5f)
-            isKeygen -> -5.0f * (sinWave * 0.5f + 0.5f)
-            isVerified -> -7.5f
+            isWaving -> -8f - 7f * (sinWave2 * 0.5f + 0.5f)
+            isKeygen -> -4.0f * (sinWave * 0.5f + 0.5f)
+            isVerified -> -5.5f
             else -> 0f
         }
-        val rightForearmDeg = (-44f * shyFraction) + if (isWaving && !isShy) {
-            -7f - 12f * (sinWave2 * 0.5f + 0.5f)
+        val rightForearmDeg = if (isWaving && !isShy) {
+            -4f - 6f * (sinWave2 * 0.5f + 0.5f)
         } else 0f
-        val rightHandDeg = (-26f * shyFraction) + if (isWaving && !isShy) {
-            -4f - 8f * (sinWave2 * 0.5f + 0.5f)
+        val rightHandDeg = if (isWaving && !isShy) {
+            -2f - 4f * (sinWave2 * 0.5f + 0.5f)
         } else 0f
         val rightBladeBase = when {
             isShy -> 0f
-            isWaving -> -6.0f * (sinWave2 * 0.5f + 0.5f)
-            isKeygen -> -4.0f * (sinWave * 0.5f + 0.5f)
+            isWaving -> -4.5f * (sinWave2 * 0.5f + 0.5f)
+            isKeygen -> -3.5f * (sinWave * 0.5f + 0.5f)
             else -> 0f
         }
 
@@ -488,7 +491,8 @@ fun OwlyMascot(
                     // Right Wing Hierarchy
                     drawRightWing(rightWingDeg, rightForearmDeg, rightHandDeg, rightBladeBase)
 
-                    // Head Hierarchy (120.0, 99.5)
+                    // Head Hierarchy (120.0, 99.5) — gentle polite dip while eyes are closed
+                    translate(top = 3.0f * shyFraction) {
                     rotate(degrees = headDeg, pivot = Offset(120f, 99.5f)) {
                         drawPath(OwlyGuardianPaths.headBase, OwlyGuardianPaths.ink)
 
@@ -503,25 +507,48 @@ fun OwlyMascot(
 
                         // Left Eye (101.2, 68.9)
                         drawPath(OwlyGuardianPaths.eyeLeftSocket, OwlyGuardianPaths.ink)
-                        scale(scaleX = 1f, scaleY = blinkScaleY, pivot = Offset(101.2f, 68.9f)) {
-                            drawPath(OwlyGuardianPaths.irisLeftMain, OwlyGuardianPaths.irisGold)
-                            drawPath(OwlyGuardianPaths.irisLeftShade, OwlyGuardianPaths.irisShade)
-                            drawPath(OwlyGuardianPaths.glintLeft, OwlyGuardianPaths.glintWhite)
-                        }
-                        translate(top = eyelidDrop) {
+                        if (eyeCloseFraction < 0.96f) {
+                            scale(scaleX = 1f, scaleY = blinkScaleY, pivot = Offset(101.2f, 68.9f)) {
+                                drawPath(OwlyGuardianPaths.irisLeftMain, OwlyGuardianPaths.irisGold)
+                                drawPath(OwlyGuardianPaths.irisLeftShade, OwlyGuardianPaths.irisShade)
+                                drawPath(OwlyGuardianPaths.glintLeft, OwlyGuardianPaths.glintWhite)
+                            }
                             drawPath(OwlyGuardianPaths.eyelidLeftInk, OwlyGuardianPaths.ink)
+                        }
+                        if (eyeCloseFraction > 0.04f) {
+                            // Soft face-colored closed eyelid cover + clean peaceful curved lash line
+                            drawPath(
+                                OwlyGuardianPaths.eyeLeftSocket,
+                                OwlyGuardianPaths.faceWhite.copy(alpha = eyeCloseFraction)
+                            )
+                            drawPath(
+                                OwlyGuardianPaths.closedEyeLeft,
+                                OwlyGuardianPaths.ink.copy(alpha = eyeCloseFraction),
+                                style = ClosedEyeStroke
+                            )
                         }
 
                         // Right Eye (139.1, 69.5)
                         drawPath(OwlyGuardianPaths.eyeRightSocket, OwlyGuardianPaths.ink)
-                        scale(scaleX = 1f, scaleY = blinkScaleY, pivot = Offset(139.1f, 69.5f)) {
-                            drawPath(OwlyGuardianPaths.irisRightMain, OwlyGuardianPaths.irisGold)
-                            drawPath(OwlyGuardianPaths.irisRightShade1, OwlyGuardianPaths.irisShade)
-                            drawPath(OwlyGuardianPaths.irisRightShade2, OwlyGuardianPaths.irisShade)
-                            drawPath(OwlyGuardianPaths.glintRight, OwlyGuardianPaths.glintWhite)
-                        }
-                        translate(top = eyelidDrop) {
+                        if (eyeCloseFraction < 0.96f) {
+                            scale(scaleX = 1f, scaleY = blinkScaleY, pivot = Offset(139.1f, 69.5f)) {
+                                drawPath(OwlyGuardianPaths.irisRightMain, OwlyGuardianPaths.irisGold)
+                                drawPath(OwlyGuardianPaths.irisRightShade1, OwlyGuardianPaths.irisShade)
+                                drawPath(OwlyGuardianPaths.irisRightShade2, OwlyGuardianPaths.irisShade)
+                                drawPath(OwlyGuardianPaths.glintRight, OwlyGuardianPaths.glintWhite)
+                            }
                             drawPath(OwlyGuardianPaths.eyelidRightInk, OwlyGuardianPaths.ink)
+                        }
+                        if (eyeCloseFraction > 0.04f) {
+                            drawPath(
+                                OwlyGuardianPaths.eyeRightSocket,
+                                OwlyGuardianPaths.faceWhite.copy(alpha = eyeCloseFraction)
+                            )
+                            drawPath(
+                                OwlyGuardianPaths.closedEyeRight,
+                                OwlyGuardianPaths.ink.copy(alpha = eyeCloseFraction),
+                                style = ClosedEyeStroke
+                            )
                         }
 
                         // Stealth Cyber-Visor Overlay
@@ -564,6 +591,7 @@ fun OwlyMascot(
                             drawPath(OwlyGuardianPaths.beakLowerFill, OwlyGuardianPaths.beakAmber)
                         }
                         drawPath(OwlyGuardianPaths.beakUpperFill, OwlyGuardianPaths.beakAmber)
+                    }
                     }
                 }
 

@@ -32,7 +32,8 @@ internal data class AppPreferencesSnapshot(
     val themeMode: String = "light",
     val allowContactRequests: Boolean = true,
     val allowUnverifiedMessages: Boolean = false,
-    val scrambleKeypad: Boolean = false
+    val scrambleKeypad: Boolean = false,
+    val biometricUnlockEnabled: Boolean = true
 )
 
 /**
@@ -74,7 +75,8 @@ internal class IdentityRepository(context: Context) {
         themeMode = prefs.getString("ui_theme_mode", "light") ?: "light",
         allowContactRequests = prefs.getBoolean("allow_contact_requests", true),
         allowUnverifiedMessages = prefs.getBoolean("allow_unverified_messages", false),
-        scrambleKeypad = prefs.getBoolean("scramble_keypad", false)
+        scrambleKeypad = prefs.getBoolean("scramble_keypad", false),
+        biometricUnlockEnabled = prefs.getBoolean("biometric_unlock_enabled", true)
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -174,6 +176,10 @@ internal class IdentityRepository(context: Context) {
 
     fun saveScrambleKeypad(enabled: Boolean) {
         prefs.edit().putBoolean("scramble_keypad", enabled).apply()
+    }
+
+    fun saveBiometricUnlockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("biometric_unlock_enabled", enabled).apply()
     }
 
     fun saveOnboardingCompletion(

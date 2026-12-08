@@ -18,6 +18,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import com.ghostkey.app.ui.motion.GhostHaptics
 import com.ghostkey.app.ui.screens.MainApp
 import com.ghostkey.app.ui.screens.lock.LockScreen
 import com.ghostkey.app.ui.screens.onboarding.OnboardingFlow
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
     private val unlockLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
+                GhostHaptics(window.decorView).unlockSuccess()
                 viewModel.onAppUnlocked()
             }
         }
@@ -104,7 +106,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             scrambleKeypad = state.scrambleKeypad,
-                            appPinConfigured = state.appPinConfigured
+                            appPinConfigured = state.appPinConfigured,
+                            biometricUnlockEnabled = state.biometricUnlockEnabled
                         )
                     }
                     else -> {

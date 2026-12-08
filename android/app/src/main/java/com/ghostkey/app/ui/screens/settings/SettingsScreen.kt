@@ -64,9 +64,13 @@ fun SettingsScreen(
     duressPinConfigured: Boolean,
     offlineBleMeshEnabled: Boolean,
     offlineWifiDirectEnabled: Boolean,
+    lanPeersCount: Int = 0,
+    blePeersCount: Int = 0,
+    wifiDirectPeersCount: Int = 0,
     allowContactRequests: Boolean = true,
     allowUnverifiedMessages: Boolean = false,
     scrambleKeypad: Boolean = false,
+    biometricUnlockEnabled: Boolean = true,
     language: AppLanguage,
     themeMode: AppThemeMode,
     relayStatus: RelayStatus,
@@ -76,6 +80,7 @@ fun SettingsScreen(
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
     onToggleScrambleKeypad: (Boolean) -> Unit = {},
+    onToggleBiometricUnlock: (Boolean) -> Unit = {},
     onOpenSecurityDiagnostics: () -> Unit = {},
     onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onSaveSettings: (
@@ -366,7 +371,7 @@ fun SettingsScreen(
             title = strings.privacySection
         ) {
             SettingsToggleRow(
-                icon = AppIcons.Fingerprint,
+                icon = Icons.Default.Lock,
                 title = strings.deviceLockTitle,
                 subtitle = strings.deviceLockSubtitle,
                 checked = lockEnabled,
@@ -375,6 +380,15 @@ fun SettingsScreen(
                     commitSettings(showFeedback = false)
                 },
                 iconTint = palette.connected
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = AppIcons.Fingerprint,
+                title = strings.biometricUnlockTitle,
+                subtitle = strings.biometricUnlockSubtitle,
+                checked = biometricUnlockEnabled,
+                onCheckedChange = onToggleBiometricUnlock,
+                iconTint = palette.accent
             )
             SettingsDivider()
             SettingsToggleRow(
@@ -468,14 +482,40 @@ fun SettingsScreen(
             )
         }
 
-        // Offline Mesh (Opt-in with runtime permission checks)
+        // Offline Mesh (Opt-in with live transport pills & runtime permission checks)
         SettingsSectionCard(
             title = strings.offlineMeshSection
         ) {
+            // Live 3-transport status pills so the user can immediately see what's active & nearby
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MeshStatusPill(
+                    label = "LAN",
+                    detail = if (lanPeersCount > 0) "$lanPeersCount ${strings.meshPeersShort}" else strings.meshAutoShort,
+                    active = true,
+                    modifier = Modifier.weight(1f)
+                )
+                MeshStatusPill(
+                    label = "BLE",
+                    detail = if (offlineBleMeshEnabled) "$blePeersCount ${strings.meshPeersShort}" else strings.meshOffShort,
+                    active = offlineBleMeshEnabled,
+                    modifier = Modifier.weight(1f)
+                )
+                MeshStatusPill(
+                    label = "Wi-Fi P2P",
+                    detail = if (offlineWifiDirectEnabled) "$wifiDirectPeersCount ${strings.meshPeersShort}" else strings.meshOffShort,
+                    active = offlineWifiDirectEnabled,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp)
+                    .padding(vertical = 4.dp)
                     .background(palette.surfaceVariant, RoundedCornerShape(12.dp))
                     .padding(10.dp)
             ) {
@@ -869,6 +909,58 @@ private fun BackupImportSheet(
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun MeshStatusPill(
+    label: String,
+    detail: String,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    val dotColor = if (active) palette.connected else palette.textTertiary
+    val bgColor = if (active) palette.connected.copy(alpha = 0.10f) else palette.surfaceVariant
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(
+                width = 0.75.dp,
+                color = if (active) palette.connected.copy(alpha = 0.35f) else palette.divider,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = label,
+                color = palette.textPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+        Text(
+            text = detail,
+            color = if (active) palette.connected else palette.textTertiary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

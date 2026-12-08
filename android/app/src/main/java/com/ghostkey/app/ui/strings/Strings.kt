@@ -118,6 +118,8 @@ class AppStrings(values: Map<String, String>) {
     val privacySection: String get() = values.getValue("privacySection")
     val deviceLockTitle: String get() = values.getValue("deviceLockTitle")
     val deviceLockSubtitle: String get() = values.getValue("deviceLockSubtitle")
+    val biometricUnlockTitle: String get() = values.getValue("biometricUnlockTitle")
+    val biometricUnlockSubtitle: String get() = values.getValue("biometricUnlockSubtitle")
     val appPinTitle: String get() = values.getValue("appPinTitle")
     val appPinActiveSubtitle: String get() = values.getValue("appPinActiveSubtitle")
     val appPinDisabledSubtitle: String get() = values.getValue("appPinDisabledSubtitle")
@@ -135,6 +137,9 @@ class AppStrings(values: Map<String, String>) {
     val importBackupSubtitle: String get() = values.getValue("importBackupSubtitle")
     val offlineMeshSection: String get() = values.getValue("offlineMeshSection")
     val offlineMeshGuide: String get() = values.getValue("offlineMeshGuide")
+    val meshPeersShort: String get() = values.getValue("meshPeersShort")
+    val meshOffShort: String get() = values.getValue("meshOffShort")
+    val meshAutoShort: String get() = values.getValue("meshAutoShort")
     val bleMeshTitle: String get() = values.getValue("bleMeshTitle")
     val bleMeshSubtitle: String get() = values.getValue("bleMeshSubtitle")
     val wifiDirectTitle: String get() = values.getValue("wifiDirectTitle")
@@ -497,6 +502,8 @@ val EnStrings = AppStrings(mapOf(
     "privacySection" to "PRIVACY & LOCK",
     "deviceLockTitle" to "Require Device Lock",
     "deviceLockSubtitle" to "Use phone PIN, pattern or fingerprint on open",
+    "biometricUnlockTitle" to "Fingerprint / Biometric Unlock",
+    "biometricUnlockSubtitle" to "Allow unlocking with phone fingerprint or face (turn off to require PIN only)",
     "appPinTitle" to "App Lock PIN",
     "appPinActiveSubtitle" to "Active (Tap to change or disable)",
     "appPinDisabledSubtitle" to "Off (Tap to set a 6-digit PIN)",
@@ -514,6 +521,9 @@ val EnStrings = AppStrings(mapOf(
     "importBackupSubtitle" to "Restore keys, contacts & groups from backup",
     "offlineMeshSection" to "OFFLINE MESH (OPT-IN)",
     "offlineMeshGuide" to "Keep 'Route via Tor' ON — GhostKey automatically falls back to nearby Wi-Fi/BLE when internet is down.\nSteps: (1) Exchange keys/QR first, (2) turn on Bluetooth & Location on both phones, (3) enable a mesh toggle below and chat normally.",
+    "meshPeersShort" to "peers",
+    "meshOffShort" to "Off",
+    "meshAutoShort" to "Auto",
     "bleMeshTitle" to "Bluetooth Low Energy Mesh",
     "bleMeshSubtitle" to "Needs Bluetooth + Location ON (auto-used when Tor/internet is unreachable)",
     "wifiDirectTitle" to "Wi-Fi Direct & Local Mesh",
@@ -870,6 +880,8 @@ val ArStrings = AppStrings(mapOf(
     "privacySection" to "الأمان والقفل",
     "deviceLockTitle" to "طلب قفل الجهاز",
     "deviceLockSubtitle" to "استخدام بصمة أو رمز الهاتف عند الفتح",
+    "biometricUnlockTitle" to "الفتح بالبصمة",
+    "biometricUnlockSubtitle" to "السماح بفتح التطبيق ببصمة الجهاز أو الوجه (عطّله لفرض الرمز السري PIN فقط)",
     "appPinTitle" to "رمز قفل التطبيق (PIN)",
     "appPinActiveSubtitle" to "مفعّل (اضغط للتغيير أو الإلغاء)",
     "appPinDisabledSubtitle" to "معطّل (اضغط لتعيين رمز من 6 أرقام)",
@@ -887,6 +899,9 @@ val ArStrings = AppStrings(mapOf(
     "importBackupSubtitle" to "استرجاع المفاتيح وجهات الاتصال والمجموعات",
     "offlineMeshSection" to "الشبكة المحلية بدون إنترنت (اختياري)",
     "offlineMeshGuide" to "سيب «الاتصال عبر Tor» مفعّل عادي — التطبيق بيحوّل تلقائياً للشبكة القريبة لو الإنترنت أو Tor مفصول.\nالخطوات: (١) أضيفوا مفاتيح بعض بالباركود أو النسخ أولاً، (٢) فعّل البلوتوث والموقع (Location) على الجهازين، (٣) شغّل خيار الميش وابعت من الشات بشكل طبيعي.",
+    "meshPeersShort" to "أجهزة",
+    "meshOffShort" to "متوقف",
+    "meshAutoShort" to "تلقائي",
     "bleMeshTitle" to "شبكة البلوتوث (BLE Mesh)",
     "bleMeshSubtitle" to "يتطلب تفعيل البلوتوث والموقع (يعمل تلقائياً عند انقطاع الإنترنت/Tor)",
     "wifiDirectTitle" to "شبكة Wi-Fi Direct",

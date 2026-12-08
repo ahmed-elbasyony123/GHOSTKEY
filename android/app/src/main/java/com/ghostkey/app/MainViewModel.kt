@@ -111,6 +111,7 @@ internal data class MainUiState(
     val appPinConfigured: Boolean = false,
     val duressPinConfigured: Boolean = false,
     val scrambleKeypad: Boolean = false,
+    val biometricUnlockEnabled: Boolean = true,
     val relayStatus: RelayStatus = RelayStatus.DISCONNECTED,
     val relayErrorDetail: String? = null,
     val relayTestState: RelayTestState = RelayTestState.Idle,
@@ -194,6 +195,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             appPinConfigured = lockManager.hasAppPin,
             duressPinConfigured = lockManager.hasDuressPin,
             scrambleKeypad = prefs.scrambleKeypad,
+            biometricUnlockEnabled = prefs.biometricUnlockEnabled,
             offlineBleMeshEnabled = prefs.offlineBleMeshEnabled,
             offlineWifiDirectEnabled = prefs.offlineWifiDirectEnabled,
             allowContactRequests = prefs.allowContactRequests,
@@ -1362,6 +1364,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setScrambleKeypad(enabled: Boolean) {
         _uiState.update { it.copy(scrambleKeypad = enabled) }
         identityRepo.saveScrambleKeypad(enabled)
+    }
+
+    fun setBiometricUnlockEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(biometricUnlockEnabled = enabled) }
+        identityRepo.saveBiometricUnlockEnabled(enabled)
     }
 
     fun setAllowUnverifiedMessages(allowed: Boolean) {

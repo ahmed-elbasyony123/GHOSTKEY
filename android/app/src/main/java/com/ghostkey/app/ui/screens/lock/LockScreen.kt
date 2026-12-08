@@ -42,7 +42,8 @@ fun LockScreen(
     onDeviceUnlock: () -> Unit,
     onVerifyPin: (String) -> Boolean,
     scrambleKeypad: Boolean = false,
-    appPinConfigured: Boolean = true
+    appPinConfigured: Boolean = true,
+    biometricUnlockEnabled: Boolean = true
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -220,7 +221,7 @@ fun LockScreen(
                         enteredPin = ""
                         isError = false
                     },
-                    showBiometricKey = enteredPin.isEmpty(),
+                    showBiometricKey = enteredPin.isEmpty() && biometricUnlockEnabled,
                     onBiometricClick = onDeviceUnlock,
                     digitsOrder = digitsOrder,
                     modifier = Modifier.staggeredEntrance(3)

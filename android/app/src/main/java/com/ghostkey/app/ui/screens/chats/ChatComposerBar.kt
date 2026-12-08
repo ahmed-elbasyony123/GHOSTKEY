@@ -28,8 +28,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +75,11 @@ internal fun ChatComposerBar(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
+    val view = androidx.compose.ui.platform.LocalView.current
+    var pendingMicStart by remember { mutableStateOf(false) }
+    LaunchedEffect(isRecordingAudio) {
+        if (isRecordingAudio) pendingMicStart = false
+    }
     val attachInteraction = remember { MutableInteractionSource() }
     val sendMicInteraction = remember { MutableInteractionSource() }
 
@@ -169,8 +177,15 @@ internal fun ChatComposerBar(
                     IconButton(
                         onClick = {
                             if (isTextEmpty) {
-                                haptics.recordStart()
-                                onMicClick()
+                                if (!pendingMicStart) {
+                                    pendingMicStart = true
+                                    haptics.recordStart()
+                                    // Wait 110ms so the 38ms start cue finishes before opening the mic
+                                    view.postDelayed({
+                                        pendingMicStart = false
+                                        onMicClick()
+                                    }, 110L)
+                                }
                             } else {
                                 haptics.messageSent()
                                 onSendClick()

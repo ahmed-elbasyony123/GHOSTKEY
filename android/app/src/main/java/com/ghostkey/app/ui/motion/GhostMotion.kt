@@ -113,18 +113,8 @@ class GhostHaptics(private val view: View) {
         view.performHapticFeedback(flag, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
     }
 
-    private fun isAudioFeedbackAllowed(): Boolean = runCatching {
-        val am = view.context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
-        am?.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL
-    }.getOrDefault(false)
-
-    private fun playToneCue(toneType: Int, durationMs: Int, volume: Int = 36) {
-        if (!isAudioFeedbackAllowed()) return
-        runCatching {
-            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, volume)
-            tg.startTone(toneType, durationMs)
-            view.postDelayed({ runCatching { tg.release() } }, (durationMs + 80).toLong())
-        }
+    private fun playCue(cue: GhostSoundEngine.Cue) {
+        GhostSoundEngine.play(view.context, cue)
     }
 
     fun tap() {
@@ -182,43 +172,43 @@ class GhostHaptics(private val view: View) {
         }
         performViewHaptic(flag)
         vibrateEffect(android.os.VibrationEffect.EFFECT_HEAVY_CLICK, 34L, 170)
-        playToneCue(android.media.ToneGenerator.TONE_PROP_NACK, 70, 26)
+        playCue(GhostSoundEngine.Cue.ERROR_REJECT)
     }
 
-    /** Crisp haptic + subtle audio tick when sending a message or attachment. */
+    /** Crisp haptic + subtle airy bubble pop when sending a message or attachment. */
     fun messageSent() {
         confirm()
-        playToneCue(android.media.ToneGenerator.TONE_PROP_BEEP, 45, 24)
+        playCue(GhostSoundEngine.Cue.MESSAGE_SENT)
     }
 
-    /** Tactile click + subtle shutter tone when taking a photo. */
+    /** Tactile click + soft mechanical shutter click when taking a photo. */
     fun cameraShutter() {
         heavy()
-        playToneCue(android.media.ToneGenerator.TONE_PROP_BEEP2, 55, 32)
+        playCue(GhostSoundEngine.Cue.CAMERA_SHUTTER)
     }
 
-    /** Tactile confirm + gentle chime when unlocking the app or verifying a peer. */
+    /** Tactile confirm + crystalline vault chime when unlocking the app or verifying a peer. */
     fun unlockSuccess() {
         confirm()
-        playToneCue(android.media.ToneGenerator.TONE_PROP_ACK, 80, 30)
+        playCue(GhostSoundEngine.Cue.UNLOCK_SUCCESS)
     }
 
-    /** Crisp haptic + gentle audio cue when starting a voice note recording. */
+    /** Crisp haptic + WhatsApp-style warm ascending water-drop pop when starting a voice note. */
     fun recordStart() {
         heavy()
-        playToneCue(android.media.ToneGenerator.TONE_PROP_BEEP, 75, 34)
+        playCue(GhostSoundEngine.Cue.RECORD_START)
     }
 
-    /** Crisp haptic + confirmation cue when sending a voice note. */
+    /** Crisp haptic + light ascending pop when sending a voice note. */
     fun recordSend() {
         confirm()
-        playToneCue(android.media.ToneGenerator.TONE_PROP_ACK, 90, 34)
+        playCue(GhostSoundEngine.Cue.RECORD_SEND)
     }
 
-    /** Soft haptic + cancel cue when discarding a voice note. */
+    /** Soft haptic + muted downward bloop when discarding a voice note. */
     fun recordCancel() {
         tick()
-        playToneCue(android.media.ToneGenerator.TONE_PROP_NACK, 95, 30)
+        playCue(GhostSoundEngine.Cue.RECORD_CANCEL)
     }
 }
 
