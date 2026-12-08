@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -228,6 +229,18 @@ internal fun InAppFileBrowser(
             }
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
+                item(key = "shortcut-system") {
+                    FileShortcutRow(
+                        title = strings.fileBrowserSystemPicker,
+                        subtitle = strings.fileBrowserSystemSubtitle,
+                        icon = AppIcons.AttachFile,
+                        badgeBg = palette.accent,
+                        onClick = {
+                            haptics.tap()
+                            onOpenSystemPicker()
+                        }
+                    )
+                }
                 item(key = "shortcut-internal") {
                     FileShortcutRow(
                         title = strings.fileBrowserInternalStorage,
@@ -274,18 +287,6 @@ internal fun InAppFileBrowser(
                         }
                     )
                 }
-                item(key = "shortcut-system") {
-                    FileShortcutRow(
-                        title = strings.fileBrowserSystemPicker,
-                        subtitle = strings.fileBrowserSystemSubtitle,
-                        icon = AppIcons.AttachFile,
-                        badgeBg = palette.textSecondary,
-                        onClick = {
-                            haptics.tap()
-                            onOpenSystemPicker()
-                        }
-                    )
-                }
 
                 item(key = "recent-header") {
                     Column(
@@ -312,13 +313,25 @@ internal fun InAppFileBrowser(
 
                 if (filteredRecent.isEmpty()) {
                     item(key = "recent-empty") {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 28.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = 24.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(strings.fileBrowserNoFiles, color = palette.textSecondary, fontSize = 13.sp)
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.tap()
+                                    onOpenSystemPicker()
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(AppIcons.AttachFile, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.fileBrowserSystemPicker, color = palette.textPrimary, fontSize = 13.sp)
+                            }
                         }
                     }
                 } else {

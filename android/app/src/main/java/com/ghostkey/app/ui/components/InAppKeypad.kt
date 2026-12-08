@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -87,8 +88,23 @@ fun PinCodeBoxes(
                         },
                         label = "PinBoxBorder"
                     )
-                    val boxScale by animateFloatAsState(
-                        targetValue = if (isActive) 1.06f else 1f,
+                    val bgColor by animateColorAsState(
+                        targetValue = when {
+                            isError -> palette.errorSoft
+                            isActive -> palette.accentSoft
+                            else -> palette.surface
+                        },
+                        label = "PinBoxBg"
+                    )
+                    val popBounce = remember(i) { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(isFilled) {
+                        if (isFilled) {
+                            popBounce.snapTo(1f)
+                            popBounce.animateTo(0f, GhostSprings.Bouncy)
+                        }
+                    }
+                    val activeScale by animateFloatAsState(
+                        targetValue = if (isActive) 1.07f else 1f,
                         animationSpec = GhostSprings.Bouncy,
                         label = "PinBoxScale"
                     )
@@ -96,11 +112,14 @@ fun PinCodeBoxes(
                         modifier = Modifier
                             .size(width = maxBoxWidth, height = boxHeight)
                             .graphicsLayer {
-                                scaleX = boxScale
-                                scaleY = boxScale
+                                val bounce = popBounce.value
+                                val s = activeScale * (1f + 0.18f * bounce)
+                                scaleX = s
+                                scaleY = s
+                                translationY = (-4.5f * bounce).dp.toPx()
                             }
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isActive) palette.accentSoft else palette.surface)
+                            .background(bgColor)
                             .border(if (isActive || isError) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {

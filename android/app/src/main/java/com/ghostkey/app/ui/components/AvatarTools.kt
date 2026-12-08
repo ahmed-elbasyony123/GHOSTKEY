@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
@@ -104,6 +106,10 @@ fun AvatarViewerOverlay(
         onDismiss()
     }
 
+    Popup(
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = false)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -234,16 +240,19 @@ fun AvatarViewerOverlay(
             }
         }
     }
+    }
 }
 
 /**
  * In-app Circular Avatar Cropper with EXIF rotation correction, pinch-to-zoom,
- * smooth drag positioning, circular cutout mask, and 512x512 EXIF-stripped JPEG output.
+ * smooth drag positioning, circular cutout mask, optional "Use Original" bypass,
+ * and 512x512 EXIF-stripped JPEG output.
  */
 @Composable
 fun AvatarCropperOverlay(
     sourceUri: Uri,
     onCancel: () -> Unit,
+    onUseOriginal: (Uri) -> Unit = {},
     onCropped: (Uri) -> Unit
 ) {
     val context = LocalContext.current
@@ -268,6 +277,10 @@ fun AvatarCropperOverlay(
         onCancel()
     }
 
+    Popup(
+        onDismissRequest = { if (!isSaving) onCancel() },
+        properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = false)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -431,6 +444,32 @@ fun AvatarCropperOverlay(
                 }
             }
         }
+
+        // Bottom bar: optional Use Original bypass so cropping is never forced
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    if (!isSaving) {
+                        haptics.confirm()
+                        onUseOriginal(sourceUri)
+                    }
+                },
+                enabled = !isSaving,
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+            ) {
+                Text(strings.usePhotoBtn, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+            }
+        }
+    }
     }
 }
 

@@ -69,7 +69,6 @@ import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.GhostModalSheet
 import com.ghostkey.app.ui.components.OwlyMascot
 import com.ghostkey.app.ui.components.OwlyMood
-import com.ghostkey.app.ui.components.OwlyStatusEmblem
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.components.SegmentedPillToggle
 import com.ghostkey.app.ui.icons.ExtraIcons
@@ -79,7 +78,6 @@ import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.statusColor
-import com.ghostkey.app.ui.theme.statusLabel
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -401,9 +399,9 @@ fun ChatsListScreen(
                                             textAlign = TextAlign.Center
                                         )
                                         Spacer(modifier = Modifier.height(14.dp))
-                                        Row(
+                                        Column(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Button(
                                                 onClick = {
@@ -416,12 +414,12 @@ fun ChatsListScreen(
                                                     contentColor = palette.accentText
                                                 ),
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .fillMaxWidth()
                                                     .heightIn(min = 46.dp)
                                             ) {
-                                                Icon(AppIcons.Handshake, contentDescription = null, modifier = Modifier.size(17.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(strings.quickPairAction, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Icon(AppIcons.Handshake, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(strings.quickPairAction, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             OutlinedButton(
                                                 onClick = {
@@ -430,12 +428,12 @@ fun ChatsListScreen(
                                                 },
                                                 shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .fillMaxWidth()
                                                     .heightIn(min = 46.dp)
                                             ) {
-                                                Icon(AppIcons.QrCodeScanner, contentDescription = null, tint = palette.accent, modifier = Modifier.size(17.dp))
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(strings.scanQrButton, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Icon(AppIcons.QrCodeScanner, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(strings.scanQrButton, color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     }
@@ -670,7 +668,7 @@ private fun HomeTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (viewingArchived) {
@@ -687,48 +685,33 @@ private fun HomeTopBar(
                         modifier = Modifier.weight(1f)
                     )
                 } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text(
+                        text = strings.chatsTitle,
+                        color = titleColor,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable(
                                 role = androidx.compose.ui.semantics.Role.Button,
                                 onClick = onStatusPillClick
                             )
-                            .padding(vertical = 4.dp, horizontal = 2.dp)
-                    ) {
-                        OwlyStatusEmblem(
-                            relayStatus = relayStatus,
-                            size = 38.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = strings.chatsTitle,
-                                color = titleColor,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = relayStatus.statusLabel(strings),
-                                color = titleColor.copy(alpha = 0.82f),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                            .padding(vertical = 2.dp)
+                    )
                 }
 
-                IconButton(onClick = onToggleSearch) {
+                IconButton(
+                    onClick = onToggleSearch,
+                    modifier = Modifier.size(44.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = strings.searchPlaceholder,
-                        tint = palette.textPrimary
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(23.dp)
                     )
                 }
             }

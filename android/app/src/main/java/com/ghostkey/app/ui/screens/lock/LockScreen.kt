@@ -67,7 +67,7 @@ fun LockScreen(
     fun submitPin(pin: String) {
         if (pin.length < 4) return
         if (onVerifyPin(pin)) {
-            haptics.confirm()
+            haptics.unlockSuccess()
             unlocked = true
             onUnlock()
         } else {
@@ -84,7 +84,7 @@ fun LockScreen(
         val next = enteredPin + digit
         enteredPin = next
         if (next.length == 6 && onVerifyPin(next)) {
-            haptics.confirm()
+            haptics.unlockSuccess()
             unlocked = true
             onUnlock()
         }

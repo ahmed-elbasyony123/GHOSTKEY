@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -222,6 +223,10 @@ fun ChatViewScreen(
     var showOverflow by remember(chatId) { mutableStateOf(false) }
     var showPeerInfoSheet by remember(chatId) { mutableStateOf(false) }
     var showPeerAvatarViewer by remember(chatId) { mutableStateOf(false) }
+    var activeDocument by remember(chatId) { mutableStateOf<InAppDocument?>(null) }
+    var inChatSearchOpen by remember(chatId) { mutableStateOf(false) }
+    var inChatSearchQuery by remember(chatId) { mutableStateOf("") }
+    var inChatMatchCursor by remember(chatId) { mutableIntStateOf(0) }
     var showTtlSheet by remember(chatId) { mutableStateOf(false) }
     var showIntroduceDialog by remember(chatId) { mutableStateOf(false) }
     var showAttachmentSheet by remember(chatId) { mutableStateOf(false) }
@@ -286,6 +291,20 @@ fun ChatViewScreen(
         }
     }
     val reactionsByMessageId = remember(messages) { calculateMessageReactions(messages) }
+    val inChatSearchMatches = remember(visibleMessages, inChatSearchQuery) {
+        val q = inChatSearchQuery.trim()
+        if (q.isEmpty()) emptyList()
+        else visibleMessages.filter { m ->
+            when (val c = m.content) {
+                is MessageContent.Text -> c.text.contains(q, ignoreCase = true)
+                is MessageContent.ImageMedia -> c.filename.contains(q, ignoreCase = true)
+                is MessageContent.FileMedia -> c.filename.contains(q, ignoreCase = true)
+                is MessageContent.Poll -> c.question.contains(q, ignoreCase = true) ||
+                    c.options.any { it.text.contains(q, ignoreCase = true) }
+                else -> false
+            }
+        }
+    }
     val initialKnownIds = remember(chatId) { visibleMessages.mapTo(HashSet()) { it.id } }
     val animatedOnceIds = remember(chatId) { HashSet<String>() }
 
@@ -529,6 +548,20 @@ fun ChatViewScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = {
+                            haptics.tap()
+                            inChatSearchOpen = !inChatSearchOpen
+                            if (!inChatSearchOpen) {
+                                inChatSearchQuery = ""
+                                inChatMatchCursor = 0
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (inChatSearchOpen) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = strings.searchPlaceholder,
+                                tint = palette.textPrimary
+                            )
+                        }
                         Box {
                             IconButton(onClick = {
                                 haptics.tap()
@@ -596,6 +629,108 @@ fun ChatViewScreen(
                     .imePadding()
             ) {
                 HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+
+                // In-Chat Search Bar
+                AnimatedVisibility(
+                    visible = inChatSearchOpen,
+                    enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(tween(150)) + fadeOut(tween(120))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.frostedBar)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = palette.surface,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .border(0.75.dp, palette.divider, RoundedCornerShape(18.dp))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                BasicTextField(
+                                    value = inChatSearchQuery,
+                                    onValueChange = {
+                                        inChatSearchQuery = it
+                                        inChatMatchCursor = 0
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = palette.textPrimary,
+                                        fontSize = 14.sp,
+                                        textDirection = TextDirection.Content
+                                    ),
+                                    cursorBrush = SolidColor(palette.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    decorationBox = { inner ->
+                                        if (inChatSearchQuery.isEmpty()) {
+                                            Text(strings.searchPlaceholder, color = palette.textTertiary, fontSize = 13.5.sp)
+                                        }
+                                        inner()
+                                    }
+                                )
+                            }
+                        }
+                        if (inChatSearchQuery.isNotBlank()) {
+                            val total = inChatSearchMatches.size
+                            Text(
+                                text = if (total == 0) "0/0" else "${(inChatMatchCursor.coerceIn(0, total - 1)) + 1}/$total",
+                                color = palette.textSecondary,
+                                style = TabularMonoStyle.copy(fontSize = 11.5.sp)
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (total > 0) {
+                                        haptics.tick()
+                                        val nextIdx = (inChatMatchCursor - 1 + total) % total
+                                        inChatMatchCursor = nextIdx
+                                        jumpToMessage(inChatSearchMatches[nextIdx].id)
+                                    }
+                                },
+                                enabled = total > 0,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = ExtraIcons.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = if (total > 0) palette.textPrimary else palette.textTertiary,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer { rotationZ = 180f }
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (total > 0) {
+                                        haptics.tick()
+                                        val nextIdx = (inChatMatchCursor + 1) % total
+                                        inChatMatchCursor = nextIdx
+                                        jumpToMessage(inChatSearchMatches[nextIdx].id)
+                                    }
+                                },
+                                enabled = total > 0,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = ExtraIcons.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = if (total > 0) palette.textPrimary else palette.textTertiary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 AnimatedVisibility(
                     visible = keyChangedWarning && !isGroup,
@@ -790,7 +925,17 @@ fun ChatViewScreen(
                                             onReplyToMessage = { replyingTo = it },
                                             onLongPressMenu = { contextMenuMessage = it },
                                             onJumpToMessage = ::jumpToMessage,
-                                            onFileClick = { messageInfoTarget = it },
+                                            onFileClick = { clicked ->
+                                                val fileContent = clicked.content as? MessageContent.FileMedia
+                                                val doc = fileContent?.let { fc ->
+                                                    resolveInAppDocument(fc.filename, fc.mimeType, fc.dataBytes)
+                                                }
+                                                if (doc != null) {
+                                                    activeDocument = doc
+                                                } else {
+                                                    messageInfoTarget = clicked
+                                                }
+                                            },
                                             onAcceptIntroduction = onAcceptIntroduction,
                                             pollResult = msgPollId?.let { pollResults[it] } ?: PollResult(emptyMap(), 0),
                                             votedOptionId = msgPollId?.let { localPollVotesByPollId[it] },
@@ -1057,6 +1202,17 @@ fun ChatViewScreen(
                 onDismiss = { showPeerAvatarViewer = false }
             )
         }
+
+        activeDocument?.let { doc ->
+            InAppDocumentViewerOverlay(
+                document = doc,
+                onCopyText = { label, text ->
+                    onCopyText(label, text)
+                    onShowToast(strings.copiedNotice)
+                },
+                onDismiss = { activeDocument = null }
+            )
+        }
     }
 
     if (showAttachmentSheet) {
@@ -1107,6 +1263,14 @@ fun ChatViewScreen(
             peerDropId = peerDropId,
             peerFingerprint = peerFingerprint,
             disappearingTtlSeconds = disappearingTtlSeconds,
+            sharedMediaCount = visibleMessages.count {
+                it.content is MessageContent.ImageMedia ||
+                    (it.content is MessageContent.FileMedia && it.content.mimeType.startsWith("video/", ignoreCase = true))
+            },
+            sharedDocsCount = visibleMessages.count {
+                it.content is MessageContent.FileMedia && !it.content.mimeType.startsWith("video/", ignoreCase = true)
+            },
+            sharedAudioCount = visibleMessages.count { it.content is MessageContent.AudioNote },
             onOpenSafetyCode = {
                 showPeerInfoSheet = false
                 onOpenSafetyCode()
@@ -1449,6 +1613,9 @@ private fun PeerInfoSheet(
     peerDropId: String,
     peerFingerprint: String,
     disappearingTtlSeconds: Long?,
+    sharedMediaCount: Int = 0,
+    sharedDocsCount: Int = 0,
+    sharedAudioCount: Int = 0,
     onOpenSafetyCode: () -> Unit,
     onOpenTimer: () -> Unit,
     onIntroduce: () -> Unit,
@@ -1518,6 +1685,44 @@ private fun PeerInfoSheet(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (sharedMediaCount > 0 || sharedDocsCount > 0 || sharedAudioCount > 0) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    Triple(strings.attachmentGallery, sharedMediaCount, palette.accent),
+                    Triple(strings.fileFilterDocs, sharedDocsCount, palette.connected),
+                    Triple(strings.fileFilterAudio, sharedAudioCount, palette.owlyAmber)
+                ).forEach { (label, count, tint) ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.surface)
+                            .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                            .padding(vertical = 10.dp, horizontal = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = count.toString(),
+                            color = if (count > 0) tint else palette.textTertiary,
+                            style = TabularMonoStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

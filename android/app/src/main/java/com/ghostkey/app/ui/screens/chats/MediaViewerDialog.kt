@@ -25,9 +25,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -478,27 +482,42 @@ private fun FullscreenImage(
         modifier = modifier
             .onSizeChanged { containerSize = it }
             .pointerInput(bytes) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    val curScale = scaleAnim.value
-                    val nextScale = (curScale * zoom).coerceIn(1f, 5f)
-                    if (curScale > 1.02f && nextScale <= 1.02f) {
-                        haptics.scrubTick()
-                    }
-                    onSwipeEnabledChange(nextScale <= 1.02f)
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        val curScale = scaleAnim.value
+                        // Only intercept when pinching (2+ fingers) or already zoomed in;
+                        // at scale == 1f with 1 finger, let HorizontalPager & vertical swipe-to-dismiss handle drags cleanly!
+                        if (pressedCount >= 2 || curScale > 1.02f) {
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val centroid = event.calculateCentroid(useCurrent = true)
+                            if (zoom != 1f || pan != Offset.Zero) {
+                                val nextScale = (curScale * zoom).coerceIn(1f, 5f)
+                                if (curScale > 1.02f && nextScale <= 1.02f) {
+                                    haptics.scrubTick()
+                                }
+                                onSwipeEnabledChange(nextScale <= 1.02f)
 
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val zoomRatio = if (curScale > 0f) nextScale / curScale else 1f
-                    val focusShift = (centroid - center) * (1f - zoomRatio)
-                    val target = clampOffset(
-                        offsetXAnim.value * zoomRatio + focusShift.x + pan.x,
-                        offsetYAnim.value * zoomRatio + focusShift.y + pan.y,
-                        nextScale
-                    )
-                    scope.launch {
-                        scaleAnim.snapTo(nextScale)
-                        offsetXAnim.snapTo(target.x)
-                        offsetYAnim.snapTo(target.y)
-                    }
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val zoomRatio = if (curScale > 0f) nextScale / curScale else 1f
+                                val focusShift = (centroid - center) * (1f - zoomRatio)
+                                val target = clampOffset(
+                                    offsetXAnim.value * zoomRatio + focusShift.x + pan.x,
+                                    offsetYAnim.value * zoomRatio + focusShift.y + pan.y,
+                                    nextScale
+                                )
+                                scope.launch {
+                                    scaleAnim.snapTo(nextScale)
+                                    offsetXAnim.snapTo(target.x)
+                                    offsetYAnim.snapTo(target.y)
+                                }
+                                event.changes.forEach { if (it.pressed) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
             .pointerInput(bytes) {

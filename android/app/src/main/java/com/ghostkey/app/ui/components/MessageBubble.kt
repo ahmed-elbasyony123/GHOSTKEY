@@ -312,7 +312,11 @@ fun MessageBubble(
                                 isOut = isOut,
                                 nowMs = nowMs,
                                 isInteractive = isInteractive,
-                                onOpenImage = onOpenImage
+                                onOpenImage = onOpenImage,
+                                onLongClick = {
+                                    haptics.heavy()
+                                    onLongPressMenu(message)
+                                }
                             )
                         }
                         is MessageContent.FileMedia -> {
@@ -332,6 +336,10 @@ fun MessageBubble(
                                     enabled = isInteractive && content.dataBytes != null,
                                     onClick = {
                                         content.dataBytes?.let { onOpenVideo(it, content.filename) }
+                                    },
+                                    onLongClick = {
+                                        haptics.heavy()
+                                        onLongPressMenu(message)
                                     }
                                 )
                             } else {
@@ -344,6 +352,12 @@ fun MessageBubble(
                                         {
                                             haptics.tap()
                                             onFileClick(message)
+                                        }
+                                    } else null,
+                                    onLongClick = if (isInteractive) {
+                                        {
+                                            haptics.heavy()
+                                            onLongPressMenu(message)
                                         }
                                     } else null
                                 )
@@ -853,6 +867,7 @@ private fun groupedBubbleShape(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AsyncImageBubbleContent(
     message: ChatMessage,
@@ -861,7 +876,8 @@ private fun AsyncImageBubbleContent(
     isOut: Boolean,
     nowMs: Long,
     isInteractive: Boolean,
-    onOpenImage: (bytes: ByteArray, title: String) -> Unit
+    onOpenImage: (bytes: ByteArray, title: String) -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val haptics = rememberGhostHaptics()
     val imageMeta by rememberAsyncImageMeta(message.id, content.imageBytes)
@@ -883,10 +899,15 @@ private fun AsyncImageBubbleContent(
             .clip(mediaShape)
             .then(
                 if (isInteractive) {
-                    Modifier.clickable(interactionSource = imgInteraction, indication = null) {
-                        haptics.tap()
-                        onOpenImage(content.imageBytes, content.filename)
-                    }
+                    Modifier.combinedClickable(
+                        interactionSource = imgInteraction,
+                        indication = null,
+                        onClick = {
+                            haptics.tap()
+                            onOpenImage(content.imageBytes, content.filename)
+                        },
+                        onLongClick = onLongClick
+                    )
                 } else Modifier
             )
     ) {
@@ -1349,6 +1370,7 @@ private fun MessageTimestampRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoAttachmentCard(
     messageId: String,
@@ -1360,7 +1382,8 @@ private fun VideoAttachmentCard(
     message: ChatMessage,
     nowMs: Long,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val haptics = rememberGhostHaptics()
     val videoInteraction = remember { MutableInteractionSource() }
@@ -1390,10 +1413,16 @@ private fun VideoAttachmentCard(
             .aspectRatio(meta.aspectRatio)
             .pressBounce(videoInteraction, pressedScale = 0.97f)
             .clip(shape)
-            .clickable(enabled = enabled, interactionSource = videoInteraction, indication = null) {
-                haptics.tap()
-                onClick()
-            }
+            .combinedClickable(
+                enabled = enabled,
+                interactionSource = videoInteraction,
+                indication = null,
+                onClick = {
+                    haptics.tap()
+                    onClick()
+                },
+                onLongClick = onLongClick
+            )
             .background(Color.Black)
     ) {
         val currentThumbnail = meta.thumbnail
@@ -1484,13 +1513,15 @@ private fun decodeVideoMeta(bytes: ByteArray): VideoBubbleMeta {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileAttachmentChip(
     filename: String,
     mimeType: String,
     sizeBytes: Int,
     isOutgoing: Boolean,
-    onClick: (() -> Unit)?
+    onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)? = null
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -1510,7 +1541,14 @@ private fun FileAttachmentChip(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(textColor.copy(alpha = 0.08f))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null || onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = { onClick?.invoke() },
+                        onLongClick = onLongClick
+                    )
+                } else Modifier
+            )
             .padding(10.dp)
     ) {
         Box(

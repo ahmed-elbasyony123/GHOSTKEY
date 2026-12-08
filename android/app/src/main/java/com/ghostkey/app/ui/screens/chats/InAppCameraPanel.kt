@@ -521,7 +521,7 @@ fun InAppCameraPanel(
             } else {
                 IconButton(
                     onClick = {
-                        haptics.heavy()
+                        haptics.cameraShutter()
                         showShutterFlash = true
                         val file = createCaptureFile("jpg")
                         val output = ImageCapture.OutputFileOptions.Builder(file).build()

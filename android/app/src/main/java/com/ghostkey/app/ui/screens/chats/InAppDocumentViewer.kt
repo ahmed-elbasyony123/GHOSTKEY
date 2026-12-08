@@ -1,0 +1,419 @@
+package com.ghostkey.app.ui.screens.chats
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.charset.StandardCharsets
+
+internal sealed interface InAppDocument {
+    val filename: String
+    val bytes: ByteArray
+
+    data class Pdf(override val filename: String, override val bytes: ByteArray) : InAppDocument
+    data class TextDoc(override val filename: String, override val bytes: ByteArray) : InAppDocument
+}
+
+internal fun resolveInAppDocument(filename: String, mimeType: String, bytes: ByteArray?): InAppDocument? {
+    if (bytes == null || bytes.isEmpty()) return null
+    val lowerName = filename.lowercase()
+    val lowerMime = mimeType.lowercase()
+    if (lowerMime == "application/pdf" || lowerName.endsWith(".pdf") ||
+        (bytes.size >= 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte())
+    ) {
+        return InAppDocument.Pdf(filename, bytes)
+    }
+    val textExtensions = listOf(".txt", ".md", ".json", ".log", ".csv", ".xml", ".asc", ".pgp", ".key", ".kt", ".java", ".py", ".js", ".ts", ".html", ".css", ".yaml", ".yml", ".ini")
+    if (lowerMime.startsWith("text/") || lowerMime == "application/json" || textExtensions.any { lowerName.endsWith(it) }) {
+        return InAppDocument.TextDoc(filename, bytes)
+    }
+    return null
+}
+
+/**
+ * Zero-Leak In-App Document Viewer:
+ * - Renders PDFs natively via Android PdfRenderer inside the app sandbox (zero external Intent leaks!)
+ *   and shreds the ephemeral temp file with zeros on close.
+ * - Renders plaintext/JSON/PGP/Markdown files directly from RAM with copy support.
+ */
+@Composable
+internal fun InAppDocumentViewerOverlay(
+    document: InAppDocument,
+    onCopyText: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+
+    BackHandler(enabled = true) {
+        haptics.tap()
+        onDismiss()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(110f)
+            .background(palette.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.frostedBar)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = {
+                haptics.tap()
+                onDismiss()
+            }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = document.filename.ifBlank { strings.attachmentFallbackLabel },
+                    color = palette.textPrimary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (document is InAppDocument.Pdf) "PDF · RAM Sandbox" else "Zero-Leak Preview",
+                    color = palette.connected,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            if (document is InAppDocument.TextDoc) {
+                IconButton(onClick = {
+                    haptics.confirm()
+                    val text = runCatching { String(document.bytes, StandardCharsets.UTF_8) }.getOrDefault("")
+                    if (text.isNotBlank()) onCopyText(document.filename, text)
+                }) {
+                    Icon(AppIcons.ContentCopy, contentDescription = strings.copyAction, tint = palette.accent)
+                }
+            }
+        }
+        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+
+        when (document) {
+            is InAppDocument.Pdf -> ZeroLeakPdfBody(
+                bytes = document.bytes,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+            is InAppDocument.TextDoc -> ZeroLeakTextBody(
+                bytes = document.bytes,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+        }
+    }
+}
+
+private class PdfSession(
+    val file: File,
+    val descriptor: ParcelFileDescriptor,
+    val renderer: PdfRenderer,
+    val renderMutex: Mutex = Mutex()
+) {
+    val pageCount: Int get() = renderer.pageCount
+
+    fun closeAndShred() {
+        runCatching { renderer.close() }
+        runCatching { descriptor.close() }
+        shredFile(file)
+    }
+}
+
+private fun shredFile(file: File) {
+    runCatching {
+        if (file.exists()) {
+            val len = file.length()
+            if (len > 0L) {
+                RandomAccessFile(file, "rw").use { raf ->
+                    val zeros = ByteArray(8192)
+                    var remaining = len
+                    raf.seek(0L)
+                    while (remaining > 0L) {
+                        val toWrite = minOf(remaining, zeros.size.toLong()).toInt()
+                        raf.write(zeros, 0, toWrite)
+                        remaining -= toWrite
+                    }
+                    raf.fd.sync()
+                }
+            }
+            file.delete()
+        }
+    }
+}
+
+@Composable
+private fun ZeroLeakPdfBody(
+    bytes: ByteArray,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val palette = GhostTheme.colors
+    var session by remember(bytes) { mutableStateOf<PdfSession?>(null) }
+    var loadError by remember(bytes) { mutableStateOf(false) }
+    var zoomScale by remember(bytes) { mutableFloatStateOf(1f) }
+    var panOffset by remember(bytes) { mutableStateOf(Offset.Zero) }
+
+    DisposableEffect(bytes) {
+        val created = runCatching {
+            val dir = File(context.cacheDir, "pdf_ram").apply { mkdirs() }
+            val tempFile = File(dir, "doc_${System.nanoTime()}.pdf")
+            FileOutputStream(tempFile).use { it.write(bytes) }
+            val pfd = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = PdfRenderer(pfd)
+            PdfSession(tempFile, pfd, renderer)
+        }.getOrNull()
+
+        if (created != null) {
+            session = created
+            loadError = false
+        } else {
+            loadError = true
+        }
+        onDispose {
+            session?.closeAndShred()
+            session = null
+        }
+    }
+
+    val activeSession = session
+    if (loadError) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = GhostTheme.strings.mediaViewerImageError,
+                color = palette.error,
+                fontSize = 14.sp
+            )
+        }
+        return
+    }
+    if (activeSession == null) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = palette.accent)
+        }
+        return
+    }
+
+    val listState = rememberLazyListState()
+    val currentPage by remember {
+        derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceIn(1, activeSession.pageCount.coerceAtLeast(1)) }
+    }
+
+    Box(
+        modifier = modifier
+            .background(if (palette.isDark) Color(0xFF0A101A) else Color(0xFFE3EAF2))
+            .pointerInput(bytes) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2 || zoomScale > 1.02f) {
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            if (zoom != 1f || pan != Offset.Zero) {
+                                val nextScale = (zoomScale * zoom).coerceIn(1f, 3.2f)
+                                zoomScale = nextScale
+                                if (nextScale <= 1.02f) {
+                                    panOffset = Offset.Zero
+                                } else {
+                                    val maxX = (size.width * (nextScale - 1f)) / 2f
+                                    panOffset = Offset((panOffset.x + pan.x).coerceIn(-maxX, maxX), 0f)
+                                }
+                                if (pressed >= 2) {
+                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoomScale
+                    scaleY = zoomScale
+                    translationX = panOffset.x
+                },
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(count = activeSession.pageCount, key = { it }) { pageIndex ->
+                PdfPageCard(session = activeSession, pageIndex = pageIndex)
+            }
+        }
+
+        // Floating Page Indicator Pill
+        if (activeSession.pageCount > 0) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+            ) {
+                Text(
+                    text = "$currentPage / ${activeSession.pageCount}",
+                    color = Color.White,
+                    style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPageCard(
+    session: PdfSession,
+    pageIndex: Int
+) {
+    val palette = GhostTheme.colors
+    val density = LocalDensity.current
+    val targetWidthPx = with(density) { 420.dp.roundToPx().coerceIn(720, 1600) }
+    val pageBitmap by produceState<Bitmap?>(initialValue = null, session, pageIndex) {
+        value = withContext(Dispatchers.IO) {
+            session.renderMutex.withLock {
+                runCatching {
+                    session.renderer.openPage(pageIndex).use { page ->
+                        val ratio = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
+                        val w = targetWidthPx
+                        val h = (w * ratio).toInt().coerceIn(200, 2800)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        AndroidCanvas(bmp).drawColor(AndroidColor.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White,
+        shadowElevation = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(0.5.dp, palette.divider, RoundedCornerShape(10.dp))
+    ) {
+        val bmp = pageBitmap
+        if (bmp != null) {
+            val img = remember(bmp) { bmp.asImageBitmap() }
+            Image(
+                bitmap = img,
+                contentDescription = "Page ${pageIndex + 1}",
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat())
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+                    .background(palette.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = palette.accent, strokeWidth = 2.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZeroLeakTextBody(
+    bytes: ByteArray,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    val textContent by produceState(initialValue = "", bytes) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val maxBytes = minOf(bytes.size, 256 * 1024)
+                String(bytes, 0, maxBytes, StandardCharsets.UTF_8)
+            }.getOrDefault("")
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Text(
+            text = textContent,
+            color = palette.textPrimary,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            fontFamily = FontFamily.Monospace,
+            style = androidx.compose.ui.text.TextStyle(textDirection = TextDirection.Content)
+        )
+    }
+}

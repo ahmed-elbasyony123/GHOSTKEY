@@ -430,6 +430,10 @@ fun ProfileScreen(
         com.ghostkey.app.ui.components.AvatarCropperOverlay(
             sourceUri = cropUri,
             onCancel = { pendingCropUri = null },
+            onUseOriginal = { originalUri ->
+                pendingCropUri = null
+                onPickAvatarUri(originalUri)
+            },
             onCropped = { croppedUri ->
                 pendingCropUri = null
                 onPickAvatarUri(croppedUri)

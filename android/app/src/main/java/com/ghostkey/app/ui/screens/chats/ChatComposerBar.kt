@@ -169,10 +169,10 @@ internal fun ChatComposerBar(
                     IconButton(
                         onClick = {
                             if (isTextEmpty) {
-                                haptics.heavy()
+                                haptics.recordStart()
                                 onMicClick()
                             } else {
-                                haptics.confirm()
+                                haptics.messageSent()
                                 onSendClick()
                             }
                         },
@@ -277,14 +277,14 @@ private fun RecordingBarContent(
             }
         }
         TextButton(onClick = {
-            haptics.tick()
+            haptics.recordCancel()
             onCancelRecording()
         }) {
             Text(strings.cancelBtn, color = palette.error, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         IconButton(
             onClick = {
-                haptics.confirm()
+                haptics.recordSend()
                 onStopRecording()
             },
             modifier = Modifier

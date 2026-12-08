@@ -80,12 +80,61 @@ fun rememberReducedMotion(): Boolean {
 
 @Stable
 class GhostHaptics(private val view: View) {
+    private val vibrator: android.os.Vibrator? by lazy {
+        runCatching {
+            val ctx = view.context
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = ctx.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+        }.getOrNull()
+    }
+
+    private fun vibrateEffect(predefinedApi29: Int, fallbackMs: Long, fallbackAmp: Int) {
+        runCatching {
+            val vib = vibrator ?: return
+            if (!vib.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vib.vibrate(android.os.VibrationEffect.createPredefined(predefinedApi29))
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib.vibrate(android.os.VibrationEffect.createOneShot(fallbackMs, fallbackAmp))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(fallbackMs)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun performViewHaptic(flag: Int) {
+        view.performHapticFeedback(flag, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+    }
+
+    private fun isAudioFeedbackAllowed(): Boolean = runCatching {
+        val am = view.context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+        am?.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL
+    }.getOrDefault(false)
+
+    private fun playToneCue(toneType: Int, durationMs: Int, volume: Int = 36) {
+        if (!isAudioFeedbackAllowed()) return
+        runCatching {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, volume)
+            tg.startTone(toneType, durationMs)
+            view.postDelayed({ runCatching { tg.release() } }, (durationMs + 80).toLong())
+        }
+    }
+
     fun tap() {
-        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        performViewHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_CLICK, 14L, 80)
     }
 
     fun tick() {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        performViewHaptic(HapticFeedbackConstants.CLOCK_TICK)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_TICK, 8L, 55)
     }
 
     /** Subtle tactile detent when crossing swipe/drag commit thresholds. */
@@ -95,7 +144,8 @@ class GhostHaptics(private val view: View) {
         } else {
             HapticFeedbackConstants.CLOCK_TICK
         }
-        view.performHapticFeedback(flag)
+        performViewHaptic(flag)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_CLICK, 16L, 95)
     }
 
     /** Ultra-light tick for media scrubbing and zoom boundary snaps. */
@@ -105,11 +155,13 @@ class GhostHaptics(private val view: View) {
         } else {
             HapticFeedbackConstants.CLOCK_TICK
         }
-        view.performHapticFeedback(flag)
+        performViewHaptic(flag)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_TICK, 6L, 45)
     }
 
     fun heavy() {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        performViewHaptic(HapticFeedbackConstants.LONG_PRESS)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_HEAVY_CLICK, 26L, 140)
     }
 
     fun confirm() {
@@ -118,7 +170,8 @@ class GhostHaptics(private val view: View) {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> HapticFeedbackConstants.CONTEXT_CLICK
             else -> HapticFeedbackConstants.KEYBOARD_TAP
         }
-        view.performHapticFeedback(flag)
+        performViewHaptic(flag)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_DOUBLE_CLICK, 22L, 110)
     }
 
     fun reject() {
@@ -127,7 +180,45 @@ class GhostHaptics(private val view: View) {
         } else {
             HapticFeedbackConstants.LONG_PRESS
         }
-        view.performHapticFeedback(flag)
+        performViewHaptic(flag)
+        vibrateEffect(android.os.VibrationEffect.EFFECT_HEAVY_CLICK, 34L, 170)
+        playToneCue(android.media.ToneGenerator.TONE_PROP_NACK, 70, 26)
+    }
+
+    /** Crisp haptic + subtle audio tick when sending a message or attachment. */
+    fun messageSent() {
+        confirm()
+        playToneCue(android.media.ToneGenerator.TONE_PROP_BEEP, 45, 24)
+    }
+
+    /** Tactile click + subtle shutter tone when taking a photo. */
+    fun cameraShutter() {
+        heavy()
+        playToneCue(android.media.ToneGenerator.TONE_PROP_BEEP2, 55, 32)
+    }
+
+    /** Tactile confirm + gentle chime when unlocking the app or verifying a peer. */
+    fun unlockSuccess() {
+        confirm()
+        playToneCue(android.media.ToneGenerator.TONE_PROP_ACK, 80, 30)
+    }
+
+    /** Crisp haptic + gentle audio cue when starting a voice note recording. */
+    fun recordStart() {
+        heavy()
+        playToneCue(android.media.ToneGenerator.TONE_PROP_BEEP, 75, 34)
+    }
+
+    /** Crisp haptic + confirmation cue when sending a voice note. */
+    fun recordSend() {
+        confirm()
+        playToneCue(android.media.ToneGenerator.TONE_PROP_ACK, 90, 34)
+    }
+
+    /** Soft haptic + cancel cue when discarding a voice note. */
+    fun recordCancel() {
+        tick()
+        playToneCue(android.media.ToneGenerator.TONE_PROP_NACK, 95, 30)
     }
 }
 
