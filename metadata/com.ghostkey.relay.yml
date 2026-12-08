@@ -1,0 +1,44 @@
+Categories:
+  - Connectivity
+  - Internet
+  - Security
+License: MIT
+AuthorName: Ahmed Elbasiouny
+SourceCode: https://github.com/ahmed-elbasyony123/GHOSTKEY
+IssueTracker: https://github.com/ahmed-elbasyony123/GHOSTKEY/issues
+Changelog: https://github.com/ahmed-elbasyony123/GHOSTKEY/releases
+
+AutoName: Ghost Relay
+
+RepoType: git
+Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: HEAD
+    subdir: android/ghost-relay
+    gradleprops: versionCode=1,versionName=1.0.0
+    gradle:
+      - yes
+    scandelete:
+      - server
+      - android/app/src/main/jniLibs
+      - android/ghost-relay/src/main/jniLibs
+    ndk: r27c
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1
+
+MaintainerNotes: |-
+  Ghost Relay (com.ghostkey.relay) is the companion RAM-only Wire Protocol v2 blind dead-drop
+  relay app for GhostKey. All Android/Kotlin dependencies are 100% FOSS (AndroidX, Jetpack
+  Compose, Kotlin Coroutines, ZXing Core) with zero proprietary Play Services or Firebase SDKs.
+
+  When optional embedded Arti onion-service native compilation (`libarti_relay.so`) is enabled
+  via `rust/arti-mobile --features onion-service`, build requires Rust 1.92.0 with the
+  `aarch64-linux-android` target, Android NDK r27c, and the offline vendored Cargo archive
+  staged at `$HOME/.cache/ghostkey/vendor`. Without `libarti_relay.so`, Ghost Relay builds
+  purely via Gradle and operates cleanly with Orbot / Tor Bridge and Local Loopback modes.

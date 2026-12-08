@@ -5,6 +5,133 @@
 //
 // Implements 100% Android GhostKey v3.0 wire, OpenPGP, Group AES-256-GCM, and .gkbackup parity.
 
+export class AntiReplayTracker {
+    constructor({ maxSeenIds = 4096, maxScopes = 512, maxSenders = 2048 } = {}) {
+        this.maxSeenIds = Math.max(1, Number(maxSeenIds) || 4096);
+        this.maxScopes = Math.max(1, Number(maxScopes) || 512);
+        this.maxSenders = Math.max(1, Number(maxSenders) || 2048);
+        this.seenByScope = new Map();
+        this.seqBySender = new Map();
+    }
+
+    _getOrCreateScopeMap(scope) {
+        let map = this.seenByScope.get(scope);
+        if (map) {
+            this.seenByScope.delete(scope);
+            this.seenByScope.set(scope, map);
+            return map;
+        }
+        if (this.seenByScope.size >= this.maxScopes) {
+            const oldestScope = this.seenByScope.keys().next().value;
+            if (oldestScope !== undefined) this.seenByScope.delete(oldestScope);
+        }
+        map = new Map();
+        this.seenByScope.set(scope, map);
+        return map;
+    }
+
+    record(scope, senderId, msgId, seq = null) {
+        const normScope = String(scope || 'global');
+        const normSender = String(senderId || normScope);
+        const cleanId = msgId ? String(msgId).trim() : '';
+
+        if (cleanId) {
+            const scopeMap = this._getOrCreateScopeMap(normScope);
+            if (scopeMap.has(cleanId)) {
+                scopeMap.delete(cleanId);
+                scopeMap.set(cleanId, true);
+                return {
+                    accepted: false,
+                    isReplay: true,
+                    gapCount: 0,
+                    isOutOfOrder: false,
+                    highestSeq: this.highestSeq(normScope, normSender)
+                };
+            }
+            if (scopeMap.size >= this.maxSeenIds) {
+                const oldestId = scopeMap.keys().next().value;
+                if (oldestId !== undefined) scopeMap.delete(oldestId);
+            }
+            scopeMap.set(cleanId, true);
+        }
+
+        if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0) {
+            const senderKey = `${normScope}::${normSender}`;
+            let entry = this.seqBySender.get(senderKey);
+            if (!entry) {
+                if (this.seqBySender.size >= this.maxSenders) {
+                    const oldestSender = this.seqBySender.keys().next().value;
+                    if (oldestSender !== undefined) this.seqBySender.delete(oldestSender);
+                }
+                entry = { highestSeq: seq, totalGaps: 0 };
+                this.seqBySender.set(senderKey, entry);
+                return {
+                    accepted: true,
+                    isReplay: false,
+                    gapCount: 0,
+                    isOutOfOrder: false,
+                    highestSeq: entry.highestSeq
+                };
+            }
+            this.seqBySender.delete(senderKey);
+            this.seqBySender.set(senderKey, entry);
+
+            if (seq > entry.highestSeq) {
+                const gapCount = seq - entry.highestSeq - 1;
+                entry.highestSeq = seq;
+                entry.totalGaps = Math.min(Number.MAX_SAFE_INTEGER, entry.totalGaps + gapCount);
+                return {
+                    accepted: true,
+                    isReplay: false,
+                    gapCount,
+                    isOutOfOrder: false,
+                    highestSeq: entry.highestSeq
+                };
+            }
+            return {
+                accepted: true,
+                isReplay: false,
+                gapCount: 0,
+                isOutOfOrder: true,
+                highestSeq: entry.highestSeq
+            };
+        }
+
+        return {
+            accepted: true,
+            isReplay: false,
+            gapCount: 0,
+            isOutOfOrder: false,
+            highestSeq: this.highestSeq(normScope, normSender)
+        };
+    }
+
+    seenCount(scope) {
+        return this.seenByScope.get(String(scope || 'global'))?.size || 0;
+    }
+
+    highestSeq(scope, senderId) {
+        const normScope = String(scope || 'global');
+        const normSender = String(senderId || normScope);
+        return this.seqBySender.get(`${normScope}::${normSender}`)?.highestSeq ?? null;
+    }
+
+    totalGaps(scope, senderId) {
+        const normScope = String(scope || 'global');
+        const normSender = String(senderId || normScope);
+        return this.seqBySender.get(`${normScope}::${normSender}`)?.totalGaps || 0;
+    }
+
+    clear() {
+        this.seenByScope.clear();
+        this.seqBySender.clear();
+    }
+}
+
+export function createAntiReplayTracker(options) {
+    return new AntiReplayTracker(options);
+}
+
 export function createCore(openpgp, options = {}) {
     const cryptoObj = options.crypto || globalThis.crypto;
     if (!cryptoObj || typeof cryptoObj.getRandomValues !== 'function') {
@@ -692,6 +819,13 @@ export function createCore(openpgp, options = {}) {
         if (opts.to && isValidHex32(String(opts.to).trim().toLowerCase())) obj.to = String(opts.to).trim().toLowerCase();
         if (typeof opts.ttlSeconds === 'number' && opts.ttlSeconds > 0) obj.ttl = Math.floor(opts.ttlSeconds);
         if (opts.replyTo && String(opts.replyTo).trim()) obj.replyTo = String(opts.replyTo).trim();
+        if (opts.seq !== undefined && opts.seq !== null) {
+            const seqNum = Number(opts.seq);
+            if (!Number.isSafeInteger(seqNum) || seqNum <= 0) {
+                throw new Error('Sequence number must be a positive integer');
+            }
+            obj.seq = seqNum;
+        }
         Object.assign(obj, extra);
         return withPad(obj);
     }
@@ -708,8 +842,8 @@ export function createCore(openpgp, options = {}) {
         });
     }
 
-    function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, senderAlias, ttlSeconds, msgId, to }) {
-        return buildEnvelope('group_invite', { groupId, senderAlias, ttlSeconds, msgId, to }, {
+    function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, senderAlias, ttlSeconds, msgId, to, seq }) {
+        return buildEnvelope('group_invite', { groupId, senderAlias, ttlSeconds, msgId, to, seq }, {
             groupName: String(groupName || 'Encrypted Group').trim(),
             groupDropId: String(groupDropId || '').trim().toLowerCase(),
             groupReadToken: String(groupReadToken || '').trim().toLowerCase(),
@@ -717,7 +851,7 @@ export function createCore(openpgp, options = {}) {
         });
     }
 
-    function buildIntroduction({ introAlias, introDropId, introArmoredKey, introSafetyCode, senderAlias, ttlSeconds, msgId, to }) {
+    function buildIntroduction({ introAlias, introDropId, introArmoredKey, introSafetyCode, senderAlias, ttlSeconds, msgId, to, seq }) {
         const extra = {
             introAlias: sanitizeAlias(introAlias) || 'Peer',
             introDropId: String(introDropId || '').trim().toLowerCase(),
@@ -726,10 +860,10 @@ export function createCore(openpgp, options = {}) {
         if (introSafetyCode && String(introSafetyCode).trim()) {
             extra.introSafetyCode = String(introSafetyCode).trim();
         }
-        return buildEnvelope('introduction', { senderAlias, ttlSeconds, msgId, to }, extra);
+        return buildEnvelope('introduction', { senderAlias, ttlSeconds, msgId, to, seq }, extra);
     }
 
-    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, contactPolicy, policyForDropId, senderAlias, msgId, to }) {
+    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, contactPolicy, policyForDropId, senderAlias, msgId, to, seq }) {
         const extra = {};
         if (profileAlias && String(profileAlias).trim()) extra.profileAlias = sanitizeAlias(profileAlias);
         if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
@@ -743,18 +877,18 @@ export function createCore(openpgp, options = {}) {
         } else if (policyForDropId) {
             throw new Error('Contact policy target is required with a policy');
         }
-        return buildEnvelope('profile_update', { senderAlias, msgId, to }, extra);
+        return buildEnvelope('profile_update', { senderAlias, msgId, to, seq }, extra);
     }
 
-    function buildGroupControl({ groupId, action, targetDropId, newSharedKey, senderAlias, msgId, to }) {
+    function buildGroupControl({ groupId, action, targetDropId, newSharedKey, senderAlias, msgId, to, seq }) {
         const extra = { action: String(action || '').trim() };
         if (targetDropId && String(targetDropId).trim()) extra.targetDropId = String(targetDropId).trim().toLowerCase();
         if (newSharedKey && String(newSharedKey).trim()) extra.newSharedKey = String(newSharedKey).trim();
-        return buildEnvelope('group_control', { groupId, senderAlias, msgId, to }, extra);
+        return buildEnvelope('group_control', { groupId, senderAlias, msgId, to, seq }, extra);
     }
 
-    function buildClearChat({ senderAlias, msgId, to } = {}) {
-        return buildEnvelope('clear_chat', { senderAlias, msgId, to }, {});
+    function buildClearChat({ senderAlias, msgId, to, seq } = {}) {
+        return buildEnvelope('clear_chat', { senderAlias, msgId, to, seq }, {});
     }
 
     function buildPoll(question, options, opts = {}) {
@@ -812,7 +946,7 @@ export function createCore(openpgp, options = {}) {
         return buildEnvelope('reaction', opts, { targetMsgId: cleanTarget, emoji: cleanEmoji });
     }
 
-    function buildContactRequest({ alias, dropId, fingerprint, publicKeyArmored, avatarBase64, avatarHash, senderAlias, msgId, to }) {
+    function buildContactRequest({ alias, dropId, fingerprint, publicKeyArmored, avatarBase64, avatarHash, senderAlias, msgId, to, seq }) {
         const cleanAlias = sanitizeAlias(alias || senderAlias) || `Peer ${String(fingerprint || '').slice(0, 6)}`;
         const extra = {
             alias: cleanAlias,
@@ -822,7 +956,38 @@ export function createCore(openpgp, options = {}) {
         };
         if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
         if (avatarBase64 && String(avatarBase64).trim()) extra.avatarData = String(avatarBase64).trim();
-        return buildEnvelope('contact_request', { senderAlias: sanitizeAlias(senderAlias) || cleanAlias, msgId, to }, extra);
+        return buildEnvelope('contact_request', { senderAlias: sanitizeAlias(senderAlias) || cleanAlias, msgId, to, seq }, extra);
+    }
+
+    function buildDeliveryReceipt(receiptMsgIdOrOpts, statusOrOpts = {}, maybeOpts = {}) {
+        let rawId = '';
+        let rawStatus = 'delivered';
+        let opts = {};
+        if (receiptMsgIdOrOpts && typeof receiptMsgIdOrOpts === 'object') {
+            rawId = receiptMsgIdOrOpts.receiptMsgId;
+            rawStatus = receiptMsgIdOrOpts.receiptStatus || 'delivered';
+            opts = receiptMsgIdOrOpts;
+        } else if (typeof statusOrOpts === 'string') {
+            rawId = receiptMsgIdOrOpts;
+            rawStatus = statusOrOpts;
+            opts = maybeOpts || {};
+        } else {
+            rawId = receiptMsgIdOrOpts;
+            opts = statusOrOpts || {};
+            rawStatus = opts.receiptStatus || 'delivered';
+        }
+        const cleanId = String(rawId || '').trim();
+        const cleanStatus = String(rawStatus || '').trim().toLowerCase();
+        if (!isReactionTargetId(cleanId)) {
+            throw new Error('Invalid receipt message ID');
+        }
+        if (cleanStatus !== 'delivered') {
+            throw new Error('Invalid receipt status');
+        }
+        return buildEnvelope('receipt', opts, {
+            receiptMsgId: cleanId,
+            receiptStatus: cleanStatus
+        });
     }
 
     function optSafeString(obj, key) {
@@ -846,7 +1011,7 @@ export function createCore(openpgp, options = {}) {
             const obj = JSON.parse(text);
             if (!obj || typeof obj !== 'object' || obj.v !== VERSION) return null;
 
-            const ts = typeof obj.ts === 'number' ? obj.ts : null;
+            const ts = typeof obj.ts === 'number' && Number.isFinite(obj.ts) && obj.ts > 0 ? obj.ts : null;
             const nonce = optSafeString(obj, 'nonce');
             const msgId = optSafeString(obj, 'msgId') || nonce;
             const replyTo = optSafeString(obj, 'replyTo');
@@ -856,8 +1021,13 @@ export function createCore(openpgp, options = {}) {
             if (to && !isValidHex32(to)) return null;
             const rawTtl = typeof obj.ttl === 'number' && obj.ttl > 0 ? Math.floor(obj.ttl) : null;
             const ttl = rawTtl !== null ? Math.min(rawTtl, 30 * 86400) : null;
+            let seq = null;
+            if (Object.prototype.hasOwnProperty.call(obj, 'seq') && obj.seq !== null && obj.seq !== undefined) {
+                if (typeof obj.seq !== 'number' || !Number.isSafeInteger(obj.seq) || obj.seq <= 0) return null;
+                seq = obj.seq;
+            }
 
-            const common = { ts, nonce, msgId, replyTo, senderAlias, groupId, to, ttl };
+            const common = { ts, nonce, msgId, replyTo, senderAlias, groupId, to, ttl, seq };
 
             if (obj.type === 'text' && typeof obj.text === 'string') {
                 return { type: 'text', text: obj.text, ...common };
@@ -979,6 +1149,12 @@ export function createCore(openpgp, options = {}) {
             }
             if (obj.type === 'clear_chat') {
                 return { type: 'clear_chat', ...common };
+            }
+            if (obj.type === 'receipt') {
+                const receiptMsgId = optSafeString(obj, 'receiptMsgId');
+                const receiptStatus = optSafeString(obj, 'receiptStatus')?.toLowerCase() || null;
+                if (!isReactionTargetId(receiptMsgId || '') || receiptStatus !== 'delivered') return null;
+                return { type: 'receipt', receiptMsgId, receiptStatus, ...common };
             }
             if (obj.type === 'contact_request') {
                 const reqDropId = optSafeString(obj, 'dropId')?.toLowerCase();
@@ -1108,7 +1284,7 @@ export function createCore(openpgp, options = {}) {
                 publicKeyArmored: c.publicKeyArmored,
                 fingerprint: c.fingerprint,
                 addedAt: c.addedAt || Date.now(),
-                isVerified: Boolean(c.isVerified),
+                isVerified: Boolean(c.verified ?? c.isVerified),
                 keyChangedWarning: Boolean(c.keyChangedWarning),
                 outgoingRequestPending: Boolean(c.outgoingRequestPending),
                 remoteAllowsUnverifiedMessages: Boolean(c.remoteAllowsUnverifiedMessages),
@@ -1177,7 +1353,10 @@ export function createCore(openpgp, options = {}) {
         if (!parsed.publicKeyArmored || !parsed.privateKeyArmored || !parsed.dropId || !parsed.readToken) {
             throw new Error('Backup is missing identity keys');
         }
-        const contacts = Array.isArray(parsed.contacts) ? parsed.contacts.slice() : [];
+        const contacts = (Array.isArray(parsed.contacts) ? parsed.contacts : []).map((c) => {
+            const v = Boolean(c.verified ?? c.isVerified);
+            return { ...c, isVerified: v, verified: v };
+        });
         if (contacts.length === 0 && parsed.peerPublicKeyArmored && parsed.peerDropId) {
             contacts.push({
                 id: parsed.peerDropId,
@@ -1263,6 +1442,9 @@ export function createCore(openpgp, options = {}) {
         buildGroupControl,
         buildClearChat,
         buildContactRequest,
+        buildDeliveryReceipt,
+        AntiReplayTracker,
+        createAntiReplayTracker,
         parseWire,
         parseWireAsync,
         encryptSigned,

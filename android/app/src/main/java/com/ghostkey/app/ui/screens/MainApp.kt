@@ -181,7 +181,7 @@ internal fun MainApp(
                             viewModel.navigateTo(AppNavScreen.CHATS_LIST)
                         },
                         onDismissKeyWarning = {
-                            activeContact?.dropId?.let(viewModel::dismissKeyChangedWarning)
+                            activeContact?.dropId?.let(viewModel::clearKeyChangedWarning)
                         },
                         onSetDisappearingTimer = viewModel::setDisappearingTimerForActiveContact,
                         onIntroduceContact = { target ->
@@ -223,6 +223,12 @@ internal fun MainApp(
                         allowUnverifiedMessages = state.allowUnverifiedMessages,
                         scrambleKeypad = state.scrambleKeypad,
                         biometricUnlockEnabled = state.biometricUnlockEnabled,
+                        backupRelayUrl = state.backupRelayUrl,
+                        splitRoutingEnabled = state.splitRoutingEnabled,
+                        e2eeReceiptsEnabled = state.e2eeReceiptsEnabled,
+                        activeRelayUrl = state.activeRelayUrl,
+                        relayInfo = state.relayInfo,
+                        relayInfoLoading = state.relayInfoLoading,
                         language = state.language,
                         themeMode = state.themeMode,
                         relayStatus = state.relayStatus,
@@ -233,7 +239,14 @@ internal fun MainApp(
                         onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
                         onToggleScrambleKeypad = viewModel::setScrambleKeypad,
                         onToggleBiometricUnlock = viewModel::setBiometricUnlockEnabled,
-                        onOpenSecurityDiagnostics = { viewModel.setShowSecurityDiagnostics(true) },
+                        onBackupRelayUrlChange = viewModel::setBackupRelayUrl,
+                        onToggleSplitRouting = viewModel::setSplitRoutingEnabled,
+                        onToggleE2eeReceipts = viewModel::setE2eeReceiptsEnabled,
+                        onRefreshRelayInfo = viewModel::refreshRelayInfo,
+                        onOpenImportRelay = { viewModel.openImportRelayDialog() },
+                        onOpenSecurityDiagnostics = {
+                            viewModel.setShowSecurityDiagnostics(true)
+                        },
                         onShowToast = { msg, isErr -> toastState.show(msg, isErr) },
                         onSaveSettings = viewModel::saveAllSettings,
                         onAutoSave = viewModel::onAutoSaveSettings,
@@ -383,6 +396,11 @@ internal fun MainApp(
             myFingerprint = state.myPgpKeys?.fingerprint.orEmpty(),
             myDropId = state.myPgpKeys?.dropId.orEmpty(),
             relayErrorDetail = state.relayErrorDetail,
+            activeRelayUrl = state.activeRelayUrl.ifBlank { state.relayServerUrl },
+            backupRelayUrl = state.backupRelayUrl,
+            relayInfo = state.relayInfo,
+            relayInfoLoading = state.relayInfoLoading,
+            onRefreshRelayInfo = viewModel::refreshRelayInfo,
             onDismiss = { viewModel.setShowSecurityDiagnostics(false) }
         )
     }
@@ -425,7 +443,31 @@ internal fun MainApp(
                 viewModel.sendContactRequestTo(contact)
                 viewModel.addOrOpenContact(contact)
                 toastState.show("${strings.peerDetectedTitle}: ${contact.alias}")
+            },
+            onRelayConfigScanned = { config ->
+                viewModel.setShowPairContactDialog(false)
+                viewModel.openImportRelayDialog(config)
             }
+        )
+    }
+
+    if (state.showImportRelayDialog) {
+        ImportRelayDialog(
+            pendingConfig = state.pendingRelayImport,
+            probeState = state.relayProbeState,
+            artiState = state.artiState,
+            showSaveAsBackup = true,
+            onRelayParsed = viewModel::stageRelayImport,
+            onClearStaged = viewModel::clearStagedRelayImport,
+            onProbeRelay = viewModel::probeRelay,
+            onConfirmImport = { config, asBackup ->
+                viewModel.confirmRelayImport(config, asBackup)
+                toastState.show(
+                    if (asBackup) strings.importRelayBackupSavedNotice
+                    else strings.importRelayConnectedNotice
+                )
+            },
+            onDismiss = viewModel::closeImportRelayDialog
         )
     }
 

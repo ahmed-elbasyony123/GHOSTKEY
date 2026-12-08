@@ -23,6 +23,246 @@ export function isValidBase64(value) {
     return typeof value === 'string' && value.length > 0 && value.length % 4 === 0 && BASE64.test(value);
 }
 
+/**
+ * Returns true when the Web Console is served from a non-loopback remote host
+ * (not 127.0.0.1, localhost, ::1, or local file: bundle), where a relay could tamper with JS.
+ */
+export function shouldWarnUntrustedWebHost(loc) {
+    if (!loc || typeof loc !== 'object') return true;
+    const protocol = String(loc.protocol || '').toLowerCase();
+    if (protocol === 'file:') return false;
+    const rawHost = String(loc.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    if (!rawHost) return true;
+    return !['127.0.0.1', 'localhost', '::1'].includes(rawHost);
+}
+
+const V3_ONION_HOST_RE = /^[a-z2-7]{56}\.onion$/;
+const BARE_V3_ONION_RE = /^[a-z2-7]{56}\.onion(?::\d{1,5})?\/?$/i;
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const SAFE_PATH_RE = /^(?:\/[a-zA-Z0-9._~-]+)*\/?$/;
+const FORBIDDEN_URL_CHARS_RE = /[\u0000-\u001f\u007f\s<>"'`\\\u202a-\u202e\u200e\u200f]/;
+const CONTROL_OR_BIDI_RE = /[\u0000-\u001f\u007f\u202a-\u202e\u200e\u200f]/;
+const MAX_RELAY_ENDPOINT_LENGTH = 512;
+const MAX_RELAY_RAW_INPUT_LENGTH = 1536;
+
+function isLoopbackHost(host) {
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+}
+
+function isValidIpv4(host) {
+    const parts = host.split('.');
+    if (parts.length !== 4) return false;
+    return parts.every((part) => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
+}
+
+function isValidClearnetHost(host) {
+    if (!host || host.length > 253) return false;
+    if (isValidIpv4(host)) {
+        if (host === '0.0.0.0' || host === '255.255.255.255' || host.startsWith('0.')) return false;
+        return true;
+    }
+    const labels = host.split('.');
+    if (labels.length < 2) return false;
+    return labels.every((label) => DNS_LABEL_RE.test(label));
+}
+
+function decodeRelayParam(raw) {
+    try {
+        return decodeURIComponent(String(raw).replace(/\+/g, '%20'));
+    } catch (_) {
+        return null;
+    }
+}
+
+function parseRelayParamMap(rawQuery) {
+    if (!rawQuery) return {};
+    const out = {};
+    for (const pair of String(rawQuery).split('&')) {
+        if (!pair) continue;
+        const eq = pair.indexOf('=');
+        if (eq <= 0) continue;
+        const key = decodeRelayParam(pair.slice(0, eq));
+        const val = decodeRelayParam(pair.slice(eq + 1));
+        if (key === null || val === null) return null;
+        if (CONTROL_OR_BIDI_RE.test(key) || CONTROL_OR_BIDI_RE.test(val)) return null;
+        const lk = key.toLowerCase();
+        if (!(lk in out)) out[lk] = val;
+    }
+    return out;
+}
+
+function validateRelayEndpointUrl(raw, URLCtor = URL) {
+    if (typeof raw !== 'string' || !raw || raw.length > MAX_RELAY_ENDPOINT_LENGTH) return null;
+    if (FORBIDDEN_URL_CHARS_RE.test(raw)) return null;
+    const candidate = BARE_V3_ONION_RE.test(raw) ? `http://${raw}` : raw;
+    const lower = candidate.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null;
+
+    const afterScheme = candidate.slice(candidate.indexOf('://') + 3);
+    if (!afterScheme || afterScheme.includes('?') || afterScheme.includes('#')) return null;
+    const pathIdx = afterScheme.indexOf('/');
+    const rawAuthority = pathIdx >= 0 ? afterScheme.slice(0, pathIdx) : afterScheme;
+    const rawPrePath = pathIdx >= 0 ? afterScheme.slice(pathIdx) : '';
+    if (!rawAuthority || rawAuthority.includes('@')) return null;
+    let rawHost = rawAuthority;
+    if (rawAuthority.startsWith('[')) {
+        const closeBracket = rawAuthority.indexOf(']');
+        if (closeBracket < 0) return null;
+        rawHost = rawAuthority.slice(0, closeBracket + 1);
+    } else {
+        const colonIdx = rawAuthority.indexOf(':');
+        if (colonIdx >= 0) rawHost = rawAuthority.slice(0, colonIdx);
+    }
+    if (rawPrePath) {
+        if (!SAFE_PATH_RE.test(rawPrePath)) return null;
+        if (rawPrePath.split('/').some((seg) => seg === '..' || seg === '.')) return null;
+    }
+
+    let parsed;
+    try {
+        parsed = new URLCtor(candidate);
+    } catch (_) {
+        return null;
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+    const scheme = parsed.protocol.slice(0, -1).toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return null;
+
+    const host = parsed.hostname.toLowerCase();
+    if (!host || rawHost.toLowerCase() !== host) return null;
+    if (parsed.port) {
+        const portNum = Number(parsed.port);
+        if (!/^\d{1,5}$/.test(parsed.port) || portNum < 1 || portNum > 65535) return null;
+    }
+
+    const rawPath = parsed.pathname === '/' ? '' : parsed.pathname;
+    if (rawPath) {
+        if (!SAFE_PATH_RE.test(rawPath)) return null;
+        if (rawPath.split('/').some((seg) => seg === '..' || seg === '.')) return null;
+    }
+    const normalizedPath = rawPath.replace(/\/+$/, '');
+
+    const isOnion = host === 'onion' || host.endsWith('.onion');
+    const isLoopback = isLoopbackHost(host);
+    if (isOnion) {
+        if (!V3_ONION_HOST_RE.test(host)) return null;
+    } else if (!isLoopback) {
+        if (scheme !== 'https') return null;
+        if (!isValidClearnetHost(host)) return null;
+    }
+
+    const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+    const portSuffix = parsed.port ? `:${parsed.port}` : '';
+    const normalizedUrl = `${scheme}://${formattedHost}${portSuffix}${normalizedPath}`;
+    if (normalizedUrl.length > MAX_RELAY_ENDPOINT_LENGTH) return null;
+    return { normalizedUrl, isOnion, isLoopback };
+}
+
+function buildParsedRelayConfig(rawPrimary, rawBackup, rawLabel, URLCtor) {
+    const primary = validateRelayEndpointUrl(rawPrimary, URLCtor);
+    if (!primary) return null;
+    let backup = null;
+    if (rawBackup) {
+        backup = validateRelayEndpointUrl(rawBackup, URLCtor);
+        if (!backup) return null;
+    }
+    const cleanBackupUrl = backup && backup.normalizedUrl !== primary.normalizedUrl ? backup.normalizedUrl : null;
+    let cleanLabel = null;
+    if (rawLabel) {
+        if (CONTROL_OR_BIDI_RE.test(rawLabel)) return null;
+        cleanLabel = rawLabel.replace(/[<>"'`]/g, '').trim().slice(0, 48) || null;
+    }
+    return {
+        primaryUrl: primary.normalizedUrl,
+        backupUrl: cleanBackupUrl,
+        label: cleanLabel,
+        isOnion: primary.isOnion || Boolean(backup && backup.isOnion && cleanBackupUrl)
+    };
+}
+
+/**
+ * Parses a GhostKey relay onboarding link (`ghostkey://relay?...`,
+ * `https://[www.]owly.software/#relay=...`), bare Tor v3 `.onion` address, or direct relay URL.
+ * Returns `{ primaryUrl, backupUrl, label, isOnion }` or `null` if invalid/insecure.
+ */
+export function parseRelayImportInput(rawInput, URLCtor = URL) {
+    if (typeof rawInput !== 'string') return null;
+    if (CONTROL_OR_BIDI_RE.test(rawInput)) return null;
+    const trimmed = rawInput.trim();
+    if (!trimmed || trimmed.length > MAX_RELAY_RAW_INPUT_LENGTH) return null;
+    const lower = trimmed.toLowerCase();
+
+    if (lower.startsWith('ghostkey://')) {
+        const match = /^ghostkey:\/\/([^/?#]+)(\/?)(?:\?([^#]*))?$/i.exec(trimmed);
+        if (!match) return null;
+        const authority = match[1];
+        if (authority.includes('@') || authority.toLowerCase() !== 'relay') return null;
+        const params = parseRelayParamMap(match[3] || '');
+        if (!params || !params.url) return null;
+        return buildParsedRelayConfig(params.url, params.backup || null, params.name || params.label || null, URLCtor);
+    }
+
+    if (lower.startsWith('https://www.owly.software') || lower.startsWith('https://owly.software')) {
+        let parsed;
+        try {
+            parsed = new URLCtor(trimmed);
+        } catch (_) {
+            return null;
+        }
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+        const host = parsed.hostname.toLowerCase();
+        if (host !== 'owly.software' && host !== 'www.owly.software') return null;
+        const fragParams = parseRelayParamMap((parsed.hash || '').replace(/^#/, ''));
+        const queryParams = parseRelayParamMap((parsed.search || '').replace(/^\?/, ''));
+        if (fragParams === null || queryParams === null) return null;
+        const source = ('relay' in fragParams) ? fragParams : ('relay' in queryParams) ? queryParams : null;
+        if (!source || !source.relay) return null;
+        let primaryCandidate = source.relay;
+        let backupCandidate = source.backup || null;
+        let labelCandidate = source.name || source.label || null;
+        if (primaryCandidate.toLowerCase().startsWith('url=')) {
+            const nested = parseRelayParamMap(primaryCandidate);
+            if (!nested || !nested.url) return null;
+            primaryCandidate = nested.url;
+            if (!backupCandidate) backupCandidate = nested.backup || null;
+            if (!labelCandidate) labelCandidate = nested.name || nested.label || null;
+        }
+        return buildParsedRelayConfig(primaryCandidate, backupCandidate, labelCandidate, URLCtor);
+    }
+
+    const endpoint = validateRelayEndpointUrl(trimmed, URLCtor);
+    if (!endpoint) return null;
+    return {
+        primaryUrl: endpoint.normalizedUrl,
+        backupUrl: null,
+        label: null,
+        isOnion: endpoint.isOnion
+    };
+}
+
+export function renderDeliveryStatus(doc, msg, strings = {}) {
+    if (!msg || !msg.isOutgoing) return null;
+    const state = msg.deliveryState || 'SENT_TO_RELAY';
+    if (state === 'FAILED') {
+        const badge = el(doc, 'span', 'delivery-badge failed', '!');
+        badge.title = strings.deliveryFailed || 'Delivery failed';
+        return badge;
+    }
+    if (state === 'DELIVERED_E2EE') {
+        const badge = el(doc, 'span', 'delivery-badge e2ee', '✓✓');
+        badge.title = strings.deliveryDeliveredE2ee || 'Verified E2EE delivery receipt';
+        return badge;
+    }
+    if (state === 'SENDING' || state === 'QUEUED') {
+        const badge = el(doc, 'span', 'delivery-badge pending', '…');
+        badge.title = strings.deliverySending || 'Sending';
+        return badge;
+    }
+    const badge = el(doc, 'span', 'delivery-badge relay', '✓');
+    badge.title = strings.deliverySentRelay || 'Accepted by relay';
+    return badge;
+}
+
 /** A file name that is safe to hand to the download attribute. */
 export function safeDownloadName(name) {
     let n = String(name || 'file');
@@ -310,6 +550,8 @@ export function renderBubble(doc, msg, ctx) {
         metaRight.appendChild(el(doc, 'span', 'ttl-tag', `${msg.payload.ttl}s`));
     }
     metaRight.appendChild(el(doc, 'span', 'time', new Date(msg.timestamp).toLocaleTimeString()));
+    const deliveryBadge = renderDeliveryStatus(doc, msg, ctx.strings);
+    if (deliveryBadge) metaRight.appendChild(deliveryBadge);
     head.appendChild(metaRight);
     bubble.appendChild(head);
 

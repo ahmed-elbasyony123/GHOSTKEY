@@ -24,26 +24,89 @@ internal object GhostKeyUtils {
     fun sanitizeAlias(raw: String?, maxLen: Int = 64): String =
         raw?.trim()?.replace(ALIAS_CONTROL_CHARS, "")?.take(maxLen)?.trim().orEmpty()
 
+    private val FORBIDDEN_RELAY_URL_CHARS = Regex("[\\u0000-\\u001F\\u007F\\s<>\"'`\\\\\\u202A-\\u202E\\u200E\\u200F]")
+    private val PORT_DIGITS_REGEX = Regex("^\\d{1,5}$")
+
     private fun isOnionOrLoopbackHost(host: String): Boolean {
         val h = host.trim().lowercase(Locale.US)
-        return h.endsWith(".onion") || h == "127.0.0.1" || h == "localhost" || h == "10.0.2.2" || h == "::1" || h == "[::1]"
+        return h == "127.0.0.1" ||
+            h == "localhost" ||
+            h == "::1" ||
+            h == "[::1]" ||
+            (h.endsWith(".onion") && h.length > 6)
+    }
+
+    private fun isStrictIpv4Address(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() &&
+                part.all(Char::isDigit) &&
+                (part.length == 1 || !part.startsWith('0')) &&
+                (part.toIntOrNull() in 0..255)
+        }
+    }
+
+    private fun isDisallowedClearnetIp(host: String): Boolean {
+        if (!isStrictIpv4Address(host)) return false
+        val firstOctet = host.substringBefore('.').toIntOrNull() ?: return true
+        return host == "0.0.0.0" || host == "255.255.255.255" || firstOctet == 0
     }
 
     fun sanitizeRelayUrl(url: String): String {
-        var clean = url.trim().trimEnd('/')
-        if (clean.isEmpty()) return ""
+        val trimmed = url.trim().trimEnd('/')
+        if (trimmed.isEmpty() || trimmed.length > 512) return ""
+        if (FORBIDDEN_RELAY_URL_CHARS.containsMatchIn(trimmed)) return ""
+        if (trimmed.contains('@') || trimmed.contains('?') || trimmed.contains('#')) return ""
+
+        var clean = trimmed
         if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
-            val hostPart = clean.substringBefore('/').substringBefore(':')
+            val authority = clean.substringBefore('/')
+            val hostPart = if (authority.startsWith("[")) {
+                val endBracket = authority.indexOf(']')
+                if (endBracket < 0) return ""
+                authority.substring(0, endBracket + 1)
+            } else {
+                authority.substringBefore(':')
+            }
             clean = if (isOnionOrLoopbackHost(hostPart)) "http://$clean" else "https://$clean"
         }
-        val parsed = runCatching { URI(clean) }.getOrNull() ?: return ""
-        val scheme = parsed.scheme?.lowercase(Locale.US) ?: return ""
-        val host = parsed.host ?: return ""
-        return when (scheme) {
-            "https" -> clean
-            "http" -> if (isOnionOrLoopbackHost(host)) clean else ""
-            else -> ""
+
+        val afterScheme = clean.substringAfter("://", "")
+        if (afterScheme.isEmpty()) return ""
+        val rawAuthority = afterScheme.substringBefore('/')
+        if (rawAuthority.isEmpty() || rawAuthority.contains('@')) return ""
+        if (rawAuthority.startsWith("[")) {
+            val closeIdx = rawAuthority.indexOf(']')
+            if (closeIdx < 0) return ""
+            val rest = rawAuthority.substring(closeIdx + 1)
+            if (rest.isNotEmpty()) {
+                if (!rest.startsWith(":")) return ""
+                val portStr = rest.substring(1)
+                if (!PORT_DIGITS_REGEX.matches(portStr) || (portStr.toIntOrNull() !in 1..65535)) return ""
+            }
+        } else {
+            val colonIdx = rawAuthority.indexOf(':')
+            if (colonIdx >= 0) {
+                if (rawAuthority.indexOf(':', colonIdx + 1) >= 0) return ""
+                val portStr = rawAuthority.substring(colonIdx + 1)
+                if (!PORT_DIGITS_REGEX.matches(portStr) || (portStr.toIntOrNull() !in 1..65535)) return ""
+            }
         }
+
+        val parsed = runCatching { URI(clean) }.getOrNull() ?: return ""
+        if (parsed.rawUserInfo != null || parsed.rawQuery != null || parsed.rawFragment != null) return ""
+        val scheme = parsed.scheme?.lowercase(Locale.US) ?: return ""
+        val host = parsed.host?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return ""
+        val rawPath = parsed.rawPath.orEmpty()
+        if (rawPath.split('/').any { it == ".." || it == "." }) return ""
+
+        if (isDisallowedClearnetIp(host) || host == "[::]" || host == "[0:0:0:0:0:0:0:0]") return ""
+        if (scheme != "http" && scheme != "https") return ""
+        if (scheme == "http" && !isOnionOrLoopbackHost(host)) return ""
+        val normalizedPath = rawPath.trimEnd('/')
+        val portSuffix = if (parsed.port in 1..65535) ":${parsed.port}" else ""
+        return "$scheme://$host$portSuffix$normalizedPath"
     }
 
     fun formatDurationMmSs(ms: Long): String {

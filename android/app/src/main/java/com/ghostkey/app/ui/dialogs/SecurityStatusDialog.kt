@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -13,10 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.net.ArtiTorState
+import com.ghostkey.app.net.RelayInfo
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.GhostModalSheet
@@ -38,6 +42,11 @@ fun SecurityStatusDialog(
     myFingerprint: String,
     myDropId: String,
     relayErrorDetail: String? = null,
+    activeRelayUrl: String = "",
+    backupRelayUrl: String = "",
+    relayInfo: RelayInfo? = null,
+    relayInfoLoading: Boolean = false,
+    onRefreshRelayInfo: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -114,14 +123,94 @@ fun SecurityStatusDialog(
                     AppIcons.Key,
                     strings.fingerprintLabel,
                     if (myFingerprint.isNotBlank()) myFingerprint.take(16) + "..." else "—",
-                    palette.accent
+                    palette.accent,
+                    isMonospaceLtr = myFingerprint.isNotBlank()
                 )
                 DiagnosticsRow(
                     Icons.Default.Email,
                     strings.dropIdLabel,
                     if (myDropId.isNotBlank()) myDropId.take(16) + "..." else "—",
-                    palette.textSecondary
+                    palette.textSecondary,
+                    isMonospaceLtr = myDropId.isNotBlank()
                 )
+            }
+
+            DiagnosticsGroup(strings.relayTrustSectionTitle) {
+                DiagnosticsRow(
+                    AppIcons.Public,
+                    strings.activeRelayLabel,
+                    activeRelayUrl.ifBlank { strings.noneConfiguredValue },
+                    if (activeRelayUrl.isNotBlank()) palette.accent else palette.textSecondary,
+                    isMonospaceLtr = activeRelayUrl.isNotBlank()
+                )
+                DiagnosticsRow(
+                    AppIcons.Public,
+                    strings.backupRelayDisplayLabel,
+                    backupRelayUrl.ifBlank { strings.noneConfiguredValue },
+                    if (backupRelayUrl.isNotBlank()) palette.textPrimary else palette.textSecondary,
+                    isMonospaceLtr = backupRelayUrl.isNotBlank()
+                )
+                val hasBuildHash = !relayInfoLoading && !relayInfo?.buildSha256.isNullOrBlank()
+                DiagnosticsRow(
+                    AppIcons.VerifiedUser,
+                    strings.relayBuildHashLabel,
+                    when {
+                        relayInfoLoading -> strings.testingConnection
+                        !relayInfo?.buildSha256.isNullOrBlank() -> relayInfo!!.buildSha256
+                        else -> strings.unavailableValue
+                    },
+                    if (hasBuildHash) palette.connected else palette.textSecondary,
+                    isMonospaceLtr = hasBuildHash
+                )
+                if (relayInfo != null) {
+                    DiagnosticsRow(
+                        AppIcons.Memory,
+                        strings.relayRamOnlyLabel,
+                        if (relayInfo.ramOnly) strings.relayRamOnlyYes else strings.notSetValue,
+                        palette.connected
+                    )
+                    DiagnosticsRow(
+                        AppIcons.Shield,
+                        strings.relayWebUiServingLabel,
+                        if (relayInfo.webUiEnabled) strings.relayWebUiEnabledValue else strings.relayWebUiDisabledValue,
+                        if (relayInfo.webUiEnabled) palette.connecting else palette.connected
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.connectingSoft)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(strings.relayCanObserveTitle, color = palette.connecting, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.relayCanObserveItems, color = palette.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.connectedSoft)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(strings.relayCannotObserveTitle, color = palette.connected, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.relayCannotObserveItems, color = palette.textSecondary, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onRefreshRelayInfo,
+                    enabled = !relayInfoLoading && (activeRelayUrl.isNotBlank() || backupRelayUrl.isNotBlank()),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.refreshBtn, fontSize = 12.sp, fontFamily = FontFamily.SansSerif)
+                }
             }
         }
 
@@ -174,7 +263,13 @@ private fun DiagnosticsGroup(title: String, content: @Composable ColumnScope.() 
 }
 
 @Composable
-private fun DiagnosticsRow(icon: ImageVector, title: String, value: String, valueColor: Color) {
+private fun DiagnosticsRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    valueColor: Color,
+    isMonospaceLtr: Boolean = false
+) {
     val palette = GhostTheme.colors
     Row(
         modifier = Modifier
@@ -186,7 +281,19 @@ private fun DiagnosticsRow(icon: ImageVector, title: String, value: String, valu
         Spacer(modifier = Modifier.width(10.dp))
         Column {
             Text(title, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-            Text(value, color = valueColor, fontSize = 11.5.sp)
+            Text(
+                text = value,
+                color = valueColor,
+                style = if (isMonospaceLtr) {
+                    LocalTextStyle.current.copy(
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textDirection = TextDirection.Ltr
+                    )
+                } else {
+                    LocalTextStyle.current.copy(fontSize = 11.5.sp)
+                }
+            )
         }
     }
 }

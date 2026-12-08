@@ -71,6 +71,19 @@ sealed interface RelayTestState {
     data class Failed(val reason: String) : RelayTestState
 }
 
+sealed interface RelayProbeState {
+    data object Idle : RelayProbeState
+    data object Probing : RelayProbeState
+    data class Success(
+        val latencyMs: Long,
+        val buildSha256: String = "",
+        val ramOnly: Boolean = false,
+        val webUiEnabled: Boolean = false,
+        val infoAvailable: Boolean = false
+    ) : RelayProbeState
+    data class Failed(val error: String) : RelayProbeState
+}
+
 @Immutable
 internal data class QuickPairUiState(
     val isOpen: Boolean = false,
@@ -102,6 +115,12 @@ internal data class MainUiState(
     val myPgpKeys: PgpKeyPairArmored? = null,
     val isGeneratingKey: Boolean = false,
     val relayServerUrl: String = "",
+    val backupRelayUrl: String = "",
+    val splitRoutingEnabled: Boolean = false,
+    val e2eeReceiptsEnabled: Boolean = true,
+    val activeRelayUrl: String = "",
+    val relayInfo: RelayInfo? = null,
+    val relayInfoLoading: Boolean = false,
     val useTorSocks: Boolean = true,
     val keepAlive: Boolean = true,
     val ephemeralMode: Boolean = false,
@@ -121,6 +140,9 @@ internal data class MainUiState(
     val showMyQrDialog: Boolean = false,
     val showPairContactDialog: Boolean = false,
     val showSecurityDiagnostics: Boolean = false,
+    val showImportRelayDialog: Boolean = false,
+    val pendingRelayImport: ImportedRelayConfig? = null,
+    val relayProbeState: RelayProbeState = RelayProbeState.Idle,
     val lanPeersCount: Int = 0,
     val blePeersCount: Int = 0,
     val wifiDirectPeersCount: Int = 0,
@@ -151,12 +173,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         private const val MAX_JOINED_GROUPS = 64
     }
 
-    private val messagingService: MessagingService = MessagingService(appContext.contentResolver, transport, appContext)
+    private val messagingService: MessagingService = MessagingService(
+        contentResolver = appContext.contentResolver,
+        transport = transport,
+        appContext = appContext,
+        nextSeqProvider = { scope -> identityRepo.nextOutgoingSeq(scope, _uiState.value.ephemeralMode) },
+        e2eeReceiptsEnabledProvider = { _uiState.value.e2eeReceiptsEnabled }
+    )
     private val torCoordinator: TorConnectionCoordinator
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isForeground = false
     private var pendingPairUri: String? = null
+    private var pendingRelayUri: String? = null
+    private var relayProbeJob: Job? = null
     private var settingsReconnectJob: Job? = null
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -185,6 +215,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
         _uiState.value = MainUiState(
             relayServerUrl = prefs.relayUrl,
+            backupRelayUrl = prefs.backupRelayUrl,
+            splitRoutingEnabled = prefs.splitRoutingEnabled,
+            e2eeReceiptsEnabled = prefs.e2eeReceiptsEnabled,
+            activeRelayUrl = prefs.relayUrl.ifBlank { prefs.backupRelayUrl },
             useTorSocks = prefs.useTorSocks,
             keepAlive = prefs.keepAlive,
             ephemeralMode = prefs.ephemeralMode,
@@ -214,6 +248,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 val st = _uiState.value
                 TorNetworkParams(
                     relayServerUrl = st.relayServerUrl,
+                    backupRelayUrl = st.backupRelayUrl,
+                    splitRoutingEnabled = st.splitRoutingEnabled,
                     useTorSocks = st.useTorSocks,
                     keys = st.myPgpKeys,
                     groups = st.groups,
@@ -229,7 +265,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     decryptMessage(msg, record.dropId, fromRelay = true)
                 }
             },
-            onRelayConnected = { viewModelScope.launch { messagingService.flushOutbox() } }
+            onRelayConnected = {
+                viewModelScope.launch {
+                    messagingService.flushOutbox()
+                    refreshRelayInfo()
+                }
+            }
         )
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -261,7 +302,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         blePeersCount = snap.bleMesh.connectedPeers,
                         wifiDirectPeersCount = snap.wifiDirect.peers.size,
                         offlineShareState = snap.offlineShare,
-                        relayErrorDetail = snap.relayErrorDetail
+                        relayErrorDetail = snap.relayErrorDetail,
+                        activeRelayUrl = snap.activeRelayUrl.ifBlank {
+                            it.relayServerUrl.ifBlank { it.backupRelayUrl }
+                        }
                     )
                 }
             }
@@ -352,6 +396,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         if (_uiState.value.myPgpKeys == null) bootstrapIdentity()
         else {
             processPendingPairUriIfReady()
+            processPendingRelayImportIfReady()
             torCoordinator.ensureConnectedOnResume()
         }
     }
@@ -388,16 +433,23 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             Triple(null, null, null)
         }
         val lockOn = !ephemeralMode && newAppHash != null
+        val existingBackup = _uiState.value.backupRelayUrl.takeIf { it != cleanRelay }.orEmpty()
         identityRepo.saveOnboardingCompletion(cleanAlias, ephemeralMode, lockOn, newAppHash, newDuressHash, newSalt)
         if (!ephemeralMode && cleanRelay.isNotBlank()) {
             identityRepo.saveRelayAndAliasPrefs(cleanRelay, cleanAlias, ephemeralMode = false, markOnboarded = true)
         }
-        val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, cleanRelay)
+        if (!ephemeralMode && existingBackup.isNotBlank()) {
+            identityRepo.saveBackupRelayPref(existingBackup, ephemeralMode = false)
+        }
+        val effectiveUseTor = _uiState.value.useTorSocks ||
+            torCoordinator.requiresTor(false, cleanRelay, existingBackup)
         _uiState.update {
             it.copy(
                 userAlias = cleanAlias,
                 relayServerUrl = cleanRelay,
-                useTorSocks = needTor,
+                backupRelayUrl = existingBackup,
+                activeRelayUrl = cleanRelay.ifBlank { existingBackup },
+                useTorSocks = effectiveUseTor,
                 ephemeralMode = ephemeralMode,
                 lockEnabled = lockOn,
                 appPinConfigured = !newAppHash.isNullOrBlank(),
@@ -434,7 +486,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, cleanUrl)
             if (needTor && ArtiTorManager.isAvailable && _uiState.value.artiState !is ArtiTorState.Connected) {
-                torCoordinator.ensureTorEngineRunning()
+                torCoordinator.ensureTorEngineRunning(forceTor = true)
                 // Wait up to Arti's 60s bootstrap timeout when testing an .onion address
                 var waited = 0
                 while (_uiState.value.artiState !is ArtiTorState.Connected &&
@@ -496,6 +548,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         } else {
             prefs.relayUrl.ifBlank { stored.relayUrl }
         }
+        val resolvedBackup = if (preferStored) {
+            stored.backupRelayUrl.ifBlank { prefs.backupRelayUrl }
+        } else {
+            prefs.backupRelayUrl.ifBlank { stored.backupRelayUrl }
+        }
         val loadedContacts = stored.contacts.toMutableList()
         stored.peer?.let { peer ->
             if (loadedContacts.none { it.dropId == peer.dropId }) {
@@ -506,13 +563,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         migrateLegacyPinsIfNeeded(stored)
 
         val contactsWithSelfChat = withSelfChatContact(stored.mine, loadedContacts)
-        val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, resolvedRelay)
+        val effectiveUseTor = _uiState.value.useTorSocks ||
+            torCoordinator.requiresTor(false, resolvedRelay, resolvedBackup)
         _uiState.update {
             it.copy(
                 myPgpKeys = stored.mine,
                 userAlias = resolvedAlias,
                 relayServerUrl = resolvedRelay,
-                useTorSocks = needTor,
+                backupRelayUrl = resolvedBackup,
+                activeRelayUrl = resolvedRelay.ifBlank { resolvedBackup },
+                useTorSocks = effectiveUseTor,
                 myAvatarBase64 = stored.myAvatarBase64,
                 myAvatarHash = stored.myAvatarHash,
                 contacts = contactsWithSelfChat,
@@ -526,6 +586,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         torCoordinator.connectOrAwaitTor(stored.mine, stored.groups, st.offlineBleMeshEnabled, st.offlineWifiDirectEnabled)
         processPendingPairUriIfReady()
+        processPendingRelayImportIfReady()
     }
 
     private fun withSelfChatContact(keys: PgpKeyPairArmored, contacts: List<Contact>): List<Contact> {
@@ -548,6 +609,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             peer = null,
             userAlias = st.userAlias,
             relayUrl = st.relayServerUrl,
+            backupRelayUrl = st.backupRelayUrl,
             myAvatarBase64 = st.myAvatarBase64,
             myAvatarHash = st.myAvatarHash,
             contacts = st.contacts,
@@ -571,6 +633,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             try {
                 val pair = identityRepo.generateFreshIdentity(resolvedAlias.ifBlank { null })
                 messagingService.clearAllMessages()
+                identityRepo.clearOutgoingSeqs()
                 StandalonePgpEngine.clearCache()
                 _uiState.update { cur ->
                     cur.copy(
@@ -594,6 +657,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 val st = _uiState.value
                 torCoordinator.connectOrAwaitTor(pair, st.groups, st.offlineBleMeshEnabled, st.offlineWifiDirectEnabled)
                 processPendingPairUriIfReady()
+                processPendingRelayImportIfReady()
             } catch (e: Exception) {
                 _uiState.update { cur ->
                     cur.copy(
@@ -667,7 +731,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                             toast("$peerAlias cleared this chat for both sides", Toast.LENGTH_LONG)
                         },
                         onContactRequestReceived = ::handleIncomingContactRequest,
-                        onContactPolicyReceived = ::handleIncomingContactPolicy
+                        onContactPolicyReceived = ::handleIncomingContactPolicy,
+                        onKeyChangedDetected = ::flagContactKeyChanged,
+                        onSequenceAnomaly = { _, _, _ -> }
                     )
                     if (decrypted != null) {
                         val stNow = _uiState.value
@@ -965,7 +1031,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         lastReadByChat.update { it + (chatId to System.currentTimeMillis()) }
     }
 
-    fun dismissKeyChangedWarning(dropId: String) {
+    fun dismissKeyChangedWarning(dropId: String) = clearKeyChangedWarning(dropId)
+
+    fun clearKeyChangedWarning(dropId: String) {
         _uiState.update { st ->
             st.copy(
                 contacts = st.contacts.map { if (it.dropId == dropId) it.copy(keyChangedWarning = false) else it },
@@ -974,6 +1042,29 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         persistIdentityAsync()
+    }
+
+    fun flagContactKeyChanged(dropId: String) {
+        var flagged = false
+        var peerAlias = ""
+        _uiState.update { st ->
+            val target = st.contacts.find { it.dropId == dropId && !it.isSelfChat } ?: return@update st
+            flagged = true
+            peerAlias = target.alias
+            val updated = st.contacts.map {
+                if (it.dropId == dropId) it.copy(keyChangedWarning = true, isVerified = false) else it
+            }
+            st.copy(
+                contacts = updated,
+                activeChatContact = st.activeChatContact?.takeIf { it.dropId == dropId }
+                    ?.copy(keyChangedWarning = true, isVerified = false)
+                    ?: st.activeChatContact
+            )
+        }
+        if (flagged) {
+            persistIdentityAsync()
+            toast("Security warning: key fingerprint changed for $peerAlias", Toast.LENGTH_LONG)
+        }
     }
 
     fun togglePinChats(chatIds: Set<String>) = updateChatFlags(chatIds) { curPinned, _, _ ->
@@ -1247,7 +1338,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 }
                 toast("Added ${contact.alias} to contacts 🛡️", Toast.LENGTH_SHORT)
             }
-            .onFailure { toast(it.message ?: "Could not add contact", Toast.LENGTH_LONG) }
+            .onFailure { err ->
+                if (err is KeyMismatchException) flagContactKeyChanged(err.existingDropId)
+                else toast(err.message ?: "Could not add contact", Toast.LENGTH_LONG)
+            }
     }
 
     fun setAppPin(pin: String?) {
@@ -1275,7 +1369,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun saveAllSettings(newUrl: String, newTor: Boolean, newKeepAlive: Boolean, newEphemeral: Boolean, newLock: Boolean, newAlias: String) {
         val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(newUrl)
         val cleanAlias = GhostKeyUtils.sanitizeAlias(newAlias)
-        val effectiveTor = newTor || torCoordinator.requiresTor(false, cleanUrl)
+        val current = _uiState.value
+        val effectiveTor = newTor || torCoordinator.requiresTor(false, cleanUrl, current.backupRelayUrl)
 
         var effectiveLock = newLock
         if (newLock && !lockManager.hasAppPin && !lockManager.hasDeviceKeyguard()) {
@@ -1283,9 +1378,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             effectiveLock = false
         }
 
-        val current = _uiState.value
-        val needsReconnect = torCoordinator.isNetworkConfigChanged(cleanUrl, effectiveTor) ||
-            (cleanUrl.isNotBlank() && current.relayStatus != RelayStatus.CONNECTED)
+        val needsReconnect = torCoordinator.isNetworkConfigChanged(cleanUrl, effectiveTor, current.backupRelayUrl, current.splitRoutingEnabled) ||
+            ((cleanUrl.isNotBlank() || current.backupRelayUrl.isNotBlank()) && current.relayStatus != RelayStatus.CONNECTED)
 
         if (newKeepAlive != current.keepAlive) {
             if (newKeepAlive) TorForegroundService.start(appContext) else TorForegroundService.stop(appContext)
@@ -1294,6 +1388,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update {
             it.copy(
                 relayServerUrl = cleanUrl,
+                activeRelayUrl = cleanUrl.ifBlank { current.backupRelayUrl },
                 useTorSocks = effectiveTor,
                 keepAlive = newKeepAlive,
                 ephemeralMode = newEphemeral,
@@ -1303,6 +1398,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
 
         identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, newKeepAlive, newEphemeral, effectiveLock)
+        identityRepo.saveBackupRelayPref(current.backupRelayUrl, newEphemeral)
         if (newEphemeral && !current.ephemeralMode) {
             viewModelScope.launch { identityRepo.wipeStorageOnly() }
         } else if (!newEphemeral) {
@@ -1322,10 +1418,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(newUrl)
         val cleanAlias = GhostKeyUtils.sanitizeAlias(newAlias)
         val current = _uiState.value
-        val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, cleanUrl)
+        val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, cleanUrl, current.backupRelayUrl)
         _uiState.update {
             it.copy(
                 relayServerUrl = cleanUrl,
+                activeRelayUrl = cleanUrl.ifBlank { current.backupRelayUrl },
                 userAlias = cleanAlias,
                 useTorSocks = effectiveTor
             )
@@ -1356,6 +1453,66 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun setShowPairContactDialog(show: Boolean) { _uiState.update { it.copy(showPairContactDialog = show) } }
 
+    fun setBackupRelayUrl(rawUrl: String) {
+        val cleanBackup = GhostKeyUtils.sanitizeRelayUrl(rawUrl)
+        val current = _uiState.value
+        val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, current.relayServerUrl, cleanBackup)
+        val changed = torCoordinator.isNetworkConfigChanged(
+            current.relayServerUrl,
+            effectiveTor,
+            cleanBackup,
+            current.splitRoutingEnabled
+        )
+        _uiState.update {
+            it.copy(
+                backupRelayUrl = cleanBackup,
+                activeRelayUrl = it.relayServerUrl.ifBlank { cleanBackup },
+                useTorSocks = effectiveTor
+            )
+        }
+        identityRepo.saveBackupRelayPref(cleanBackup, current.ephemeralMode)
+        if (!current.ephemeralMode) persistIdentityAsync()
+        if (changed) {
+            torCoordinator.applyNetworkConfig()
+            torCoordinator.ensureTorEngineRunning()
+            _uiState.value.myPgpKeys?.let {
+                torCoordinator.connectOrAwaitTor(it, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
+            }
+        }
+    }
+
+    fun setSplitRoutingEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(splitRoutingEnabled = enabled) }
+        identityRepo.saveSplitRoutingEnabled(enabled)
+        torCoordinator.applyNetworkConfig()
+    }
+
+    fun setE2eeReceiptsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(e2eeReceiptsEnabled = enabled) }
+        identityRepo.saveE2eeReceiptsEnabled(enabled)
+    }
+
+    fun refreshRelayInfo() {
+        val st = _uiState.value
+        if (st.relayServerUrl.isBlank() && st.backupRelayUrl.isBlank()) {
+            _uiState.update { it.copy(relayInfo = null, relayInfoLoading = false) }
+            return
+        }
+        _uiState.update { it.copy(relayInfoLoading = true) }
+        viewModelScope.launch {
+            val res = torClient.fetchRelayInfo()
+            _uiState.update { cur ->
+                cur.copy(
+                    relayInfo = res.getOrNull() ?: cur.relayInfo,
+                    relayInfoLoading = false,
+                    activeRelayUrl = torClient.activeRelayUrl.ifBlank {
+                        cur.relayServerUrl.ifBlank { cur.backupRelayUrl }
+                    }
+                )
+            }
+        }
+    }
+
     fun setAllowContactRequests(allowed: Boolean) {
         _uiState.update { it.copy(allowContactRequests = allowed) }
         identityRepo.saveAllowContactRequests(allowed)
@@ -1382,16 +1539,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private fun handleIncomingContactRequest(req: ContactRequest) {
         val st = _uiState.value
         if (!st.allowContactRequests) {
-            sendContactPolicy(req, "deny")
+            // Silently ignore unsolicited contact requests when disabled to avoid leaking online presence.
             return
         }
         val existing = st.contacts.find { it.dropId == req.dropId }
         if (existing != null) {
-            if (existing.fingerprint != req.fingerprint) {
-                _uiState.update { cur ->
-                    cur.copy(contacts = cur.contacts.map { if (it.dropId == req.dropId) it.copy(keyChangedWarning = true) else it })
-                }
-                toast("Security warning: key mismatch in request from ${existing.alias}", Toast.LENGTH_LONG)
+            if (!existing.fingerprint.equals(req.fingerprint, ignoreCase = true)) {
+                // Reject conflicting key-change claims inside unauthenticated contact_request
+                // envelopes so third parties cannot spoof key-change warnings and strip verification.
+                return
             } else {
                 if (existing.outgoingRequestPending) {
                     _uiState.update { cur ->
@@ -1657,6 +1813,230 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun handleRelayImportLink(rawUri: String) {
+        val st = _uiState.value
+        if (st.isLocked) {
+            pendingRelayUri = rawUri
+            return
+        }
+        val parsed = RelayImportParser.parse(rawUri)
+        if (parsed == null) {
+            val strings = if (st.language == AppLanguage.AR) ArStrings else EnStrings
+            toast(strings.importRelayInvalidError, Toast.LENGTH_LONG)
+            return
+        }
+        // Defer outbound network probing on external ACTION_VIEW deep links until the user explicitly confirms or taps Test.
+        openImportRelayDialog(parsed, autoProbe = false)
+    }
+
+    private fun processPendingRelayImportIfReady() {
+        val pending = pendingRelayUri ?: return
+        val st = _uiState.value
+        if (!st.isLocked) {
+            pendingRelayUri = null
+            handleRelayImportLink(pending)
+        }
+    }
+
+    fun openImportRelayDialog(initialConfig: ImportedRelayConfig? = null, autoProbe: Boolean = false) {
+        relayProbeJob?.cancel()
+        relayProbeJob = null
+        _uiState.update {
+            it.copy(
+                showImportRelayDialog = true,
+                pendingRelayImport = initialConfig,
+                relayProbeState = RelayProbeState.Idle
+            )
+        }
+        if (initialConfig != null && autoProbe) {
+            probeRelay(initialConfig.primaryUrl)
+        }
+    }
+
+    fun closeImportRelayDialog() {
+        relayProbeJob?.cancel()
+        relayProbeJob = null
+        _uiState.update {
+            it.copy(
+                showImportRelayDialog = false,
+                pendingRelayImport = null,
+                relayProbeState = RelayProbeState.Idle
+            )
+        }
+    }
+
+    fun stageRelayImport(config: ImportedRelayConfig) {
+        relayProbeJob?.cancel()
+        relayProbeJob = null
+        _uiState.update {
+            it.copy(
+                showImportRelayDialog = true,
+                pendingRelayImport = config,
+                relayProbeState = RelayProbeState.Idle
+            )
+        }
+        probeRelay(config.primaryUrl)
+    }
+
+    fun clearStagedRelayImport() {
+        relayProbeJob?.cancel()
+        relayProbeJob = null
+        _uiState.update {
+            it.copy(
+                pendingRelayImport = null,
+                relayProbeState = RelayProbeState.Idle
+            )
+        }
+    }
+
+    fun probeRelay(url: String) {
+        val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(url)
+        if (cleanUrl.isBlank()) {
+            _uiState.update { it.copy(relayProbeState = RelayProbeState.Failed("Invalid relay URL")) }
+            return
+        }
+        relayProbeJob?.cancel()
+        _uiState.update { it.copy(relayProbeState = RelayProbeState.Probing) }
+        relayProbeJob = viewModelScope.launch {
+            val needTor = torCoordinator.requiresTor(_uiState.value.useTorSocks, cleanUrl)
+            if (needTor && ArtiTorManager.isAvailable && _uiState.value.artiState !is ArtiTorState.Connected) {
+                torCoordinator.ensureTorEngineRunning(forceTor = true)
+                var waited = 0
+                while (_uiState.value.artiState !is ArtiTorState.Connected &&
+                    _uiState.value.artiState !is ArtiTorState.Error &&
+                    waited < 60
+                ) {
+                    delay(1_000L)
+                    waited++
+                }
+            }
+            torCoordinator.applyNetworkConfig()
+            torClient.probeRelayEndpoint(cleanUrl)
+                .onSuccess { probe ->
+                    val info = probe.relayInfo
+                    _uiState.update {
+                        it.copy(
+                            relayProbeState = RelayProbeState.Success(
+                                latencyMs = probe.latencyMs,
+                                buildSha256 = info?.buildSha256.orEmpty(),
+                                ramOnly = info?.ramOnly ?: false,
+                                webUiEnabled = info?.webUiEnabled ?: false,
+                                infoAvailable = info != null
+                            )
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(relayProbeState = RelayProbeState.Failed(err.message ?: "Relay unreachable"))
+                    }
+                }
+        }
+    }
+
+    fun confirmRelayImport(config: ImportedRelayConfig, setAsBackup: Boolean = false) {
+        relayProbeJob?.cancel()
+        relayProbeJob = null
+        val current = _uiState.value
+        val probeSuccess = current.relayProbeState as? RelayProbeState.Success
+
+        if (setAsBackup) {
+            val nextBackup = config.primaryUrl
+            val effectiveTor = current.useTorSocks || config.isOnion ||
+                torCoordinator.requiresTor(false, current.relayServerUrl, nextBackup)
+            _uiState.update {
+                it.copy(
+                    backupRelayUrl = nextBackup,
+                    activeRelayUrl = it.relayServerUrl.ifBlank { nextBackup },
+                    useTorSocks = effectiveTor,
+                    showImportRelayDialog = false,
+                    pendingRelayImport = null,
+                    relayProbeState = RelayProbeState.Idle
+                )
+            }
+            if (!current.ephemeralMode && !current.isOnboarding) {
+                identityRepo.saveNetworkConfigPrefs(
+                    relayUrl = current.relayServerUrl,
+                    alias = current.userAlias,
+                    useTor = effectiveTor,
+                    keepAlive = current.keepAlive,
+                    ephemeralMode = false,
+                    lockEnabled = current.lockEnabled
+                )
+                identityRepo.saveBackupRelayPref(nextBackup, ephemeralMode = false)
+                persistIdentityAsync()
+            }
+            torCoordinator.applyNetworkConfig()
+            torCoordinator.ensureTorEngineRunning()
+            if (!current.isOnboarding) {
+                _uiState.value.myPgpKeys?.let {
+                    torCoordinator.connectOrAwaitTor(
+                        it,
+                        _uiState.value.groups,
+                        _uiState.value.offlineBleMeshEnabled,
+                        _uiState.value.offlineWifiDirectEnabled
+                    )
+                }
+            }
+            return
+        }
+
+        val nextPrimary = config.primaryUrl
+        val candidateBackup = config.backupUrl ?: current.backupRelayUrl
+        val nextBackup = if (candidateBackup == nextPrimary) "" else candidateBackup
+        val effectiveTor = current.useTorSocks || config.isOnion ||
+            torCoordinator.requiresTor(false, nextPrimary, nextBackup)
+        val probedInfo = probeSuccess?.takeIf { it.infoAvailable }?.let {
+            RelayInfo(
+                protocol = 2,
+                ramOnly = it.ramOnly,
+                webUiEnabled = it.webUiEnabled,
+                buildSha256 = it.buildSha256
+            )
+        }
+
+        _uiState.update {
+            it.copy(
+                relayServerUrl = nextPrimary,
+                backupRelayUrl = nextBackup,
+                activeRelayUrl = nextPrimary,
+                useTorSocks = effectiveTor,
+                relayInfo = probedInfo ?: it.relayInfo,
+                relayTestState = if (probeSuccess != null) RelayTestState.Success(probeSuccess.latencyMs) else it.relayTestState,
+                showImportRelayDialog = false,
+                pendingRelayImport = null,
+                relayProbeState = RelayProbeState.Idle
+            )
+        }
+
+        if (!current.ephemeralMode && !current.isOnboarding) {
+            identityRepo.saveNetworkConfigPrefs(
+                relayUrl = nextPrimary,
+                alias = current.userAlias,
+                useTor = effectiveTor,
+                keepAlive = current.keepAlive,
+                ephemeralMode = false,
+                lockEnabled = current.lockEnabled
+            )
+            identityRepo.saveBackupRelayPref(nextBackup, ephemeralMode = false)
+            persistIdentityAsync()
+        }
+
+        torCoordinator.applyNetworkConfig()
+        torCoordinator.ensureTorEngineRunning()
+        if (!current.isOnboarding) {
+            _uiState.value.myPgpKeys?.let {
+                torCoordinator.connectOrAwaitTor(
+                    it,
+                    _uiState.value.groups,
+                    _uiState.value.offlineBleMeshEnabled,
+                    _uiState.value.offlineWifiDirectEnabled
+                )
+            }
+            refreshRelayInfo()
+        }
+    }
+
     fun setShowSecurityDiagnostics(show: Boolean) {
         val snap = transport.snapshot.value
         _uiState.update {
@@ -1667,6 +2047,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 wifiDirectPeersCount = snap.wifiDirect.peers.size
             )
         }
+        if (show) refreshRelayInfo()
     }
 
     fun copyToClipboard(label: String, value: String) {
@@ -1678,11 +2059,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         shredCameraCacheDirectory(appContext)
         PushNotificationManager.clearMessageNotifications(appContext)
         messagingService.clearAllMessages()
+        identityRepo.clearOutgoingSeqs()
         transport.wipeAll()
         audioCoordinator.wipe()
         lockManager.clearClipboardAndSecrets()
         TorForegroundService.stop(appContext)
         pendingPairUri = null
+        pendingRelayUri = null
+        relayProbeJob?.cancel()
+        relayProbeJob = null
         lastReadByChat.value = emptyMap()
         _uiState.value = MainUiState()
     }

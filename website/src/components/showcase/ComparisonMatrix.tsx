@@ -65,6 +65,22 @@ const ROWS: CompareRow[] = [
     whatsapp: { state: "no" },
   },
   {
+    labelAr: "تحصين ضد الخادم المسموم (Anti-Replay seq + إيصالات E2EE + SRI)",
+    labelEn: "Zero-Trust Relay Hardening (seq Anti-Replay + E2EE Receipts + SRI)",
+    ghostkey: { state: "yes", noteAr: "متعدد الطبقات", noteEn: "Multi-layer" },
+    signal: { state: "partial", noteAr: "خادم موحّد", noteEn: "Single operator" },
+    telegram: { state: "no" },
+    whatsapp: { state: "partial", noteAr: "خادم موحّد", noteEn: "Single operator" },
+  },
+  {
+    labelAr: "استضافة ذاتية بنقرة + تطبيق Ghost Relay بلا VPS",
+    labelEn: "1-Click Self-Hosting + Ghost Relay (Zero VPS)",
+    ghostkey: { state: "yes", noteAr: "Docker + APK", noteEn: "Docker + APK" },
+    signal: { state: "no" },
+    telegram: { state: "no" },
+    whatsapp: { state: "no" },
+  },
+  {
     labelAr: "مفتوح المصدر بالكامل (التطبيق + الخادم)",
     labelEn: "100% Open Source (Client + Relay)",
     ghostkey: { state: "yes", noteAr: "MIT", noteEn: "MIT" },

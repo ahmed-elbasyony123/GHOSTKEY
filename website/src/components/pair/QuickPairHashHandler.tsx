@@ -12,7 +12,7 @@ import { buildAppPairLink, extractQuickPairCode } from "@/lib/quickPair";
 export function QuickPairHashHandler() {
   const { t, setOwlyMood } = useSite();
   const [pairCode, setPairCode] = useState<string | null>(null);
-  const [qrSvg, setQrSvg] = useState<string>("");
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -33,17 +33,16 @@ export function QuickPairHashHandler() {
 
   useEffect(() => {
     if (!pairCode) {
-      setQrSvg("");
+      setQrDataUrl("");
       return;
     }
-    QRCode.toString(buildAppPairLink(pairCode), {
-      type: "svg",
+    QRCode.toDataURL(buildAppPairLink(pairCode), {
       margin: 1,
       width: 140,
       color: { dark: "#08131E", light: "#FFFFFF" },
     })
-      .then(setQrSvg)
-      .catch(() => setQrSvg(""));
+      .then((url) => setQrDataUrl(url.startsWith("data:image/png;base64,") ? url : ""))
+      .catch(() => setQrDataUrl(""));
   }, [pairCode]);
 
   useEffect(() => {
@@ -131,11 +130,17 @@ export function QuickPairHashHandler() {
                   </button>
                 </div>
 
-                {qrSvg && (
-                  <div
-                    className="p-2 bg-white rounded-xl border border-border shrink-0"
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
+                {qrDataUrl && (
+                  <div className="p-2 bg-white rounded-xl border border-border shrink-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrDataUrl}
+                      alt={t.pairModal.codeLabel}
+                      width={140}
+                      height={140}
+                      className="block rounded-md"
+                    />
+                  </div>
                 )}
               </div>
 

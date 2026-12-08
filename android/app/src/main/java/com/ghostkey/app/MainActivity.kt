@@ -18,6 +18,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import com.ghostkey.app.net.RelayImportParser
 import com.ghostkey.app.ui.motion.GhostHaptics
 import com.ghostkey.app.ui.screens.MainApp
 import com.ghostkey.app.ui.screens.lock.LockScreen
@@ -84,9 +85,20 @@ class MainActivity : ComponentActivity() {
                         OnboardingFlow(
                             language = state.language,
                             onToggleLanguage = viewModel::setLanguage,
+                            initialRelayUrl = state.relayServerUrl,
                             relayTestState = state.relayTestState,
                             onTestRelay = viewModel::testRelayConnection,
                             onResetRelayTest = viewModel::resetRelayTest,
+                            showImportRelayDialog = state.showImportRelayDialog,
+                            pendingRelayImport = state.pendingRelayImport,
+                            relayProbeState = state.relayProbeState,
+                            artiState = state.artiState,
+                            onOpenImportRelay = { viewModel.openImportRelayDialog() },
+                            onDismissImportRelay = viewModel::closeImportRelayDialog,
+                            onStageRelayImport = viewModel::stageRelayImport,
+                            onClearStagedRelay = viewModel::clearStagedRelayImport,
+                            onProbeRelay = viewModel::probeRelay,
+                            onConfirmRelayImport = viewModel::confirmRelayImport,
                             isGeneratingKey = state.isGeneratingKey,
                             onCompleteOnboarding = { alias, relayUrl, appPin, isEphemeral ->
                                 viewModel.completeOnboarding(alias, appPin, null, isEphemeral, relayUrl)
@@ -131,8 +143,10 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
         val uri = intent.data?.toString()?.trim() ?: return
-        if (uri.startsWith("ghostkey://", ignoreCase = true) || uri.contains("pair=", ignoreCase = true)) {
-            viewModel.handleIncomingPairLink(uri)
+        when {
+            RelayImportParser.isRelayImportIntentUri(uri) -> viewModel.handleRelayImportLink(uri)
+            uri.startsWith("ghostkey://pair", ignoreCase = true) ||
+                uri.contains("pair=", ignoreCase = true) -> viewModel.handleIncomingPairLink(uri)
         }
     }
 

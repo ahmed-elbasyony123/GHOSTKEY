@@ -1045,6 +1045,30 @@ private fun DeliveryStateIcon(state: DeliveryState, tint: Color) {
                 )
             }
         }
+        DeliveryState.DELIVERED_E2EE -> {
+            // Cryptographically verified E2EE delivery receipt (double check in verified green)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 18.dp, height = 13.dp)) {
+                val w = size.width
+                val h = size.height
+                val doubleCheck = Path().apply {
+                    moveTo(w * 0.06f, h * 0.56f)
+                    lineTo(w * 0.28f, h * 0.78f)
+                    lineTo(w * 0.64f, h * 0.20f)
+                    moveTo(w * 0.36f, h * 0.58f)
+                    lineTo(w * 0.56f, h * 0.78f)
+                    lineTo(w * 0.94f, h * 0.20f)
+                }
+                drawPath(
+                    path = doubleCheck,
+                    color = palette.connected,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 1.55.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+            }
+        }
         DeliveryState.DELIVERED_LAN,
         DeliveryState.RELAYED_BLE_MESH -> {
             // Owly open guardian eye (delivered / seen)
@@ -1080,22 +1104,20 @@ private fun DeliveryStateIcon(state: DeliveryState, tint: Color) {
         }
         DeliveryState.SENT_RELAY,
         DeliveryState.NONE -> {
-            // Swept Owly wing mark (message took flight)
-            androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 15.dp, height = 13.dp)) {
+            // Single check mark (relay accepted, awaiting peer E2EE delivery receipt)
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(width = 13.dp, height = 13.dp)) {
                 val w = size.width
                 val h = size.height
-                val wing = Path().apply {
-                    moveTo(w * 0.10f, h * 0.58f)
-                    quadraticBezierTo(w * 0.34f, h * 0.86f, w * 0.44f, h * 0.72f)
-                    quadraticBezierTo(w * 0.64f, h * 0.44f, w * 0.92f, h * 0.18f)
-                    moveTo(w * 0.44f, h * 0.72f)
-                    quadraticBezierTo(w * 0.66f, h * 0.62f, w * 0.86f, h * 0.42f)
+                val singleCheck = Path().apply {
+                    moveTo(w * 0.14f, h * 0.56f)
+                    lineTo(w * 0.42f, h * 0.80f)
+                    lineTo(w * 0.88f, h * 0.22f)
                 }
                 drawPath(
-                    path = wing,
-                    color = tint,
+                    path = singleCheck,
+                    color = tint.copy(alpha = 0.85f),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = 1.45.dp.toPx(),
+                        width = 1.5.dp.toPx(),
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                         join = androidx.compose.ui.graphics.StrokeJoin.Round
                     )

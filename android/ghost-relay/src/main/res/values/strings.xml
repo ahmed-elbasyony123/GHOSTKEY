@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ghost Relay</string>
+    <string name="notif_channel_name">Ghost Relay Service</string>
+    <string name="notif_channel_desc">Status notification while your RAM-only Tor blind relay is active</string>
+    <string name="notif_title">Ghost Relay Active</string>
+    <string name="notif_stop_action">Stop Relay</string>
+</resources>

@@ -415,3 +415,67 @@ test('hardening: unclaimed bytes cap, register/rendezvous rate limits, cross-sit
         assert.equal((await validClaim.json()).sealedBlob, '1');
     } finally { await s.stop(); }
 });
+
+test('phase1: GK_SERVE_WEB_UI=0 disables static Web UI and /api/v2/relay-info exposes deterministic buildSha256', async () => {
+    const sDefault = await start();
+    let firstHash = '';
+    try {
+        const uiRoot = await sDefault.req('GET', '/');
+        assert.equal(uiRoot.status, 200);
+        const infoRes = await sDefault.req('GET', '/api/v2/relay-info');
+        assert.equal(infoRes.status, 200);
+        const info = await infoRes.json();
+        assert.equal(info.protocol, 2);
+        assert.equal(info.ramOnly, true);
+        assert.equal(info.webUiEnabled, true);
+        assert.match(info.buildSha256, /^[0-9a-f]{64}$/);
+        firstHash = info.buildSha256;
+    } finally { await sDefault.stop(); }
+
+    const sApiOnly = await start({ GK_SERVE_WEB_UI: '0' });
+    try {
+        for (const p of ['/', '/index.html', '/app.js']) {
+            const res = await sApiOnly.req('GET', p);
+            assert.equal(res.status, 404, `expected 404 on ${p}`);
+            assert.deepEqual(await res.json(), { error: 'Web UI disabled on this relay' });
+        }
+        const ping = await sApiOnly.req('GET', '/api/v2/ping');
+        assert.equal(ping.status, 200);
+        const infoRes = await sApiOnly.req('GET', '/api/v2/relay-info');
+        assert.equal(infoRes.status, 200);
+        const info = await infoRes.json();
+        assert.equal(info.protocol, 2);
+        assert.equal(info.ramOnly, true);
+        assert.equal(info.webUiEnabled, false);
+        assert.equal(info.buildSha256, firstHash, 'buildSha256 must be deterministic across instances');
+    } finally { await sApiOnly.stop(); }
+});
+
+test('security hardening: binary WS frames rejected (1003), invalid Origin/scheme rejected, rendezvous counts against RAM cap', async () => {
+    const s = await start({ GK_MAX_TOTAL_BYTES: '100', GK_MAX_RENDEZVOUS_BYTES: '80' });
+    try {
+        // Binary WS frames must be closed with 1003
+        const ws = await wsOpen(s);
+        const closed = new Promise((resolve) => ws.on('close', (code) => resolve(code)));
+        ws.send(Buffer.from([1, 2, 3, 4]), { binary: true });
+        assert.equal(await closed, 1003);
+
+        // Pre-auth oversized frame (>8 KiB before SUBSCRIBED) must be refused with 1009
+        const wsBigPreAuth = await wsOpen(s);
+        const closedBig = new Promise((resolve) => wsBigPreAuth.on('close', (code) => resolve(code)));
+        wsBigPreAuth.send('x'.repeat(16384));
+        assert.equal(await closedBig, 1009);
+
+        // Non-http(s) Origin must be refused (403) even when host matches
+        await assert.rejects(() => wsOpen(s, { headers: { Origin: `ws://127.0.0.1:${s.port}` } }), /403/);
+
+        // Rendezvous bytes count toward GK_MAX_TOTAL_BYTES and free on claim
+        const s1 = 'a'.repeat(64);
+        const s2 = 'b'.repeat(64);
+        assert.equal((await s.req('POST', '/api/v2/rendezvous', { body: { slotId: s1, sealedBlob: 'x'.repeat(60) } })).status, 200);
+        assert.equal((await send(s, hex32(), 'y'.repeat(50))).status, 503);
+        assert.equal((await s.req('POST', '/api/v2/rendezvous', { body: { slotId: s2, sealedBlob: 'z'.repeat(50) } })).status, 503);
+        assert.equal((await s.req('GET', `/api/v2/rendezvous/${s1}`)).status, 200);
+        assert.equal((await send(s, hex32(), 'y'.repeat(50))).status, 200);
+    } finally { await s.stop(); }
+});

@@ -51,6 +51,7 @@ internal fun IdentityRelayStep(
     onEphemeralChange: (Boolean) -> Unit,
     relayTestState: RelayTestState,
     onTestRelay: () -> Unit,
+    onOpenImportRelay: () -> Unit = {},
     onContinue: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -170,6 +171,34 @@ internal fun IdentityRelayStep(
                     .staggeredEntrance(2),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.tap()
+                        onOpenImportRelay()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = palette.accentSoft,
+                        contentColor = palette.accent
+                    ),
+                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = strings.importRelayBtn,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
                 OutlinedButton(
                     onClick = {
                         haptics.tap()
@@ -177,7 +206,9 @@ internal fun IdentityRelayStep(
                     },
                     enabled = relayUrl.isNotBlank() && relayTestState !is RelayTestState.Testing,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
                     if (relayTestState is RelayTestState.Testing) {
                         CircularProgressIndicator(

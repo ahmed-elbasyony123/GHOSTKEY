@@ -4,12 +4,13 @@
 // bilingual EN/AR (RTL/LTR), and Light/Dark themes.
 
 import { createCore } from './ghostkey-core.mjs';
-import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload } from './ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload, shouldWarnUntrustedWebHost, parseRelayImportInput } from './ghostkey-ui.mjs';
 import { getStrings } from './ghostkey-i18n.mjs';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 const MAX_AVATAR_BYTES = 25 * 1024;
 const DEFAULT_TTL_SECONDS = 3600;
+const utf8Encoder = new TextEncoder();
 
 function backoffMs(attempt) {
     const base = Math.min(4000 * Math.pow(2, Math.min(Math.max(attempt, 0), 10)), 60000);
@@ -40,6 +41,9 @@ export function startApp(env) {
         unreadByChat: new Map(),    // chatId -> number
         seen: new Map(),            // relay record id -> 'pending' | 'done' | 'failed'
         seenNonces: new Set(),
+        antiReplay: core.createAntiReplayTracker({ maxSeenIds: 4096 }),
+        contactRequestReplay: core.createAntiReplayTracker({ maxSeenIds: 256, maxScopes: 256, maxSenders: 256 }),
+        outgoingSeqByScope: new Map(),
         incomingChain: Promise.resolve(),
         pendingPollVotes: new Set(),
         attachment: null,
@@ -52,6 +56,12 @@ export function startApp(env) {
         lang: 'en',
         logsCollapsed: false,
         privacyShield: true,
+        e2eeReceiptsEnabled: true,
+        relayApiUrl: '',
+        backupRelayUrl: '',
+        splitRoutingEnabled: false,
+        activeRelayUrl: '',
+        relayInfo: null,
         backupMode: 'export',
         ws: null,
         gen: 0,
@@ -70,8 +80,47 @@ export function startApp(env) {
         if (node) node.addEventListener(type, handler, { signal: listeners.signal });
     };
 
-    const origin = win.location.origin;
-    const httpOk = /^https?:/.test(origin);
+    function normalizeRelayUrl(raw) {
+        const s = String(raw || '').trim().replace(/\/+$/, '');
+        if (!s || !/^https?:\/\/[^/\s]+/i.test(s)) return '';
+        try {
+            const URLCtor = env.URL || win.URL;
+            const parsed = new URLCtor(s);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+            return parsed.href.replace(/\/+$/, '');
+        } catch (_) {
+            return '';
+        }
+    }
+
+    const origin = normalizeRelayUrl(win.location?.origin);
+    const httpOk = Boolean(origin);
+    state.relayApiUrl = origin;
+    state.activeRelayUrl = origin;
+
+    function primaryOrigin() {
+        return normalizeRelayUrl(state.relayApiUrl);
+    }
+
+    function backupOrigin() {
+        return normalizeRelayUrl(state.backupRelayUrl);
+    }
+
+    function hasRelayConfigured() {
+        return Boolean(primaryOrigin() || backupOrigin());
+    }
+
+    function resolvedRelayBase() {
+        return normalizeRelayUrl(state.activeRelayUrl) || primaryOrigin() || backupOrigin();
+    }
+
+    function nextOutgoingSeq(scope) {
+        const key = String(scope || 'global');
+        const cur = state.outgoingSeqByScope.get(key) || 0;
+        const next = cur >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : cur + 1;
+        state.outgoingSeqByScope.set(key, next);
+        return next;
+    }
 
     // ------------------------------------------------------------------ theme / i18n / helpers
 
@@ -159,7 +208,96 @@ export function startApp(env) {
         }
         if ($('privacy-veil-title')) $('privacy-veil-title').textContent = s.shieldTitle;
         if ($('privacy-veil-desc')) $('privacy-veil-desc').textContent = s.shieldDesc;
+        if ($('relay-trust-btn')) $('relay-trust-btn').textContent = s.relayTrustBtn;
+        if ($('e2ee-receipts-toggle')) $('e2ee-receipts-toggle').checked = state.e2eeReceiptsEnabled;
+        if ($('e2ee-receipts-title')) $('e2ee-receipts-title').textContent = s.e2eeReceiptsTitle;
+        if ($('e2ee-receipts-description')) $('e2ee-receipts-description').textContent = s.e2eeReceiptsDesc;
+        if ($('relay-api-label')) $('relay-api-label').textContent = s.relayEndpointLabel;
+        if ($('relay-api-input')) {
+            $('relay-api-input').placeholder = s.relayEndpointPlaceholder || 'ghostkey://relay?... or http://...onion';
+            if (doc.activeElement !== $('relay-api-input')) {
+                $('relay-api-input').value = state.relayApiUrl || '';
+            }
+        }
+        if ($('relay-api-apply-btn')) $('relay-api-apply-btn').textContent = s.relayEndpointApply;
+        if ($('backup-relay-label')) $('backup-relay-label').textContent = s.backupRelayLabel;
+        if ($('backup-relay-input') && doc.activeElement !== $('backup-relay-input')) {
+            $('backup-relay-input').value = state.backupRelayUrl || '';
+        }
+        if ($('split-routing-toggle')) $('split-routing-toggle').checked = state.splitRoutingEnabled;
+        if ($('split-routing-title')) $('split-routing-title').textContent = s.splitRoutingTitle;
+        if ($('split-routing-description')) $('split-routing-description').textContent = s.splitRoutingDesc;
+        if ($('untrusted-web-text')) $('untrusted-web-text').textContent = s.untrustedRelayWarning;
+        if ($('untrusted-trust-btn')) $('untrusted-trust-btn').textContent = s.relayTrustBtn;
+        if ($('key-warning-text')) $('key-warning-text').textContent = s.keyChangedWarning;
+        if ($('key-warning-verify-btn')) $('key-warning-verify-btn').textContent = s.verifySafetyBtn;
+        if ($('key-warning-ack-btn')) $('key-warning-ack-btn').textContent = s.acknowledgeBtn;
+        if ($('unverified-contact-text')) $('unverified-contact-text').textContent = s.unverifiedContactBanner;
+        if ($('unverified-verify-btn')) $('unverified-verify-btn').textContent = s.verifySafetyBtn;
+        if ($('safety-modal-title')) $('safety-modal-title').textContent = s.safetyModalTitle;
+        if ($('safety-modal-hint')) $('safety-modal-hint').textContent = s.safetyHint;
+        if ($('safety-verify-label')) $('safety-verify-label').textContent = s.markPeerVerifiedLabel;
+        if ($('safety-close')) $('safety-close').textContent = s.close;
+        if ($('relay-trust-title')) $('relay-trust-title').textContent = s.relayTrustModalTitle;
+        if ($('relay-trust-hint')) $('relay-trust-hint').textContent = s.relayTrustHint;
+        if ($('relay-trust-active-label')) $('relay-trust-active-label').textContent = s.relayActiveEndpointLabel;
+        if ($('relay-trust-backup-label')) $('relay-trust-backup-label').textContent = s.relayBackupEndpointLabel;
+        if ($('relay-trust-hash-label')) $('relay-trust-hash-label').textContent = s.relayBuildHashLabel;
+        if ($('relay-trust-ram-label')) $('relay-trust-ram-label').textContent = s.relayRamOnlyLabel;
+        if ($('relay-trust-webui-label')) $('relay-trust-webui-label').textContent = s.relayWebUiLabel;
+        if ($('relay-trust-can-title')) $('relay-trust-can-title').textContent = s.relayCanSeeTitle;
+        if ($('relay-trust-can-body')) $('relay-trust-can-body').textContent = s.relayCanSeeItems;
+        if ($('relay-trust-cannot-title')) $('relay-trust-cannot-title').textContent = s.relayCannotSeeTitle;
+        if ($('relay-trust-cannot-body')) $('relay-trust-cannot-body').textContent = s.relayCannotSeeItems;
+        if ($('relay-trust-refresh-btn')) $('relay-trust-refresh-btn').textContent = s.refreshBtn;
+        if ($('relay-trust-close')) $('relay-trust-close').textContent = s.close;
+        renderUntrustedWebBanner();
+        renderRelayTrustModal();
         doc.body?.classList?.toggle('shield-active', state.privacyShield);
+    }
+
+    function renderUntrustedWebBanner() {
+        const banner = $('untrusted-web-banner');
+        if (!banner) return;
+        const warn = shouldWarnUntrustedWebHost(win.location);
+        banner.classList.toggle('hidden', !warn);
+    }
+
+    function renderRelayTrustModal() {
+        const s = getStrings(state.lang);
+        const activeBase = resolvedRelayBase();
+        const backupBase = backupOrigin();
+        const info = state.relayInfo;
+        if ($('relay-trust-active-val')) $('relay-trust-active-val').textContent = activeBase || '-';
+        if ($('relay-trust-backup-val')) $('relay-trust-backup-val').textContent = backupBase || s.noneConfiguredValue;
+        if ($('relay-trust-hash-val')) $('relay-trust-hash-val').textContent = info?.buildSha256 || s.unavailableValue;
+        if ($('relay-trust-ram-val')) $('relay-trust-ram-val').textContent = info ? (info.ramOnly ? s.ramOnlyYesValue : s.ramOnlyNoValue) : '-';
+        if ($('relay-trust-webui-val')) $('relay-trust-webui-val').textContent = info ? (info.webUiEnabled ? s.webUiEnabledValue : s.webUiDisabledValue) : '-';
+    }
+
+    async function refreshRelayInfo(targetBase = null) {
+        const base = normalizeRelayUrl(targetBase) || resolvedRelayBase();
+        if (!base) {
+            state.relayInfo = null;
+            renderRelayTrustModal();
+            return null;
+        }
+        try {
+            const r = await api('GET', '/api/v2/relay-info', { baseUrl: base });
+            if (r.ok && r.json) {
+                state.relayInfo = r.json;
+                renderRelayTrustModal();
+                return r.json;
+            }
+        } catch (_) {}
+        renderRelayTrustModal();
+        return null;
+    }
+
+    async function openRelayTrustModal() {
+        renderRelayTrustModal();
+        $('relay-trust-modal')?.classList.remove('hidden');
+        await refreshRelayInfo();
     }
 
     function setStatus(status) {
@@ -174,7 +312,7 @@ export function startApp(env) {
         const hints = {
             CONNECTED: '',
             CONNECTING: 'Connecting to the relay...',
-            OFFLINE: httpOk ? 'Not connected. Reconnecting automatically.' : 'Open this page from your relay (http:// or https://) to connect.',
+            OFFLINE: hasRelayConfigured() ? 'Not connected. Reconnecting automatically.' : 'Open this page from your relay or configure a Relay API Endpoint to connect.',
             AUTH_FAILED: 'The relay rejected this mailbox\'s access token and will not retry. Click New Identity.',
             WIPED: 'Keys, contacts, groups and messages were dropped from RAM.'
         };
@@ -374,7 +512,8 @@ export function startApp(env) {
                 avatarBase64: state.myAvatarBase64 || undefined,
                 avatarHash: state.myAvatarHash || undefined,
                 senderAlias: state.userAlias || undefined,
-                to: saved?.dropId
+                to: saved?.dropId,
+                seq: nextOutgoingSeq(saved?.dropId)
             });
             queueSend(() => encryptAndPostDirect(saved, profileBytes)).catch(() => {});
         }
@@ -484,7 +623,7 @@ export function startApp(env) {
     }
 
     function isAuxiliaryPayload(payload) {
-        return payload?.type === 'poll_vote' || payload?.type === 'reaction';
+        return payload?.type === 'poll_vote' || payload?.type === 'reaction' || payload?.type === 'receipt';
     }
 
     function chatPreview(messages, fallback) {
@@ -515,6 +654,18 @@ export function startApp(env) {
             const name = doc.createElement('span');
             name.textContent = c.keyChangedWarning ? `! ${c.alias}` : c.alias;
             title.appendChild(name);
+            if (c.keyChangedWarning) {
+                const warnBadge = doc.createElement('span');
+                warnBadge.className = 'key-changed-badge';
+                warnBadge.textContent = '!';
+                warnBadge.title = getStrings(state.lang).keyChangedWarning;
+                title.appendChild(warnBadge);
+            } else if (c.verified) {
+                const verBadge = doc.createElement('span');
+                verBadge.className = 'verified-contact-badge';
+                verBadge.textContent = getStrings(state.lang).verifiedBadge;
+                title.appendChild(verBadge);
+            }
             if (c.outgoingRequestPending) {
                 const pending = doc.createElement('span');
                 pending.className = 'unverified-request-badge';
@@ -604,6 +755,7 @@ export function startApp(env) {
             if ($('chat-subtitle')) $('chat-subtitle').textContent = s.chatSubtitleDirect;
             renderAvatarNode($('chat-avatar'), '?', null);
             $('key-warning-banner')?.classList.add('hidden');
+            $('unverified-contact-banner')?.classList.add('hidden');
             $('introduce-btn')?.classList.add('hidden');
             $('group-manage-btn')?.classList.add('hidden');
             $('clear-both-btn')?.classList.add('hidden');
@@ -617,6 +769,7 @@ export function startApp(env) {
             if ($('chat-subtitle')) $('chat-subtitle').textContent = `${s.chatSubtitleGroup} · ${activeGroup.members.length} members`;
             renderAvatarNode($('chat-avatar'), activeGroup.name, null);
             $('key-warning-banner')?.classList.add('hidden');
+            $('unverified-contact-banner')?.classList.add('hidden');
             $('introduce-btn')?.classList.add('hidden');
             $('group-manage-btn')?.classList.remove('hidden');
             $('clear-both-btn')?.classList.add('hidden');
@@ -635,7 +788,9 @@ export function startApp(env) {
                     isOutgoingRequest ? s.waitingForContactAcceptance : s.chatSubtitleDirect;
             }
             renderAvatarNode($('chat-avatar'), activeContact.alias, activeContact.avatarBase64);
+            const isDirectAccepted = !isRequest && !isSelfChat && !isOutgoingRequest;
             $('key-warning-banner')?.classList.toggle('hidden', isRequest || isSelfChat || !activeContact.keyChangedWarning);
+            $('unverified-contact-banner')?.classList.toggle('hidden', !isDirectAccepted || Boolean(activeContact.verified) || Boolean(activeContact.keyChangedWarning));
             $('introduce-btn')?.classList.toggle('hidden', isRequest || isOutgoingRequest || isSelfChat || state.contacts.length < 2);
             $('group-manage-btn')?.classList.add('hidden');
             $('clear-both-btn')?.classList.toggle('hidden', isRequest || isSelfChat);
@@ -663,18 +818,55 @@ export function startApp(env) {
 
     // ------------------------------------------------------------------ relay API
 
-    async function api(method, path, { body, token } = {}) {
+    async function api(method, path, { body, token, baseUrl } = {}) {
         const headers = {};
         if (body !== undefined) headers['Content-Type'] = 'application/json';
         if (token) headers['X-Mailbox-Token'] = token;
-        const res = await fetchFn(origin + path, {
-            method,
-            headers,
-            body: body === undefined ? undefined : JSON.stringify(body)
-        });
-        let json = null;
-        try { json = await res.json(); } catch (_) {}
-        return { status: res.status, ok: res.ok, json };
+        const payload = body === undefined ? undefined : JSON.stringify(body);
+        const primaryTarget = baseUrl ? normalizeRelayUrl(baseUrl) : resolvedRelayBase();
+        if (!primaryTarget) throw new Error('No relay endpoint configured');
+
+        const doFetch = async (targetBase) => {
+            const res = await fetchFn(targetBase + path, { method, headers, body: payload });
+            let json = null;
+            try { json = await res.json(); } catch (_) {}
+            return { status: res.status, ok: res.ok, json, baseUrl: targetBase };
+        };
+
+        try {
+            const first = await doFetch(primaryTarget);
+            if (!baseUrl && first.status >= 500) {
+                const p = primaryOrigin();
+                const b = backupOrigin();
+                const alt = primaryTarget === p ? b : p;
+                if (alt && alt !== primaryTarget) {
+                    try {
+                        const fallbackRes = await doFetch(alt);
+                        if (fallbackRes.ok || fallbackRes.status < 500) {
+                            state.activeRelayUrl = alt;
+                            renderRelayTrustModal();
+                            log(`[RELAY] Failed over HTTP request to backup relay (${alt}).`, 'warn');
+                            return fallbackRes;
+                        }
+                    } catch (_) {}
+                }
+            }
+            return first;
+        } catch (err) {
+            if (!baseUrl) {
+                const p = primaryOrigin();
+                const b = backupOrigin();
+                const alt = primaryTarget === p ? b : p;
+                if (alt && alt !== primaryTarget) {
+                    const fallbackRes = await doFetch(alt);
+                    state.activeRelayUrl = alt;
+                    renderRelayTrustModal();
+                    log(`[RELAY] Failed over HTTP request to backup relay (${alt}).`, 'warn');
+                    return fallbackRes;
+                }
+            }
+            throw err;
+        }
     }
 
     function tokenForDropId(dropId) {
@@ -683,21 +875,51 @@ export function startApp(env) {
         return g ? g.groupReadToken : null;
     }
 
-    function ackMessages(ids, dropId = state.identity?.dropId) {
+    function ackMessages(ids, dropId = state.identity?.dropId, sourceOrigin = null) {
         if (!dropId || !ids || ids.length === 0) return;
         const token = tokenForDropId(dropId);
         if (!token) return;
         const ws = state.ws;
-        if (ws && state.confirmed && ws.readyState === 1) {
+        const normalizedSource = normalizeRelayUrl(sourceOrigin);
+        if (ws && state.confirmed && ws.readyState === 1 && (!normalizedSource || normalizedSource === resolvedRelayBase())) {
             try {
                 ws.send(JSON.stringify({ type: 'ACK', dropId, messageIds: ids }));
                 return;
             } catch (_) {}
         }
-        api('POST', '/api/v2/ack', { body: { dropId, messageIds: ids }, token }).catch(() => {});
+        api('POST', '/api/v2/ack', {
+            body: { dropId, messageIds: ids },
+            token,
+            baseUrl: normalizedSource || undefined
+        }).catch(() => {});
     }
 
     // ------------------------------------------------------------------ incoming
+
+    function flagContactKeyChanged(dropId, reason = '') {
+        const contact = state.contacts.find((c) => c.dropId === dropId);
+        if (!contact) return false;
+        contact.keyChangedWarning = true;
+        contact.verified = false;
+        renderPeerAndHeader();
+        if (reason) log(`[SECURITY] Key mismatch for ${contact.alias}: ${reason}`, 'warn');
+        return true;
+    }
+
+    function clearKeyChangedWarning(dropId) {
+        const contact = state.contacts.find((c) => c.dropId === dropId);
+        if (!contact) return;
+        contact.keyChangedWarning = false;
+        renderPeerAndHeader();
+    }
+
+    function setContactVerified(dropId, verified) {
+        const contact = state.contacts.find((c) => c.dropId === dropId);
+        if (!contact) return;
+        contact.verified = Boolean(verified);
+        if (contact.verified) contact.keyChangedWarning = false;
+        renderPeerAndHeader();
+    }
 
     function registerContact(parsed, extra = {}) {
         const existingIdx = state.contacts.findIndex((c) => c.dropId === parsed.dropId);
@@ -710,6 +932,7 @@ export function startApp(env) {
                 alias: extra.keepOldAlias ? old.alias : (parsed.alias || old.alias),
                 publicKeyArmored: parsed.publicKeyArmored,
                 fingerprint: parsed.fingerprint,
+                verified: keyChanged ? false : Boolean(old.verified || extra.verified),
                 keyChangedWarning: old.keyChangedWarning || keyChanged,
                 outgoingRequestPending: keyChanged ? false : Boolean(old.outgoingRequestPending),
                 remoteAllowsUnverifiedMessages: keyChanged ? false : Boolean(old.remoteAllowsUnverifiedMessages)
@@ -721,6 +944,7 @@ export function startApp(env) {
                 publicKeyArmored: parsed.publicKeyArmored,
                 fingerprint: parsed.fingerprint,
                 addedAt: Date.now(),
+                verified: Boolean(extra.verified),
                 keyChangedWarning: false,
                 outgoingRequestPending: false,
                 remoteAllowsUnverifiedMessages: false,
@@ -731,10 +955,10 @@ export function startApp(env) {
         return keyChanged;
     }
 
-    function enqueueIncoming(record, sourceDropId) {
+    function enqueueIncoming(record, sourceDropId, sourceOrigin = null) {
         const identity = state.identity;
         const next = state.incomingChain.then(() => {
-            if (state.identity === identity) return handleIncoming(record, sourceDropId);
+            if (state.identity === identity) return handleIncoming(record, sourceDropId, sourceOrigin);
         });
         state.incomingChain = next.catch((error) => {
             log(`[RECV] Incoming queue failed: ${error.message}`, 'error');
@@ -742,7 +966,7 @@ export function startApp(env) {
         return state.incomingChain;
     }
 
-    async function handleIncoming(record, sourceDropId) {
+    async function handleIncoming(record, sourceDropId, sourceOrigin = null) {
         const identity = state.identity;
         if (!identity || !record || typeof record.id !== 'string' || typeof record.ciphertext !== 'string') return;
         const mailboxDropId = sourceDropId || identity.dropId;
@@ -750,12 +974,12 @@ export function startApp(env) {
             messages.some((message) => message.isOutgoing && message.ciphertext === record.ciphertext)
         )) {
             state.seen.set(record.id, 'done');
-            ackMessages([record.id], mailboxDropId);
+            ackMessages([record.id], mailboxDropId, sourceOrigin);
             return;
         }
 
         const prior = state.seen.get(record.id);
-        if (prior === 'done') { ackMessages([record.id], mailboxDropId); return; }
+        if (prior === 'done') { ackMessages([record.id], mailboxDropId, sourceOrigin); return; }
         if (prior === 'pending') return;
         if (state.seen.size > 5000) {
             const first = state.seen.keys().next().value;
@@ -789,8 +1013,21 @@ export function startApp(env) {
             if (!group && payload && payload.type === 'contact_request') {
                 if (payload.to && payload.to !== identity.dropId) {
                     state.seen.set(record.id, 'done');
-                    ackMessages([record.id], mailboxDropId);
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     log('[SECURITY] Rejected contact request addressed to a different recipient.', 'warn');
+                    return;
+                }
+                const nowReq = Date.now();
+                if (typeof payload.ts !== 'number' || !Number.isFinite(payload.ts) ||
+                    payload.ts < nowReq - (86400 + 900) * 1000 || payload.ts > nowReq + 900_000) {
+                    state.seen.set(record.id, 'done');
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
+                    log('[REPLAY WARNING] Rejected contact request outside timestamp window.', 'warn');
+                    return;
+                }
+                if (payload.nonce && state.seenNonces.has(payload.nonce)) {
+                    state.seen.set(record.id, 'done');
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     return;
                 }
                 let verifiedPeer = null;
@@ -809,26 +1046,36 @@ export function startApp(env) {
                 state.seen.set(record.id, 'done');
                 if (!verifiedPeer || verifiedPeer.dropId === identity.dropId) {
                     log('[SECURITY] Rejected invalid or forged contact request.', 'warn');
-                    ackMessages([record.id], mailboxDropId);
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     return;
-                }
-                if (payload.nonce) {
-                    if (state.seenNonces.has(payload.nonce)) {
-                        ackMessages([record.id], mailboxDropId);
-                        return;
-                    }
-                    state.seenNonces.add(payload.nonce);
                 }
                 const existing = state.contacts.find((c) => c.dropId === verifiedPeer.dropId);
                 if (existing) {
                     if (existing.fingerprint !== verifiedPeer.fingerprint) {
-                        log(`[SECURITY] Rejected contact request for ${existing.alias}: fingerprint mismatch!`, 'warn');
+                        log(`[SECURITY] Ignored conflicting contact request claiming Drop-ID of ${existing.alias}.`, 'warn');
                     } else {
                         void sendContactPolicy(existing, 'accepted');
                         log(`[PAIR] ${existing.alias} is already in your contacts.`, 'info');
                     }
-                    ackMessages([record.id], mailboxDropId);
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     return;
+                }
+                const ctFallbackId = 'ct:' + core.bytesToHex(core.sha256Fallback(utf8Encoder.encode(record.ciphertext))).slice(0, 32);
+                const reqReplay = state.contactRequestReplay.record(
+                    `req:${verifiedPeer.dropId}`,
+                    verifiedPeer.dropId,
+                    payload.msgId || payload.nonce || ctFallbackId,
+                    payload.seq
+                );
+                if (!reqReplay.accepted) {
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
+                    return;
+                }
+                if (payload.nonce) {
+                    state.seenNonces.add(payload.nonce);
+                    if (state.seenNonces.size > 5000) {
+                        state.seenNonces.delete(state.seenNonces.values().next().value);
+                    }
                 }
                 const reqEntry = {
                     dropId: verifiedPeer.dropId,
@@ -846,27 +1093,44 @@ export function startApp(env) {
                 renderContactRequests();
                 notifyIncoming(payload);
                 log(`[PAIR] New verified contact request from ${reqEntry.alias} (${reqEntry.fingerprint.slice(0, 8)}...).`, 'success');
-                ackMessages([record.id], mailboxDropId);
+                ackMessages([record.id], mailboxDropId, sourceOrigin);
                 return;
             }
 
-            if (payload && payload.nonce) {
-                if (state.seenNonces.has(payload.nonce)) {
-                    log(`[REPLAY WARNING] Duplicate nonce ${payload.nonce.slice(0, 8)}... ignored.`, 'warn');
-                    ackMessages([record.id], mailboxDropId);
-                    return;
-                }
+            if (payload) {
                 const now = Date.now();
-                if (typeof payload.ts === 'number' &&
-                    (payload.ts < now - (86400 + 900) * 1000 || payload.ts > now + 900_000)) {
+                if (typeof payload.ts !== 'number' || !Number.isFinite(payload.ts) ||
+                    payload.ts < now - (86400 + 900) * 1000 || payload.ts > now + 900_000) {
                     state.seen.set(record.id, 'done');
-                    log(`[REPLAY WARNING] Rejected message outside timestamp window (${new Date(payload.ts).toLocaleTimeString()}).`, 'warn');
-                    ackMessages([record.id], mailboxDropId);
+                    log('[REPLAY WARNING] Rejected message outside timestamp window.', 'warn');
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     return;
                 }
-                state.seenNonces.add(payload.nonce);
-                if (state.seenNonces.size > 5000) {
-                    state.seenNonces.delete(state.seenNonces.values().next().value);
+                if (payload.nonce && state.seenNonces.has(payload.nonce)) {
+                    state.seen.set(record.id, 'done');
+                    log(`[REPLAY WARNING] Duplicate nonce ${payload.nonce.slice(0, 8)}... ignored.`, 'warn');
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
+                    return;
+                }
+            }
+
+            if (!group && signatureStatus === 'INVALID_SIGNATURE') {
+                if (payload?.type === 'introduction' && payload.introDropId) {
+                    try {
+                        const parsedIntro = await core.parsePeerInput(payload.introArmoredKey, payload.introAlias);
+                        const existingIntro = state.contacts.find((c) => c.dropId === parsedIntro.dropId);
+                        if (existingIntro && existingIntro.fingerprint !== parsedIntro.fingerprint) {
+                            flagContactKeyChanged(existingIntro.dropId, 'invalid signature on key introduction');
+                        }
+                    } catch (_) {}
+                } else if (payload?.replyTo) {
+                    for (const c of state.contacts) {
+                        const list = state.messagesByChat.get(c.dropId);
+                        if (list && list.some((m) => m.payload?.msgId && m.payload.msgId === payload.replyTo)) {
+                            flagContactKeyChanged(c.dropId, 'reply signature verification failed against pinned contact key');
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -883,7 +1147,7 @@ export function startApp(env) {
                     : (payload.to === identity.dropId || (resolvedGroup != null && payload.to === resolvedGroup.groupDropId));
                 if (!recipientValid) {
                     state.seen.set(record.id, 'done');
-                    ackMessages([record.id], mailboxDropId);
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     log('[SECURITY] Rejected envelope addressed to a different recipient.', 'warn');
                     return;
                 }
@@ -897,10 +1161,63 @@ export function startApp(env) {
                 (!state.allowUnverifiedMessages || !isUnverifiedRequest || !isRequestMessage)
             ) {
                 state.seen.set(record.id, 'done');
-                ackMessages([record.id], mailboxDropId);
+                ackMessages([record.id], mailboxDropId, sourceOrigin);
                 log('[SECURITY] Ignored message without an accepted contact or pending request.', 'warn');
                 return;
             }
+
+            if (payload?.nonce) {
+                if (state.seenNonces.has(payload.nonce)) {
+                    state.seen.set(record.id, 'done');
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
+                    return;
+                }
+                state.seenNonces.add(payload.nonce);
+                if (state.seenNonces.size > 5000) {
+                    state.seenNonces.delete(state.seenNonces.values().next().value);
+                }
+            }
+
+            const targetChatId = resolvedGroup ? resolvedGroup.id : (matchedContact?.dropId || matchedRequest?.dropId);
+            const replayScope = resolvedGroup
+                ? `group:${resolvedGroup.id}`
+                : `direct:${targetChatId || mailboxDropId}`;
+            const replaySender = matchedContact?.dropId || matchedRequest?.dropId || payload?.senderAlias || replayScope;
+            const ctFallbackMsgId = 'ct:' + core.bytesToHex(core.sha256Fallback(utf8Encoder.encode(record.ciphertext))).slice(0, 32);
+            const replayResult = state.antiReplay.record(
+                replayScope,
+                replaySender,
+                payload?.msgId || payload?.nonce || ctFallbackMsgId,
+                payload?.seq
+            );
+            if (!replayResult.accepted) {
+                state.seen.set(record.id, 'done');
+                log(`[REPLAY WARNING] Duplicate message ${String(payload?.msgId || record.id).slice(0, 10)}... ignored.`, 'warn');
+                ackMessages([record.id], mailboxDropId, sourceOrigin);
+                return;
+            }
+            if (replayResult.gapCount > 0 || replayResult.isOutOfOrder) {
+                log(`[RELAY ANOMALY] Sequence gap/reorder detected (${replayResult.gapCount} skipped before seq #${payload?.seq}). Unseen message accepted.`, 'warn');
+            }
+
+            if (payload?.type === 'receipt') {
+                if (!resolvedGroup && signatureStatus === 'VERIFIED' && matchedContact &&
+                    !matchedContact.keyChangedWarning && payload.receiptStatus === 'delivered' && payload.receiptMsgId) {
+                    const chatMessages = activeMessagesList(matchedContact.dropId);
+                    const targetOut = chatMessages.find((m) =>
+                        m.isOutgoing && (m.payload?.msgId === payload.receiptMsgId || m.id === payload.receiptMsgId)
+                    );
+                    if (targetOut && targetOut.deliveryState !== 'DELIVERED_E2EE') {
+                        targetOut.deliveryState = 'DELIVERED_E2EE';
+                        if (matchedContact.dropId === activeChatId()) renderMessages(false);
+                    }
+                    log(`[RECEIPT] Signed E2EE delivery receipt verified from ${matchedContact.alias}.`, 'success');
+                }
+                state.seen.set(record.id, 'done');
+                ackMessages([record.id], mailboxDropId, sourceOrigin);
+                return;
+            }
+
             if (!resolvedGroup && matchedContact && payload?.type === 'profile_update' && payload.contactPolicy) {
                 if (payload.policyForDropId === identity.dropId && matchedContact.outgoingRequestPending) {
                     if (payload.contactPolicy === 'accepted') {
@@ -915,11 +1232,10 @@ export function startApp(env) {
                 }
                 if (!payload.profileAlias && !payload.avatarBase64 && !payload.avatarHash) {
                     state.seen.set(record.id, 'done');
-                    ackMessages([record.id], mailboxDropId);
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     return;
                 }
             }
-            const targetChatId = resolvedGroup ? resolvedGroup.id : (matchedContact?.dropId || matchedRequest?.dropId);
 
             if (payload && signatureStatus === 'VERIFIED' && matchedContact) {
                 if (payload.type === 'clear_chat' && !group) {
@@ -929,7 +1245,7 @@ export function startApp(env) {
                     log(`[CHAT] ${matchedContact.alias} cleared this chat for both sides.`, 'warn');
                     renderChatList();
                     if (matchedContact.dropId === activeChatId()) renderMessages(true);
-                    ackMessages([record.id], mailboxDropId);
+                    ackMessages([record.id], mailboxDropId, sourceOrigin);
                     return;
                 }
                 if (payload.type === 'profile_update') {
@@ -990,7 +1306,23 @@ export function startApp(env) {
             renderMessageRequestInbox();
             if (targetChatId === activeChatId()) renderMessages(false);
             notifyIncoming(payload);
-            ackMessages([record.id], mailboxDropId);
+            ackMessages([record.id], mailboxDropId, sourceOrigin);
+
+            // Send automatic signed E2EE delivery receipt ONLY for accepted, verified direct contacts (never requests, groups, self, or receipts).
+            const isSelfChat = Boolean(matchedContact && matchedContact.dropId === identity.dropId);
+            const receiptWorthy = payload &&
+                ['text', 'media', 'poll', 'group_invite', 'introduction'].includes(payload.type) &&
+                Boolean(payload.msgId);
+            if (state.e2eeReceiptsEnabled && !resolvedGroup && matchedContact &&
+                !isSelfChat && !matchedContact.outgoingRequestPending &&
+                !matchedContact.keyChangedWarning && !isUnverifiedRequest &&
+                signatureStatus === 'VERIFIED' && receiptWorthy) {
+                const receiptBytes = core.buildDeliveryReceipt(payload.msgId, 'delivered', {
+                    to: matchedContact.dropId,
+                    seq: nextOutgoingSeq(matchedContact.dropId)
+                });
+                queueSend(() => encryptAndPostDirect(matchedContact, receiptBytes)).catch(() => {});
+            }
         } catch (e) {
             if (state.identity !== identity) return;
             state.seen.set(record.id, 'failed');
@@ -1036,15 +1368,19 @@ export function startApp(env) {
         log('[RELAY] Mailbox access token rejected.', 'error');
     }
 
-    async function pollPending(gen, dropId = state.identity?.dropId, readToken = state.identity?.readToken) {
+    async function pollPending(gen, dropId = state.identity?.dropId, readToken = state.identity?.readToken, targetOrigin = null) {
         if (!dropId || !readToken) return;
         const capturedIdentity = state.identity;
         try {
-            const r = await api('GET', `/api/v2/inbox/${dropId}`, { token: readToken });
+            const r = await api('GET', `/api/v2/inbox/${dropId}`, {
+                token: readToken,
+                baseUrl: targetOrigin || undefined
+            });
             if (state.identity !== capturedIdentity) return;
             if (r.status === 401 && dropId === capturedIdentity?.dropId) { handleAuthFailed(); return; }
             if (r.ok && r.json && Array.isArray(r.json.messages)) {
-                for (const m of r.json.messages) await enqueueIncoming(m, dropId);
+                const msgSource = r.baseUrl || normalizeRelayUrl(targetOrigin) || resolvedRelayBase();
+                for (const m of r.json.messages) await enqueueIncoming(m, dropId, msgSource);
             }
         } catch (e) {
             if (gen === state.gen) log(`[RELAY] Inbox check failed: ${e.message}`, 'warn');
@@ -1060,14 +1396,21 @@ export function startApp(env) {
         closeSocketOnly();
         const id = state.identity;
         if (!id || state.disposed) return;
-        if (!httpOk) { setStatus('OFFLINE'); return; }
+        if (!hasRelayConfigured()) { setStatus('OFFLINE'); return; }
+
+        const wsOrigin = resolvedRelayBase();
+        if (!wsOrigin) { setStatus('OFFLINE'); return; }
+        state.activeRelayUrl = wsOrigin;
+        renderRelayTrustModal();
 
         setStatus('CONNECTING');
         const gen = ++state.gen;
         let ws;
         try {
-            ws = new WS(origin.replace(/^http/, 'ws') + '/api/v2/live');
+            ws = new WS(wsOrigin.replace(/^http/, 'ws') + '/api/v2/live');
         } catch (_) {
+            const alt = wsOrigin === primaryOrigin() ? backupOrigin() : primaryOrigin();
+            if (alt && alt !== wsOrigin) state.activeRelayUrl = alt;
             setStatus('OFFLINE');
             scheduleReconnect();
             return;
@@ -1078,10 +1421,17 @@ export function startApp(env) {
             if (gen !== state.gen) return;
             state.attempt = 0;
             subscribeDropOnSocket(ws, id.dropId, id.readToken);
-            pollPending(gen, id.dropId, id.readToken);
+            pollPending(gen, id.dropId, id.readToken, wsOrigin);
+            const backupBase = backupOrigin();
+            if (backupBase && backupBase !== wsOrigin) {
+                pollPending(gen, id.dropId, id.readToken, backupBase);
+            }
             for (const g of state.groups) {
                 subscribeDropOnSocket(ws, g.groupDropId, g.groupReadToken);
-                pollPending(gen, g.groupDropId, g.groupReadToken);
+                pollPending(gen, g.groupDropId, g.groupReadToken, wsOrigin);
+                if (backupBase && backupBase !== wsOrigin) {
+                    pollPending(gen, g.groupDropId, g.groupReadToken, backupBase);
+                }
             }
         };
 
@@ -1094,12 +1444,13 @@ export function startApp(env) {
                     state.confirmed = true;
                     setStatus('CONNECTED');
                     log('[RELAY] Subscribed to your drop.', 'success');
+                    void refreshRelayInfo(wsOrigin);
                 }
                 for (const [mid, st] of state.seen) if (st === 'failed') state.seen.delete(mid);
             } else if (data.type === 'AUTH_FAILED') {
                 if (!data.dropId || data.dropId === id.dropId) handleAuthFailed();
             } else if (data.type === 'MESSAGE' && data.message) {
-                enqueueIncoming(data.message, data.dropId || id.dropId);
+                enqueueIncoming(data.message, data.dropId || id.dropId, wsOrigin);
             }
         };
 
@@ -1107,6 +1458,13 @@ export function startApp(env) {
             if (gen !== state.gen) return;
             state.gen++;
             state.confirmed = false;
+            const p = primaryOrigin();
+            const b = backupOrigin();
+            if (p && b && p !== b) {
+                state.activeRelayUrl = wsOrigin === p ? b : p;
+                renderRelayTrustModal();
+                log(`[RELAY] Relay offline; failing over to ${state.activeRelayUrl}.`, 'warn');
+            }
             setStatus('OFFLINE');
             scheduleReconnect();
         };
@@ -1123,21 +1481,40 @@ export function startApp(env) {
         return (json && json.error) || `relay returned HTTP ${status}`;
     }
 
-    async function encryptAndPostDirect(contact, payloadBytes, relayTtl = DEFAULT_TTL_SECONDS) {
-        const ciphertext = await core.encryptSigned(payloadBytes, contact.publicKeyArmored, state.identity.privateKeyArmored);
+    async function postCiphertextWithRouting(dropId, ciphertext, relayTtl) {
+        const p = primaryOrigin();
+        const b = backupOrigin();
+        if (state.splitRoutingEnabled && p && b && p !== b) {
+            const results = await Promise.allSettled([
+                api('POST', '/api/v2/send', { body: { dropId, ciphertext, ttlSeconds: relayTtl }, baseUrl: p }),
+                api('POST', '/api/v2/send', { body: { dropId, ciphertext, ttlSeconds: relayTtl }, baseUrl: b })
+            ]);
+            const fulfilled = results
+                .filter((x) => x.status === 'fulfilled')
+                .map((x) => x.value);
+            const firstOk = fulfilled.find((r) => r.ok);
+            if (firstOk) return firstOk;
+            const firstFail = fulfilled[0];
+            if (firstFail) throw new Error(friendlySendError(firstFail.status, firstFail.json));
+            const err = results.find((x) => x.status === 'rejected')?.reason;
+            throw err || new Error('Split-routing send failed on both relays');
+        }
         const r = await api('POST', '/api/v2/send', {
-            body: { dropId: contact.dropId, ciphertext, ttlSeconds: relayTtl }
+            body: { dropId, ciphertext, ttlSeconds: relayTtl }
         });
         if (!r.ok) throw new Error(friendlySendError(r.status, r.json));
+        return r;
+    }
+
+    async function encryptAndPostDirect(contact, payloadBytes, relayTtl = DEFAULT_TTL_SECONDS) {
+        const ciphertext = await core.encryptSigned(payloadBytes, contact.publicKeyArmored, state.identity.privateKeyArmored);
+        const r = await postCiphertextWithRouting(contact.dropId, ciphertext, relayTtl);
         return { ciphertext, messageId: r.json?.messageId };
     }
 
     async function encryptAndPostGroup(group, payloadBytes, relayTtl = DEFAULT_TTL_SECONDS) {
         const ciphertext = await core.encryptGroup(payloadBytes, group.sharedKeyBase64);
-        const r = await api('POST', '/api/v2/send', {
-            body: { dropId: group.groupDropId, ciphertext, ttlSeconds: relayTtl }
-        });
-        if (!r.ok) throw new Error(friendlySendError(r.status, r.json));
+        const r = await postCiphertextWithRouting(group.groupDropId, ciphertext, relayTtl);
         return { ciphertext, messageId: r.json?.messageId };
     }
 
@@ -1171,6 +1548,7 @@ export function startApp(env) {
             timestamp: Date.now(),
             payload: core.parseWire(payloadBytes),
             ciphertext: sent.ciphertext,
+            deliveryState: 'SENT_TO_RELAY',
             showArmor: false
         });
         renderChatList();
@@ -1213,6 +1591,7 @@ export function startApp(env) {
         renderReplyBar();
         clearAttachment();
 
+        const outScope = activeGroup ? `group:${activeGroup.id}` : activeContact.dropId;
         const commonOpts = {
             senderAlias: state.userAlias || undefined,
             groupId: activeGroup ? activeGroup.id : undefined,
@@ -1222,13 +1601,15 @@ export function startApp(env) {
         };
 
         if (attachment) {
+            const mediaOpts = { ...commonOpts, seq: nextOutgoingSeq(outScope) };
             await queueSend(() => {
                 log(`[SEND] Encrypting ${attachment.filename}...`, 'info');
-                return sendToActiveChat(core.buildMedia(attachment.mimeType, attachment.filename, attachment.bytes, commonOpts));
+                return sendToActiveChat(core.buildMedia(attachment.mimeType, attachment.filename, attachment.bytes, mediaOpts));
             });
         }
         if (text) {
-            await queueSend(() => sendToActiveChat(core.buildText(text, commonOpts)));
+            const textOpts = { ...commonOpts, seq: nextOutgoingSeq(outScope) };
+            await queueSend(() => sendToActiveChat(core.buildText(text, textOpts)));
         }
     }
 
@@ -1315,6 +1696,7 @@ export function startApp(env) {
             contact: activeContact,
             chatId: activeGroup ? activeGroup.id : activeContact.dropId
         };
+        const pollScope = activeGroup ? `group:${activeGroup.id}` : activeContact.dropId;
         const payloadBytes = core.buildPoll(
             question,
             options.map((text) => ({ id: core.randomHex16(), text })),
@@ -1322,7 +1704,8 @@ export function startApp(env) {
                 senderAlias: state.userAlias || undefined,
                 groupId: activeGroup ? activeGroup.id : undefined,
                 to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
-                ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+                ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
+                seq: nextOutgoingSeq(pollScope)
             }
         );
         closePollModal();
@@ -1361,11 +1744,13 @@ export function startApp(env) {
             contact: activeContact,
             chatId
         };
+        const voteScope = activeGroup ? `group:${activeGroup.id}` : activeContact.dropId;
         const payloadBytes = core.buildPollVote(pollId, optionId, {
             senderAlias: state.userAlias || undefined,
             groupId: activeGroup ? activeGroup.id : undefined,
             to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
-            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
+            seq: nextOutgoingSeq(voteScope)
         });
         state.pendingPollVotes.add(pendingKey);
         renderMessages(false);
@@ -1391,11 +1776,13 @@ export function startApp(env) {
         const nextEmoji = cleanEmoji && currentMine === cleanEmoji ? '' : cleanEmoji;
 
         const destination = { group: activeGroup, contact: activeContact, chatId };
+        const reactScope = activeGroup ? `group:${activeGroup.id}` : activeContact.dropId;
         const payloadBytes = core.buildReaction(targetMsgId, nextEmoji, {
             senderAlias: state.userAlias || undefined,
             groupId: activeGroup ? activeGroup.id : undefined,
             to: activeGroup ? activeGroup.groupDropId : activeContact.dropId,
-            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
+            seq: nextOutgoingSeq(reactScope)
         });
         void queueSend(() => sendToActiveChat(payloadBytes, destination)).then(() => {
             if (chatId === activeChatId()) renderMessages(false);
@@ -1431,7 +1818,15 @@ export function startApp(env) {
             if (!parsed.dropId || parsed.dropId !== payload.introDropId || parsed.dropId === state.identity?.dropId) {
                 throw new Error('Introduction Drop-ID does not match the PGP key or points to your own identity');
             }
-            if (state.contacts.some((c) => c.dropId === parsed.dropId || c.fingerprint === parsed.fingerprint)) {
+            const existingByDrop = state.contacts.find((c) => c.dropId === parsed.dropId);
+            if (existingByDrop) {
+                if (existingByDrop.fingerprint !== parsed.fingerprint) {
+                    flagContactKeyChanged(existingByDrop.dropId, 'contact introduction key mismatch');
+                    throw new Error('Introduction fingerprint mismatch for existing contact');
+                }
+                throw new Error('Contact is already in your contact list');
+            }
+            if (state.contacts.some((c) => c.fingerprint === parsed.fingerprint)) {
                 throw new Error('Contact is already in your contact list');
             }
             registerContact(parsed);
@@ -1514,7 +1909,8 @@ export function startApp(env) {
                 groupReadToken: group.groupReadToken,
                 sharedKey: group.sharedKeyBase64,
                 senderAlias: state.userAlias,
-                to: m.dropId
+                to: m.dropId,
+                seq: nextOutgoingSeq(m.dropId)
             });
             queueSend(() => encryptAndPostDirect(m, inviteBytes));
         }
@@ -1543,7 +1939,8 @@ export function startApp(env) {
                     action: 'key_rotate',
                     newSharedKey: newKey,
                     senderAlias: state.userAlias,
-                    to: c.dropId
+                    to: c.dropId,
+                    seq: nextOutgoingSeq(c.dropId)
                 });
                 queueSend(() => encryptAndPostDirect(c, ctrlBytes));
             }
@@ -1560,7 +1957,8 @@ export function startApp(env) {
             action: 'leave',
             targetDropId: state.identity?.dropId,
             senderAlias: state.userAlias,
-            to: g.groupDropId
+            to: g.groupDropId,
+            seq: nextOutgoingSeq(`group:${g.id}`)
         });
         queueSend(() => encryptAndPostGroup(g, ctrlBytes));
         state.groups = state.groups.filter((x) => x.id !== g.id);
@@ -1596,7 +1994,8 @@ export function startApp(env) {
             introArmoredKey: target.publicKeyArmored,
             introSafetyCode: sc,
             senderAlias: state.userAlias,
-            to: active.dropId
+            to: active.dropId,
+            seq: nextOutgoingSeq(active.dropId)
         });
         await queueSend(() => sendToActiveChat(bytes));
         $('introduce-modal').classList.add('hidden');
@@ -1638,7 +2037,8 @@ export function startApp(env) {
                 avatarBase64: state.myAvatarBase64 || undefined,
                 avatarHash: state.myAvatarHash || undefined,
                 senderAlias: state.userAlias || undefined,
-                to: c.dropId
+                to: c.dropId,
+                seq: nextOutgoingSeq(c.dropId)
             });
             queueSend(() => encryptAndPostDirect(c, bytes));
         }
@@ -1667,7 +2067,7 @@ export function startApp(env) {
                 const content = await core.exportEncryptedBackup({
                     identity: state.identity,
                     userAlias: state.userAlias,
-                    relayUrl: origin,
+                    relayUrl: resolvedRelayBase() || origin,
                     myAvatarBase64: state.myAvatarBase64,
                     myAvatarHash: state.myAvatarHash,
                     contacts: state.contacts,
@@ -1695,8 +2095,15 @@ export function startApp(env) {
                 state.myAvatarHash = restored.myAvatarHash || null;
                 state.contacts = restored.contacts || [];
                 state.groups = restored.groups || [];
+                const backupRelay = normalizeRelayUrl(restored.relayUrl);
+                if (!state.relayApiUrl && backupRelay) {
+                    state.relayApiUrl = backupRelay;
+                    state.activeRelayUrl = backupRelay;
+                }
                 state.seen.clear();
                 state.seenNonces.clear();
+                state.antiReplay.clear();
+                state.outgoingSeqByScope.clear();
                 state.pendingPollVotes.clear();
                 state.messagesByChat.clear();
                 state.unreadByChat.clear();
@@ -1807,11 +2214,13 @@ export function startApp(env) {
                 const rawMime = mimeType.split(';')[0];
                 const activeGroup = getActiveGroup();
                 const currentContact = getActiveContact();
+                const voiceScope = activeGroup ? `group:${activeGroup.id}` : currentContact?.dropId;
                 const opts = {
                     senderAlias: state.userAlias || undefined,
                     groupId: activeGroup ? activeGroup.id : undefined,
                     to: activeGroup ? activeGroup.groupDropId : currentContact?.dropId,
-                    ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined
+                    ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
+                    seq: nextOutgoingSeq(voiceScope)
                 };
                 await queueSend(() => sendToActiveChat(core.buildMedia(rawMime, `voice_${Date.now()}.${ext}`, bytes, opts)));
             };
@@ -1852,6 +2261,10 @@ export function startApp(env) {
             state.attempt = 0;
             state.seen.clear();
             state.seenNonces.clear();
+            state.antiReplay.clear();
+            state.contactRequestReplay.clear();
+            state.outgoingSeqByScope.clear();
+            state.relayInfo = null;
             renderIdentity();
             log('Identity ready. Share your public key or Contact Card with your peer.', 'success');
             connect();
@@ -1889,14 +2302,23 @@ export function startApp(env) {
     }
 
     async function openSafetyModal() {
+        const modal = $('safety-modal');
         const digits = $('safety-code-digits');
         const peer = getActiveContact();
+        const verifyRow = $('safety-verify-row');
+        const verifyCb = $('safety-verify-checkbox');
         if (!state.identity || !peer) {
             digits.textContent = 'Save your peer\'s key first.';
-        } else {
-            digits.textContent = await core.safetyCode(state.identity.fingerprint, peer.fingerprint);
+            verifyRow?.classList.add('hidden');
+            modal?.classList.remove('hidden');
+            return;
         }
-        if ($('safety-modal')) $('safety-modal').classList.remove('hidden');
+        const canVerify = !peer.isSelfChat && !peer.isMessageRequest;
+        verifyRow?.classList.toggle('hidden', !canVerify);
+        if (verifyCb) verifyCb.checked = Boolean(peer.verified);
+        digits.textContent = '...';
+        modal?.classList.remove('hidden');
+        digits.textContent = await core.safetyCode(state.identity.fingerprint, peer.fingerprint);
     }
 
     // ------------------------------------------------------------------ rendezvous pairing (5-min link / code)
@@ -1945,7 +2367,8 @@ export function startApp(env) {
             avatarBase64: state.myAvatarBase64 || undefined,
             avatarHash: state.myAvatarHash || undefined,
             senderAlias: state.userAlias || undefined,
-            to: contact.dropId
+            to: contact.dropId,
+            seq: nextOutgoingSeq(contact.dropId)
         });
         renderPeerAndHeader();
         await queueSend(() => encryptAndPostDirect(contact, bytes));
@@ -1957,7 +2380,8 @@ export function startApp(env) {
             const bytes = core.buildProfileUpdate({
                 contactPolicy: policy,
                 policyForDropId: contact.dropId,
-                to: contact.dropId
+                to: contact.dropId,
+                seq: nextOutgoingSeq(contact.dropId)
             });
             await queueSend(() => encryptAndPostDirect(contact, bytes));
         } catch (error) {
@@ -2058,9 +2482,80 @@ export function startApp(env) {
         log(`[PAIR] Paired with ${info.alias} and sent signed contact request${keyChanged ? ' (key changed!)' : ''}.`, keyChanged ? 'warn' : 'success');
     }
 
+    function applyRelayImportFromInput(rawInput, { asBackup = false, silentOnEmpty = false } = {}) {
+        const trimmed = String(rawInput || '').trim();
+        if (!trimmed) {
+            if (asBackup) {
+                state.backupRelayUrl = '';
+                renderRelayTrustModal();
+                log('[RELAY] Backup relay cleared.', 'info');
+                return true;
+            }
+            if (!silentOnEmpty) {
+                log('[RELAY] Enter a relay URL, .onion address, ghostkey://relay link, or owly.software/#relay link.', 'error');
+            }
+            return false;
+        }
+        const URLCtor = env.URL || win.URL;
+        const imported = parseRelayImportInput(trimmed, URLCtor);
+        const primary = imported ? imported.primaryUrl : '';
+        if (!primary) {
+            log(asBackup
+                ? '[RELAY] Invalid Backup Relay URL or relay link.'
+                : '[RELAY] Invalid Primary Relay URL or relay link (expected .onion, https://, loopback, or ghostkey://relay).', 'error');
+            return false;
+        }
+        if (asBackup) {
+            state.backupRelayUrl = primary;
+            if ($('backup-relay-input')) $('backup-relay-input').value = primary;
+            renderRelayTrustModal();
+            log(`[RELAY] Backup relay set to ${primary}.`, 'info');
+            if (state.identity && !state.disposed) connect();
+            return true;
+        }
+        state.relayApiUrl = primary;
+        state.activeRelayUrl = primary;
+        if ($('relay-api-input')) $('relay-api-input').value = primary;
+        if (imported?.backupUrl && imported.backupUrl !== primary) {
+            state.backupRelayUrl = imported.backupUrl;
+            if ($('backup-relay-input')) $('backup-relay-input').value = imported.backupUrl;
+        }
+        state.relayInfo = null;
+        renderRelayTrustModal();
+        void refreshRelayInfo(primary);
+        const labelSuffix = imported?.label ? ` (${imported.label})` : '';
+        log(`[RELAY] Primary relay endpoint updated to ${primary}${labelSuffix}. Reconnecting...`, 'info');
+        if (state.identity && !state.disposed) connect();
+        return true;
+    }
+
     function checkUrlPairHash() {
         const hash = win.location?.hash || '';
-        if (!hash || !hash.includes('pair=')) return;
+        if (!hash) return;
+        if (hash.includes('relay=')) {
+            const syntheticUniversal = `https://www.owly.software/${hash.startsWith('#') ? hash : '#' + hash}`;
+            try {
+                if (win.history?.replaceState) {
+                    win.history.replaceState(null, '', (win.location.pathname || '/') + (win.location.search || ''));
+                }
+            } catch (_) {}
+            const URLCtor = env.URL || win.URL;
+            const imported = parseRelayImportInput(syntheticUniversal, URLCtor);
+            if (!imported?.primaryUrl) {
+                log('[RELAY] Ignored invalid relay link in URL fragment.', 'warn');
+                return;
+            }
+            if ($('relay-api-input')) $('relay-api-input').value = imported.primaryUrl;
+            const confirmFn = env.confirm || (typeof win.confirm === 'function' ? win.confirm.bind(win) : () => false);
+            const labelInfo = imported.label ? ` (${imported.label})` : '';
+            if (confirmFn(`Switch your active GhostKey relay to ${imported.primaryUrl}${labelInfo}?`)) {
+                applyRelayImportFromInput(syntheticUniversal);
+            } else {
+                log(`[RELAY] Staged relay import (${imported.primaryUrl}) without connecting.`, 'info');
+            }
+            return;
+        }
+        if (!hash.includes('pair=')) return;
         const match = /pair=([0-9A-Za-z-]+)/i.exec(hash);
         try {
             if (win.history?.replaceState) {
@@ -2100,6 +2595,10 @@ export function startApp(env) {
         state.unreadByChat.clear();
         state.seen.clear();
         state.seenNonces.clear();
+        state.antiReplay.clear();
+        state.contactRequestReplay.clear();
+        state.outgoingSeqByScope.clear();
+        state.relayInfo = null;
         state.attachment = null;
         state.replyToMsg = null;
         state.pendingPairInvite = null;
@@ -2260,6 +2759,42 @@ export function startApp(env) {
     on('safety-btn', 'click', openSafetyModal);
     on('safety-close', 'click', () => $('safety-modal').classList.add('hidden'));
     on('safety-close-x', 'click', () => $('safety-modal').classList.add('hidden'));
+    on('safety-verify-checkbox', 'change', (e) => {
+        const peer = getActiveContact();
+        if (peer && !peer.isSelfChat && !peer.isMessageRequest) {
+            setContactVerified(peer.dropId, Boolean(e.target.checked));
+        }
+    });
+    on('key-warning-verify-btn', 'click', openSafetyModal);
+    on('key-warning-ack-btn', 'click', () => {
+        const peer = getActiveContact();
+        if (peer && !peer.isSelfChat && !peer.isMessageRequest) clearKeyChangedWarning(peer.dropId);
+    });
+    on('unverified-verify-btn', 'click', openSafetyModal);
+    on('relay-trust-btn', 'click', openRelayTrustModal);
+    on('untrusted-trust-btn', 'click', openRelayTrustModal);
+    on('relay-trust-close', 'click', () => $('relay-trust-modal')?.classList.add('hidden'));
+    on('relay-trust-close-x', 'click', () => $('relay-trust-modal')?.classList.add('hidden'));
+    on('relay-trust-refresh-btn', 'click', () => { void refreshRelayInfo(); });
+    on('e2ee-receipts-toggle', 'change', (e) => {
+        state.e2eeReceiptsEnabled = Boolean(e.target.checked);
+    });
+    on('split-routing-toggle', 'change', (e) => {
+        state.splitRoutingEnabled = Boolean(e.target.checked);
+    });
+    const applyBackupRelay = () => {
+        applyRelayImportFromInput($('backup-relay-input')?.value || '', { asBackup: true });
+    };
+    on('backup-relay-input', 'change', applyBackupRelay);
+    on('relay-api-apply-btn', 'click', () => {
+        applyRelayImportFromInput($('relay-api-input')?.value || '');
+    });
+    on('relay-api-input', 'keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            applyRelayImportFromInput($('relay-api-input')?.value || '');
+        }
+    });
     on('new-group-btn', 'click', openCreateGroupModal);
     on('group-modal-close', 'click', () => $('group-modal').classList.add('hidden'));
     on('create-group-submit', 'click', submitCreateGroup);
@@ -2279,7 +2814,11 @@ export function startApp(env) {
         state.unreadByChat.set(active.dropId, 0);
         renderChatList();
         renderMessages(true);
-        const bytes = core.buildClearChat({ senderAlias: state.userAlias || undefined, to: active.dropId });
+        const bytes = core.buildClearChat({
+            senderAlias: state.userAlias || undefined,
+            to: active.dropId,
+            seq: nextOutgoingSeq(active.dropId)
+        });
         await queueSend(() => encryptAndPostDirect(active, bytes));
         log(`[CHAT] Cleared chat with ${active.alias} for both sides.`, 'warn');
     });

@@ -7,6 +7,15 @@ function envInt(name, fallback) {
     return Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
 }
 
+function envBool(name, fallback) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === '') return fallback;
+    const v = String(raw).trim().toLowerCase();
+    if (v === '0' || v === 'false' || v === 'no' || v === 'off') return false;
+    if (v === '1' || v === 'true' || v === 'yes' || v === 'on') return true;
+    return fallback;
+}
+
 const MAX_ACTIVE_DROPS = envInt('GK_MAX_ACTIVE_DROPS', 10000);
 const MAX_TOTAL_BYTES = envInt('GK_MAX_TOTAL_BYTES', 512 * 1024 * 1024);
 
@@ -49,6 +58,9 @@ module.exports = {
     RENDEZVOUS_MAX_TTL_S: 900,
     MAX_RENDEZVOUS_SLOTS: envInt('GK_MAX_RENDEZVOUS_SLOTS', 2000),
     MAX_RENDEZVOUS_BYTES: envInt('GK_MAX_RENDEZVOUS_BYTES', 131072),
+    SERVE_WEB_UI: envBool('GK_SERVE_WEB_UI', true),
+    ONION_HOSTNAME: (process.env.GK_ONION_HOSTNAME || '').trim(),
+    ONION_HOSTNAME_FILE: (process.env.GK_ONION_HOSTNAME_FILE || '').trim(),
     PUBLIC_DIR: path.resolve(__dirname, '..', 'public'),
     ID_RE: /^[0-9a-fA-F]{64}$/
 };

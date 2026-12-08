@@ -108,7 +108,7 @@ jobs:
           VERSION="${MAJOR}.${MINOR}.${NEXT_PATCH}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Run Unit Tests & Build Shrunk Release APK
+      - name: Run Unit Tests & Build Release APKs (:app & :ghost-relay)
         working-directory: ./android
         env:
           RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/android/keystore/ghostkey-release.jks
@@ -117,13 +117,21 @@ jobs:
           RELEASE_VERSION: ${{ steps.release_version.outputs.version }}
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }} ${RELEASE_VERSION:+-PversionName="$RELEASE_VERSION"}
+          ./gradlew :app:testDebugUnitTest :ghost-relay:testDebugUnitTest :app:assembleRelease :ghost-relay:assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }} ${RELEASE_VERSION:+-PversionName="$RELEASE_VERSION"}
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v7
         with:
           name: GhostKey-Android-APK
           path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Ghost Relay APK Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: GhostRelay-Android-APK
+          path: android/ghost-relay/build/outputs/apk/release/ghost-relay-release*.apk
           if-no-files-found: error
           retention-days: 14
 

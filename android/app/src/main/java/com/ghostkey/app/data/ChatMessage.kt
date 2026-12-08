@@ -34,7 +34,9 @@ data class ChatMessage(
         content is MessageContent.AudioNote
     val isPollVote: Boolean get() = content is MessageContent.PollVote
     val isReaction: Boolean get() = content is MessageContent.Reaction
-    val isAuxiliaryEvent: Boolean get() = isPollVote || isReaction
+    val isReceipt: Boolean get() = content is MessageContent.DeliveryReceipt
+    val isDeliveredE2ee: Boolean get() = deliveryState == DeliveryState.DELIVERED_E2EE
+    val isAuxiliaryEvent: Boolean get() = isPollVote || isReaction || isReceipt
 
     fun resolvedWireId(): String = wireMsgId?.ifBlank { null } ?: id
 
@@ -57,6 +59,7 @@ data class ChatMessage(
         is MessageContent.GroupControl -> "👥 Group update (${content.action})"
         is MessageContent.ProfileUpdate -> "🪪 Profile updated"
         is MessageContent.ContactRequest -> "🤝 Contact request from ${content.alias}"
+        is MessageContent.DeliveryReceipt -> "✓✓ Delivery receipt"
         MessageContent.ClearChat -> "🧹 Chat cleared"
         MessageContent.Encrypted -> fallback
     }

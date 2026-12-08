@@ -47,9 +47,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Package visibility (Android 11+): only needed to talk to Orbot -->
+    <!-- Package visibility (Android 11+): Orbot fallback & Ghost Relay companion app -->
     <queries>
         <package android:name="org.torproject.android" />
+        <package android:name="com.ghostkey.relay" />
+        <package android:name="com.ghostkey.relay.debug" />
     </queries>
 
     <application
@@ -78,6 +80,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ghostkey" android:host="pair" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ghostkey" android:host="relay" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

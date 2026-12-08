@@ -12,6 +12,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 internal data class AppPreferencesSnapshot(
@@ -33,7 +34,10 @@ internal data class AppPreferencesSnapshot(
     val allowContactRequests: Boolean = true,
     val allowUnverifiedMessages: Boolean = false,
     val scrambleKeypad: Boolean = false,
-    val biometricUnlockEnabled: Boolean = true
+    val biometricUnlockEnabled: Boolean = true,
+    val backupRelayUrl: String = "",
+    val splitRoutingEnabled: Boolean = false,
+    val e2eeReceiptsEnabled: Boolean = true
 )
 
 /**
@@ -44,6 +48,8 @@ internal class IdentityRepository(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences = appContext.getSharedPreferences("ghostkey_prefs", Context.MODE_PRIVATE)
+    private val seqMap = ConcurrentHashMap<String, Long>()
+    private var seqLoaded = false
     private val secureStore = SecureStore(appContext)
     private val persistExecutor = Executors.newSingleThreadExecutor()
     private val persistDispatcher = persistExecutor.asCoroutineDispatcher()
@@ -52,6 +58,8 @@ internal class IdentityRepository(context: Context) {
     companion object {
         private const val TAG = "IdentityRepository"
         private const val LEGACY_PIN_SALT = "ghostkey-pin-salt-v2"
+        private const val LEGACY_SEQ_PREFS = "ghostkey_seq_prefs"
+        private const val MAX_SAFE_SEQ = 9_007_199_254_740_991L
         private const val PBKDF2_ITERATIONS = 65_536
         private const val PBKDF2_KEY_BITS = 256
     }
@@ -76,7 +84,10 @@ internal class IdentityRepository(context: Context) {
         allowContactRequests = prefs.getBoolean("allow_contact_requests", true),
         allowUnverifiedMessages = prefs.getBoolean("allow_unverified_messages", false),
         scrambleKeypad = prefs.getBoolean("scramble_keypad", false),
-        biometricUnlockEnabled = prefs.getBoolean("biometric_unlock_enabled", true)
+        biometricUnlockEnabled = prefs.getBoolean("biometric_unlock_enabled", true),
+        backupRelayUrl = prefs.getString("backup_relay_url", "") ?: "",
+        splitRoutingEnabled = prefs.getBoolean("split_routing_enabled", false),
+        e2eeReceiptsEnabled = prefs.getBoolean("e2ee_receipts_enabled", true)
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -132,16 +143,95 @@ internal class IdentityRepository(context: Context) {
             .putBoolean("lock_enabled", lockEnabled)
         if (ephemeralMode) {
             editor.remove("relay_url")
+                .remove("backup_relay_url")
                 .remove("user_alias")
                 .remove("app_pin_hash")
                 .remove("duress_pin_hash")
                 .remove("pin_salt_hex")
+            clearOutgoingSeqs()
         } else {
             editor.putString("relay_url", relayUrl)
                 .putString("user_alias", alias)
                 .putBoolean("has_completed_onboarding", true)
         }
         editor.commit()
+    }
+
+    fun saveBackupRelayPref(backupRelayUrl: String, ephemeralMode: Boolean) {
+        val editor = prefs.edit()
+        if (ephemeralMode || backupRelayUrl.isBlank()) {
+            editor.remove("backup_relay_url")
+        } else {
+            editor.putString("backup_relay_url", backupRelayUrl)
+        }
+        editor.apply()
+    }
+
+    fun saveSplitRoutingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("split_routing_enabled", enabled).apply()
+    }
+
+    fun saveE2eeReceiptsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("e2ee_receipts_enabled", enabled).apply()
+    }
+
+    private fun ensureSeqLoadedLocked(ephemeralMode: Boolean) {
+        if (seqLoaded) return
+        if (ephemeralMode) {
+            seqLoaded = true
+            runCatching { appContext.getSharedPreferences(LEGACY_SEQ_PREFS, Context.MODE_PRIVATE).edit().clear().commit() }
+            runCatching { appContext.deleteSharedPreferences(LEGACY_SEQ_PREFS) }
+            secureStore.wipeSeqs()
+            return
+        }
+        val persisted = runCatching { secureStore.loadOutgoingSeqs() }.getOrDefault(emptyMap())
+        seqMap.putAll(persisted)
+
+        var migratedLegacy = false
+        val legacyPrefs = runCatching { appContext.getSharedPreferences(LEGACY_SEQ_PREFS, Context.MODE_PRIVATE) }.getOrNull()
+        if (legacyPrefs != null) {
+            val all = runCatching { legacyPrefs.all }.getOrDefault(emptyMap())
+            for ((scope, rawVal) in all) {
+                val seqVal = (rawVal as? Number)?.toLong() ?: continue
+                if (scope.isNotBlank() && seqVal in 1L..MAX_SAFE_SEQ) {
+                    val cur = seqMap[scope] ?: 0L
+                    if (seqVal > cur) {
+                        seqMap[scope] = seqVal
+                        migratedLegacy = true
+                    }
+                }
+            }
+            if (all.isNotEmpty()) {
+                runCatching { legacyPrefs.edit().clear().commit() }
+            }
+            runCatching { appContext.deleteSharedPreferences(LEGACY_SEQ_PREFS) }
+        }
+        if (migratedLegacy) {
+            runCatching { secureStore.saveOutgoingSeqs(HashMap(seqMap)) }
+        }
+        seqLoaded = true
+    }
+
+    @Synchronized
+    fun nextOutgoingSeq(scopeId: String, ephemeralMode: Boolean): Long {
+        ensureSeqLoadedLocked(ephemeralMode)
+        val cleanScope = scopeId.ifBlank { "global" }
+        val current = seqMap[cleanScope] ?: 0L
+        val next = if (current >= MAX_SAFE_SEQ) MAX_SAFE_SEQ else (current + 1L).coerceAtLeast(1L)
+        seqMap[cleanScope] = next
+        if (!ephemeralMode) {
+            runCatching { secureStore.saveOutgoingSeqs(HashMap(seqMap)) }
+        }
+        return next
+    }
+
+    @Synchronized
+    fun clearOutgoingSeqs() {
+        seqMap.clear()
+        seqLoaded = false
+        secureStore.wipeSeqs()
+        runCatching { appContext.getSharedPreferences(LEGACY_SEQ_PREFS, Context.MODE_PRIVATE).edit().clear().commit() }
+        runCatching { appContext.deleteSharedPreferences(LEGACY_SEQ_PREFS) }
     }
 
     fun saveOrbotPort(port: Int) {
@@ -198,9 +288,11 @@ internal class IdentityRepository(context: Context) {
             .remove("duress_pin_hash")
             .remove("pin_salt_hex")
         if (ephemeralMode) {
-            // Zero disk footprint in ephemeral mode: never write alias or PINs to SharedPreferences
+            // Zero disk footprint in ephemeral mode: never write alias, PINs, or seqs to disk
+            clearOutgoingSeqs()
             editor.remove("user_alias")
                 .remove("relay_url")
+                .remove("backup_relay_url")
         } else {
             editor.putString("user_alias", alias)
         }
@@ -260,6 +352,7 @@ internal class IdentityRepository(context: Context) {
     }
 
     suspend fun wipeStorageOnly() {
+        clearOutgoingSeqs()
         withContext(persistDispatcher) {
             secureStore.wipe()
         }
@@ -267,11 +360,13 @@ internal class IdentityRepository(context: Context) {
 
     fun wipeAllSync() {
         try { persistDispatcher.close() } catch (_: Exception) {}
+        clearOutgoingSeqs()
         StandalonePgpEngine.clearCache()
         AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         secureStore.wipe()
         prefs.edit().clear().commit()
         runCatching { appContext.deleteSharedPreferences("ghostkey_prefs") }
+        runCatching { appContext.deleteSharedPreferences("ghostkey_seq_prefs") }
     }
 
     suspend fun generateFreshIdentity(alias: String?): PgpKeyPairArmored =

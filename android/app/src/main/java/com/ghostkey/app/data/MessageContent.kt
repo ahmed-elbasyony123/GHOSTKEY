@@ -9,6 +9,7 @@ enum class DeliveryState {
     NONE,
     QUEUED,
     SENT_RELAY,
+    DELIVERED_E2EE,
     DELIVERED_LAN,
     RELAYED_BLE_MESH,
     FAILED
@@ -160,6 +161,11 @@ sealed interface MessageContent {
         val publicKeyArmored: String,
         val avatarHash: String? = null,
         val avatarBase64: String? = null
+    ) : MessageContent
+
+    data class DeliveryReceipt(
+        val receiptMsgId: String,
+        val status: String = "delivered"
     ) : MessageContent
 
     @Immutable

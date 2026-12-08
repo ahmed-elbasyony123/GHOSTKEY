@@ -5,8 +5,11 @@
 
 'use strict';
 
+const fs = require('fs');
 const http = require('http');
 const cfg = require('./lib/config');
+const { getBuildInfo } = require('./lib/buildInfo');
+const { normalizeOnionUrl, buildRelayOnboardingLinks, renderTerminalQr } = require('./lib/terminalQr');
 const { MailboxStore } = require('./lib/mailboxStore');
 const { createWsHub } = require('./lib/wsHub');
 const { createHttpHandler, sendJson } = require('./lib/httpRoutes');
@@ -46,12 +49,45 @@ function handleSignal() {
 process.on('SIGINT', handleSignal);
 process.on('SIGTERM', handleSignal);
 
+function resolveStartupOnionUrl() {
+    let raw = cfg.ONION_HOSTNAME;
+    if (!raw && cfg.ONION_HOSTNAME_FILE) {
+        try {
+            raw = fs.readFileSync(cfg.ONION_HOSTNAME_FILE, 'utf8').trim();
+        } catch (err) {
+            if (err && err.code !== 'ENOENT') {
+                console.warn(`[GhostKey Relay] Could not read GK_ONION_HOSTNAME_FILE (${err.code || 'error'})`);
+            }
+            return null;
+        }
+    }
+    if (!raw) return null;
+    const normalized = normalizeOnionUrl(raw);
+    if (!normalized) {
+        console.warn('[GhostKey Relay] Ignoring invalid .onion hostname configuration');
+        return null;
+    }
+    return normalized;
+}
+
 server.listen(cfg.PORT, cfg.HOST, () => {
     if (cfg.HOST !== '127.0.0.1' && cfg.HOST !== '::1' && cfg.HOST !== 'localhost') {
         console.warn(`[GhostKey Relay] WARNING: bound to ${cfg.HOST}. Behind Tor this should be 127.0.0.1.`);
     }
     console.log(`[GhostKey Relay] protocol v2 listening on http://${cfg.HOST}:${cfg.PORT}`);
     console.log('[GhostKey Relay] messages are held in RAM only; payloads are not logged');
+
+    const { buildSha256 } = getBuildInfo();
+    const onionUrl = resolveStartupOnionUrl();
+    if (onionUrl) {
+        const links = buildRelayOnboardingLinks(onionUrl);
+        console.log(`[GhostKey Relay] Onion URL:    ${links.onionUrl}`);
+        console.log(`[GhostKey Relay] Deep Link:    ${links.deepLink}`);
+        console.log(`[GhostKey Relay] Web Link:     ${links.webLink}`);
+        console.log(`[GhostKey Relay] Build SHA256: ${buildSha256}`);
+        console.log('[GhostKey Relay] Scan this QR code in GhostKey Android (Import Relay):');
+        console.log(renderTerminalQr(links.deepLink));
+    }
 });
 
 process.on('unhandledRejection', (reason, promise) => {

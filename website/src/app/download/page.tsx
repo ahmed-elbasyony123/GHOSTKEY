@@ -1,13 +1,27 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { Check, CheckCircle2, Copy, Download, ExternalLink, FileCode2, Package, ShieldCheck } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  FileCode2,
+  Package,
+  Server,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 import {
   FDROID_METADATA_URL,
+  FDROID_RELAY_METADATA_URL,
   GITHUB_LATEST_API,
   GITHUB_RELEASES_URL,
 } from "@/lib/i18n";
@@ -25,18 +39,51 @@ const BUILD_COMMANDS = `git clone https://github.com/ahmed-elbasyony123/GHOSTKEY
 cd GHOSTKEY/android
 ./gradlew assembleRelease`;
 
+const ALLOWED_GITHUB_RELEASE_HOSTS = new Set([
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "github-releases.githubusercontent.com",
+]);
+
+function sanitizeSafeReleaseAssetUrl(raw: unknown): string {
+  if (typeof raw !== "string") return GITHUB_RELEASES_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:") return GITHUB_RELEASES_URL;
+    if (parsed.username || parsed.password) return GITHUB_RELEASES_URL;
+    if (!ALLOWED_GITHUB_RELEASE_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return GITHUB_RELEASES_URL;
+    }
+    return parsed.toString();
+  } catch {
+    return GITHUB_RELEASES_URL;
+  }
+}
+
 export default function DownloadPage() {
   const { t, lang } = useSite();
   const [release, setRelease] = useState<ReleaseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [copiedWebCmd, setCopiedWebCmd] = useState(false);
 
   const copyBuildCommands = async () => {
     try {
       await navigator.clipboard.writeText(BUILD_COMMANDS);
       setCopiedCmd(true);
       setTimeout(() => setCopiedCmd(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const copyWebBundleCommands = async () => {
+    try {
+      await navigator.clipboard.writeText(t.downloadPage.webBundleCard.commands);
+      setCopiedWebCmd(true);
+      setTimeout(() => setCopiedWebCmd(false), 1800);
     } catch {
       // ignore
     }
@@ -53,14 +100,21 @@ export default function DownloadPage() {
         if (!active) return;
         const assets: Array<{ name: string; browser_download_url: string; size: number }> =
           Array.isArray(json.assets) ? json.assets : [];
-        const apk = assets.find((a) => a.name.toLowerCase().endsWith(".apk")) || assets[0];
+        const apk =
+          assets.find(
+            (a) =>
+              a.name.toLowerCase().endsWith(".apk") &&
+              !a.name.toLowerCase().includes("relay")
+          ) ||
+          assets.find((a) => a.name.toLowerCase().endsWith(".apk")) ||
+          assets[0];
         if (!apk) throw new Error("No APK asset");
         setRelease({
           tag: json.tag_name || "latest",
           publishedAt: json.published_at
             ? new Date(json.published_at).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US")
             : "-",
-          apkUrl: apk.browser_download_url,
+          apkUrl: sanitizeSafeReleaseAssetUrl(apk.browser_download_url),
           apkName: apk.name,
           apkSizeMb: `${(apk.size / (1024 * 1024)).toFixed(1)} MB`,
           notes:
@@ -200,16 +254,122 @@ export default function DownloadPage() {
               </p>
             </div>
 
-            <a
-              href={FDROID_METADATA_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl font-bold text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
-            >
-              <FileCode2 className="w-4 h-4 text-accent" />
-              <span>{t.downloadPage.fdroidBtn}</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <a
+                href={FDROID_METADATA_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+              >
+                <FileCode2 className="w-4 h-4 text-accent" />
+                <span>{t.downloadPage.fdroidBtn}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <a
+                href={FDROID_RELAY_METADATA_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-ok text-text transition-colors"
+              >
+                <FileCode2 className="w-4 h-4 text-ok" />
+                <span>{t.downloadPage.fdroidRelayBtn}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </SpotlightCard>
+        </div>
+
+        {/* Ghost Relay Companion App + Verifiable SRI Web Bundle */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <SpotlightCard
+            id="ghost-relay"
+            className="scroll-mt-24 space-y-4 flex flex-col justify-between"
+          >
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-ok/15 text-ok">
+                  {t.downloadPage.ghostRelayCard.badge}
+                </span>
+                <Smartphone className="w-5 h-5 text-ok" />
+              </div>
+              <h2 className="text-lg font-extrabold text-text flex items-center gap-2">
+                <Server className="w-5 h-5 text-ok shrink-0" />
+                <span>{t.downloadPage.ghostRelayCard.title}</span>
+              </h2>
+              <p className="text-xs sm:text-sm text-muted leading-relaxed">
+                {t.downloadPage.ghostRelayCard.desc}
+              </p>
+              <ul className="space-y-2 text-xs text-muted">
+                {t.downloadPage.ghostRelayCard.highlights.map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-ok shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-ok/90 hover:bg-ok text-[#08131E] transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span>{t.downloadPage.ghostRelayCard.downloadBtn}</span>
+              </a>
+              <Link
+                href="/docs/#ghost-relay"
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-semibold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+              >
+                <BookOpen className="w-4 h-4 text-accent" />
+                <span>{t.downloadPage.ghostRelayCard.guideBtn}</span>
+              </Link>
+            </div>
+          </SpotlightCard>
+
+          <SpotlightCard delay={0.08} className="space-y-4 flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-accent-soft text-accent">
+                  {t.downloadPage.webBundleCard.badge}
+                </span>
+                <ShieldCheck className="w-5 h-5 text-accent" />
+              </div>
+              <h2 className="text-lg font-extrabold text-text">
+                {t.downloadPage.webBundleCard.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-muted leading-relaxed">
+                {t.downloadPage.webBundleCard.desc}
+              </p>
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={copyWebBundleCommands}
+                className="absolute top-2.5 end-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25 transition-colors"
+              >
+                {copiedWebCmd ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-ok" />
+                    <span>{lang === "ar" ? "تم النسخ" : "Copied"}</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{lang === "ar" ? "نسخ" : "Copy"}</span>
+                  </>
+                )}
+              </button>
+              <pre
+                dir="ltr"
+                className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 pe-24 font-mono text-xs overflow-x-auto"
+              >
+                {t.downloadPage.webBundleCard.commands}
+              </pre>
+            </div>
           </SpotlightCard>
         </div>
 

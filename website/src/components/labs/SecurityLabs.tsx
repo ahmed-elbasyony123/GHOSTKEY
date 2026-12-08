@@ -137,12 +137,12 @@ export function TorPacketFlightLab() {
             dir="ltr"
           >
             {stage === 0
-              ? `PGP::SIGN_ENC("${message.slice(0, 14)}...")`
+              ? `PGP::SIGN_ENC(seq=42, "${message.slice(0, 12)}...")`
               : stage === 1
                 ? "ONION_CELL[512B]::[0x9f4a...c2e1]"
                 : stage === 2
                   ? "RAM_QUEUE[dropId=7b8c...]::TTL=3600s"
-                  : "ACK_DELETE -> 0x00000000"}
+                  : "E2EE_RECEIPT + ACK_DELETE -> 0x00000000"}
           </motion.div>
         )}
       </div>
@@ -392,6 +392,72 @@ export function PanicWipeAndShieldLabs() {
           {shieldOn ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
           <span>{shieldOn ? t.demos.shieldToggleOff : t.demos.shieldToggleOn}</span>
         </button>
+      </div>
+    </div>
+  );
+}
+
+export function PoisonedRelayDefenseLab() {
+  const { t, setOwlyMood } = useSite();
+  const [selectedId, setSelectedId] = useState<string>(t.demos.relayGuardScenarios[0].id);
+
+  const activeScenario =
+    t.demos.relayGuardScenarios.find((s) => s.id === selectedId) || t.demos.relayGuardScenarios[0];
+
+  const handleSelect = (id: string) => {
+    setSelectedId(id);
+    setOwlyMood(id === "keyswap" ? "LOCKED" : "VERIFIED");
+  };
+
+  return (
+    <div className="rounded-3xl bg-surface border border-border p-6 space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-extrabold text-text">{t.demos.relayGuardTitle}</h3>
+          <p className="text-xs text-muted mt-1">{t.demos.relayGuardSub}</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {t.demos.relayGuardScenarios.map((scenario) => {
+            const active = scenario.id === activeScenario.id;
+            return (
+              <button
+                key={scenario.id}
+                type="button"
+                onClick={() => handleSelect(scenario.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                  active
+                    ? "bg-accent text-white border-accent"
+                    : "bg-bg border-border text-muted hover:text-text hover:border-accent/50"
+                }`}
+              >
+                {scenario.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-2xl bg-danger/10 border border-danger/30 p-4 space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-danger">
+            <ShieldAlert className="w-4 h-4" />
+            <span>{activeScenario.attackTitle}</span>
+          </div>
+          <div
+            dir="ltr"
+            className="rounded-xl bg-[#08131E] border border-danger/40 px-3 py-2.5 font-mono text-[11px] text-rose-300 break-all"
+          >
+            {activeScenario.attackPayload}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-ok/10 border border-ok/30 p-4 space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-ok">
+            <ShieldCheck className="w-4 h-4" />
+            <span>{activeScenario.defenseTitle}</span>
+          </div>
+          <p className="text-xs text-text/90 leading-relaxed">{activeScenario.defenseOutcome}</p>
+        </div>
       </div>
     </div>
   );

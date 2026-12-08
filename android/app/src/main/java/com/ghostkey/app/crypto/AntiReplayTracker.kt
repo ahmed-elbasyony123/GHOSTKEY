@@ -82,9 +82,10 @@ class AntiReplayTracker(
                     )
                 }
                 if (seq > existing.highestSeq) {
-                    val gap = seq - existing.highestSeq - 1L
+                    val gap = (seq - existing.highestSeq - 1L).coerceAtLeast(0L)
                     existing.highestSeq = seq
-                    existing.totalGaps += gap
+                    val sum = existing.totalGaps + gap
+                    existing.totalGaps = if (sum < existing.totalGaps) Long.MAX_VALUE else sum
                     return@synchronized ReplayCheckResult(
                         accepted = true,
                         isReplay = false,

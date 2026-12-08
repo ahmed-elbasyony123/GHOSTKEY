@@ -1,0 +1,95 @@
+id: ghostkey-relay
+title: "GhostKey Blind Relay"
+version: 2.2.0
+release-notes: >-
+  Initial StartOS release of GhostKey Wire Protocol v2 Blind Relay with RAM-only
+  mailboxes, Tor v3 hidden service interface, API-only mode, and startup QR onboarding.
+license: MIT
+wrapper-repo: "https://github.com/ahmed-elbasyony123/GHOSTKEY"
+upstream-repo: "https://github.com/ahmed-elbasyony123/GHOSTKEY"
+support-site: "https://github.com/ahmed-elbasyony123/GHOSTKEY/issues"
+marketing-site: "https://www.owly.software"
+build: ["make"]
+description:
+  short: Private RAM-only Tor v3 relay for GhostKey end-to-end encrypted messaging.
+  long: >-
+    GhostKey Blind Relay is a zero-knowledge store-and-forward dead-drop relay
+    for OpenPGP (Ed25519/X25519) encrypted messages. All mailboxes, WebSocket
+    subscriptions, and 5-minute Quick Pair rendezvous slots live strictly in
+    volatile RAM, and zero clearnet ports are exposed.
+assets:
+  license: LICENSE
+  icon: icon.png
+  instructions: instructions.md
+main:
+  type: docker
+  image: main
+  entrypoint: docker_entrypoint.sh
+  args: []
+  mounts:
+    main: /var/lib/tor/hidden_service
+health-checks:
+  relay-api:
+    name: Relay API
+    success-message: GhostKey Blind Relay is listening and ready over Tor v3.
+    type: docker
+    image: main
+    system: false
+    entrypoint: node
+    args:
+      - "-e"
+      - "fetch('http://127.0.0.1:8765/api/v2/ping').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+    io-format: yaml
+config: ~
+properties: ~
+volumes:
+  main:
+    type: data
+interfaces:
+  relay:
+    name: GhostKey Wire v2 Relay
+    description: Tor v3 Hidden Service endpoint for GhostKey Android and Web clients.
+    tor-config:
+      port-mapping:
+        80: "8765"
+    ui: false
+    protocols:
+      - tcp
+      - http
+dependencies: {}
+backup:
+  create:
+    type: docker
+    image: compat
+    system: true
+    entrypoint: compat
+    args:
+      - duplicity
+      - create
+      - /mnt/backup
+      - /var/lib/tor/hidden_service
+    mounts:
+      BACKUP: /mnt/backup
+      main: /var/lib/tor/hidden_service
+  restore:
+    type: docker
+    image: compat
+    system: true
+    entrypoint: compat
+    args:
+      - duplicity
+      - restore
+      - /mnt/backup
+      - /var/lib/tor/hidden_service
+    mounts:
+      BACKUP: /mnt/backup
+      main: /var/lib/tor/hidden_service
+migrations:
+  from:
+    "*":
+      type: script
+      args: ["from"]
+  to:
+    "*":
+      type: script
+      args: ["to"]

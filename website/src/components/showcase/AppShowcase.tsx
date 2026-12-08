@@ -14,6 +14,9 @@ import {
   QrCode,
   Radio,
   Search,
+  Send,
+  Server,
+  Share2,
   ShieldCheck,
   Sparkles,
   Wifi,
@@ -21,7 +24,7 @@ import {
 } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 
-type ScreenTab = "chat" | "pair" | "mesh";
+type ScreenTab = "chat" | "pair" | "mesh" | "relay";
 
 function OwlyEyeDeliveryMark({ state }: { state: "wing" | "eye" }) {
   if (state === "wing") {
@@ -57,6 +60,8 @@ export function AppShowcase() {
   const [voicePlaying, setVoicePlaying] = useState(false);
   const [copiedPair, setCopiedPair] = useState(false);
   const [activeMeshPeer, setActiveMeshPeer] = useState<"ble" | "p2p" | "lan">("ble");
+  const [ghostRelayRunning, setGhostRelayRunning] = useState(true);
+  const [copiedRelayAddr, setCopiedRelayAddr] = useState(false);
 
   const tabs: Array<{
     id: ScreenTab;
@@ -69,22 +74,22 @@ export function AppShowcase() {
     {
       id: "chat",
       icon: MessageSquareLock,
-      titleAr: "تراسل مشفّر عبر Arti Tor",
-      titleEn: "Embedded Arti Tor E2EE Chat",
+      titleAr: "تراسل مشفّر عبر Arti Tor + تحصين Anti-Replay",
+      titleEn: "Arti Tor E2EE Chat + Anti-Replay",
       descAr:
-        "محادثات OpenPGP (Ed25519/X25519) عبر 3 قفزات Tor مدمجة داخل التطبيق، صوتيات Opus من الذاكرة فقط، وعلامات تسليم Owly.",
+        "محادثات OpenPGP (Ed25519/X25519) عبر 3 قفزات Tor مع عدادات seq ضد إعادة البث، إيصالات E2EE موقّعة، تنبيه تغيّر المفاتيح، وتبديل احتياطي للخوادم.",
       descEn:
-        "OpenPGP (Ed25519/X25519) messaging routed over built-in 3-hop Rust Arti Tor, RAM-only Opus voice notes, and Owly delivery marks.",
+        "OpenPGP (Ed25519/X25519) over 3-hop Arti Tor with monotonic seq anti-replay, signed E2EE receipts, key-change alerts, and split/backup relay failover.",
     },
     {
       id: "pair",
       icon: QrCode,
-      titleAr: "ربط Quick Pair بلا خادم يعرفك",
-      titleEn: "Zero-Knowledge Quick Pair",
+      titleAr: "ربط Quick Pair ورموز الأمان (30 رقم)",
+      titleEn: "Zero-Knowledge Quick Pair & Safety Code",
       descAr:
-        "تبادل مفاتيح عبر كود من 10 أحرف صالح لـ 5 دقائق ويحترق عند أول قراءة — مشفّر محلياً بـ PBKDF2 + AES-256-GCM بدون رقم هاتف.",
+        "تبادل مفاتيح عبر كود من 10 أحرف صالح لـ 5 دقائق ويحترق عند أول قراءة — مشفّر محلياً بـ PBKDF2 + AES-256-GCM مع تحقق إلزامي من رمز الأمان.",
       descEn:
-        "Exchange keys with a 10-character, 5-minute burn-after-reading invite sealed locally with PBKDF2 + AES-256-GCM—no phone number ever.",
+        "Exchange keys with a 10-character, 5-minute burn-after-reading invite sealed locally with PBKDF2 + AES-256-GCM and mandatory 30-digit Safety Numbers.",
     },
     {
       id: "mesh",
@@ -95,6 +100,16 @@ export function AppShowcase() {
         "استمر في التراسل المشفّر حتى عند انقطاع الإنترنت أو حجبه عبر BLE Mesh وWi-Fi Direct وLAN mDNS بنفس تشفير Wire v2.",
       descEn:
         "Keep communicating during blackouts or censorship via BLE Mesh (~100m), Wi-Fi Direct (~200m), and LAN mDNS with full Wire v2 E2EE.",
+    },
+    {
+      id: "relay",
+      icon: Server,
+      titleAr: "Ghost Relay — خادم .onion بلا VPS",
+      titleEn: "Ghost Relay — Zero-VPS Companion App",
+      descAr:
+        "حوّل أي هاتف أندرويد احتياطي إلى خادم Tor v3 أعمى في الذاكرة فقط مع قياس صفري للمحتوى، أو انشر خادمك بـ Docker Compose وامسح QR.",
+      descEn:
+        "Turn any spare Android phone into a RAM-only Tor v3 blind relay with zero-inspection telemetry — or deploy with Docker Compose and scan the startup QR.",
     },
   ];
 
@@ -169,15 +184,29 @@ export function AppShowcase() {
               <span>21:00</span>
               <span
                 className={`inline-flex items-center gap-1.5 font-bold ${
-                  screen === "mesh" ? "text-[#F5A623]" : "text-ok"
+                  screen === "mesh"
+                    ? "text-[#F5A623]"
+                    : screen === "relay" && !ghostRelayRunning
+                      ? "text-danger"
+                      : "text-ok"
                 }`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full animate-pulse ${
-                    screen === "mesh" ? "bg-[#F5A623]" : "bg-ok"
+                    screen === "mesh"
+                      ? "bg-[#F5A623]"
+                      : screen === "relay" && !ghostRelayRunning
+                        ? "bg-danger"
+                        : "bg-ok"
                   }`}
                 />
-                {screen === "mesh" ? "OFF-GRID MESH" : "ARTI TOR"}
+                {screen === "mesh"
+                  ? "OFF-GRID MESH"
+                  : screen === "relay"
+                    ? ghostRelayRunning
+                      ? "GHOST RELAY LIVE"
+                      : "RELAY STOPPED"
+                    : "ARTI TOR"}
               </span>
             </div>
 
@@ -218,7 +247,9 @@ export function AppShowcase() {
                     {/* E2EE Banner Pill */}
                     <div className="mx-auto w-fit px-2.5 py-1 rounded-full bg-surface/90 border border-border text-[10px] font-mono text-muted flex items-center gap-1.5">
                       <ShieldCheck className="w-3 h-3 text-ok" />
-                      <span>{isAr ? "تشفير OpenPGP · 3 قفزات Tor" : "OpenPGP E2EE · 3-Hop Tor"}</span>
+                      <span>
+                        {isAr ? "OpenPGP · seq#42 · إيصال E2EE" : "OpenPGP · seq#42 · E2EE Receipt"}
+                      </span>
                     </div>
 
                     {/* Incoming message */}
@@ -381,6 +412,95 @@ export function AppShowcase() {
                       <span>SAFETY CODE:</span>
                       <span className="text-accent font-bold">30 DIGITS VERIFIED</span>
                     </div>
+                    <div className="flex justify-between">
+                      <span>FAILOVER:</span>
+                      <span className="text-ok font-bold">PRIMARY + BACKUP</span>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {screen === "relay" && (
+                <motion.div
+                  key="screen-relay"
+                  initial={{ opacity: 0, x: 14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -14 }}
+                  transition={{ duration: 0.22 }}
+                  className="flex-1 flex flex-col justify-between p-4 bg-[#08131E] text-white space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="leading-tight">
+                      <div className="text-xs font-extrabold text-white">Ghost Relay</div>
+                      <div dir="ltr" className="text-[9px] font-mono text-[#22B2F5]">
+                        TOR V3 BLIND RELAY · 127.0.0.1
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGhostRelayRunning((v) => !v)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                        ghostRelayRunning
+                          ? "bg-ok/20 text-ok border border-ok/40"
+                          : "bg-danger/20 text-danger border border-danger/40"
+                      }`}
+                    >
+                      {ghostRelayRunning ? (isAr ? "إيقاف" : "STOP") : isAr ? "تشغيل" : "START"}
+                    </button>
+                  </div>
+
+                  {/* Private .onion QR & Address */}
+                  <div className="rounded-2xl bg-[#0F1E30] border border-[#22B2F5]/30 p-3.5 text-center space-y-2.5">
+                    <div className="mx-auto w-20 h-20 rounded-xl bg-white p-1.5 flex items-center justify-center">
+                      <QrCode className="w-16 h-16 text-[#08131E]" />
+                    </div>
+                    <div
+                      dir="ltr"
+                      className="rounded-lg bg-[#08131E] border border-[#253444] px-2 py-1.5 font-mono text-[9px] text-sky-300 truncate"
+                    >
+                      {ghostRelayRunning
+                        ? "http://vww6ybal4bd7sz...copnpyyd.onion"
+                        : isAr
+                          ? "تم إيقاف الخدمة ومسح RAM"
+                          : "Service Stopped · RAM Wiped"}
+                    </div>
+                    <div dir="ltr" className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCopiedRelayAddr(true);
+                          setTimeout(() => setCopiedRelayAddr(false), 1400);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#16293E] text-sky-200 hover:bg-[#1D3550]"
+                      >
+                        {copiedRelayAddr ? <Check className="w-3 h-3 text-ok" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedRelayAddr ? "OK" : "Copy"}</span>
+                      </button>
+                      <span className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-accent text-white">
+                        <Send className="w-3 h-3" />
+                        <span>Send</span>
+                      </span>
+                      <span className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#16293E] text-sky-200">
+                        <Share2 className="w-3 h-3" />
+                        <span>Share</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Zero-Inspection Aggregate Telemetry */}
+                  <div dir="ltr" className="grid grid-cols-2 gap-2 font-mono text-[9px]">
+                    <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
+                      <div className="text-sky-200/60">TOR STATE</div>
+                      <div className="text-ok font-bold mt-0.5">
+                        {ghostRelayRunning ? "Onion Published" : "Stopped (0x0)"}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
+                      <div className="text-sky-200/60">RAM QUEUE</div>
+                      <div className="text-[#F5A623] font-bold mt-0.5">
+                        {ghostRelayRunning ? "12 msgs · 1.4/64 MB" : "0 msgs · 0/64 MB"}
+                      </div>
+                    </div>
                   </div>
                 </motion.div>
               )}
@@ -465,6 +585,91 @@ export function AppShowcase() {
                         </button>
                       );
                     })}
+                  </div>
+                </motion.div>
+              )}
+
+              {screen === "relay" && (
+                <motion.div
+                  key="screen-relay"
+                  initial={{ opacity: 0, x: 14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -14 }}
+                  transition={{ duration: 0.22 }}
+                  className="flex-1 flex flex-col justify-between p-4 bg-[#08131E] text-white space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="leading-tight">
+                      <div className="text-xs font-extrabold text-white">Ghost Relay</div>
+                      <div dir="ltr" className="text-[9px] font-mono text-[#22B2F5]">
+                        TOR V3 BLIND RELAY · 127.0.0.1
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGhostRelayRunning((v) => !v)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
+                        ghostRelayRunning
+                          ? "bg-ok/20 text-ok border border-ok/40"
+                          : "bg-danger/20 text-danger border border-danger/40"
+                      }`}
+                    >
+                      {ghostRelayRunning ? (isAr ? "إيقاف" : "STOP") : isAr ? "تشغيل" : "START"}
+                    </button>
+                  </div>
+
+                  {/* Private .onion QR & Address */}
+                  <div className="rounded-2xl bg-[#0F1E30] border border-[#22B2F5]/30 p-3.5 text-center space-y-2.5">
+                    <div className="mx-auto w-20 h-20 rounded-xl bg-white p-1.5 flex items-center justify-center">
+                      <QrCode className="w-16 h-16 text-[#08131E]" />
+                    </div>
+                    <div
+                      dir="ltr"
+                      className="rounded-lg bg-[#08131E] border border-[#253444] px-2 py-1.5 font-mono text-[9px] text-sky-300 truncate"
+                    >
+                      {ghostRelayRunning
+                        ? "http://vww6ybal4bd7sz...copnpyyd.onion"
+                        : isAr
+                          ? "تم إيقاف الخدمة ومسح RAM"
+                          : "Service Stopped · RAM Wiped"}
+                    </div>
+                    <div dir="ltr" className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCopiedRelayAddr(true);
+                          setTimeout(() => setCopiedRelayAddr(false), 1400);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#16293E] text-sky-200 hover:bg-[#1D3550]"
+                      >
+                        {copiedRelayAddr ? <Check className="w-3 h-3 text-ok" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedRelayAddr ? "OK" : "Copy"}</span>
+                      </button>
+                      <span className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-accent text-white">
+                        <Send className="w-3 h-3" />
+                        <span>Send</span>
+                      </span>
+                      <span className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#16293E] text-sky-200">
+                        <Share2 className="w-3 h-3" />
+                        <span>Share</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Zero-Inspection Aggregate Telemetry */}
+                  <div dir="ltr" className="grid grid-cols-2 gap-2 font-mono text-[9px]">
+                    <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
+                      <div className="text-sky-200/60">TOR STATE</div>
+                      <div className="text-ok font-bold mt-0.5">
+                        {ghostRelayRunning ? "Onion Published" : "Stopped (0x0)"}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
+                      <div className="text-sky-200/60">RAM QUEUE</div>
+                      <div className="text-[#F5A623] font-bold mt-0.5">
+                        {ghostRelayRunning ? "12 msgs · 1.4/64 MB" : "0 msgs · 0/64 MB"}
+                      </div>
+                    </div>
                   </div>
                 </motion.div>
               )}

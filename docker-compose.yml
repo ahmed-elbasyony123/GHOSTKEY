@@ -1,0 +1,26 @@
+services:
+  ghostkey-relay:
+    build: ./server
+    container_name: ghostkey-relay
+    restart: unless-stopped
+    # No clearnet ports exposed — reachable exclusively via Tor v3 Hidden Service.
+    environment:
+      HOST: "127.0.0.1"
+      PORT: "8765"
+      GK_SERVE_WEB_UI: "0"
+      GK_ONION_HOSTNAME_FILE: "/var/lib/tor/hidden_service/hostname"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/tor/data
+    volumes:
+      # Persist ONLY the Tor v3 hidden service keys/hostname; all mailboxes remain strictly in RAM.
+      - ghostkey_hidden_service:/var/lib/tor/hidden_service
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+
+volumes:
+  ghostkey_hidden_service:

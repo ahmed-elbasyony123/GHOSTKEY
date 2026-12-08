@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- Zero external scripts, fonts, styles or images: everything is served by this relay. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http: https: ws: wss:; base-uri 'none'; form-action 'none'; object-src 'none'">
     <meta name="referrer" content="no-referrer">
     <title>GhostKey</title>
     <link rel="stylesheet" href="app.css">
@@ -23,6 +23,7 @@
                 <button id="theme-btn" class="icon-pill" type="button" title="Light / Dark">Dark</button>
                 <button id="lang-btn" class="icon-pill" type="button" title="English / العربية">AR</button>
                 <button id="privacy-btn" class="icon-pill" type="button" title="Blur on unfocus & anti-print shield">Shield: On</button>
+                <button id="relay-trust-btn" class="icon-pill" type="button" title="Relay Trust Disclosure">Relay Trust</button>
                 <button id="toggle-logs-btn" class="icon-pill" type="button" title="Activity Log">Log</button>
                 <button id="panic-btn" class="btn danger small" type="button" title="Drop keys, messages and connections from this tab">Wipe</button>
             </div>
@@ -41,7 +42,7 @@
             <div id="contact-requests-banner" class="requests-banner hidden"></div>
             <div id="chat-list" class="chat-list"></div>
             <div id="peer-summary" class="peer-summary none">No peer key saved yet.</div>
-            <textarea id="peer-key-input" class="key-box" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste OpenPGP public key or Contact Card JSON..."></textarea>
+            <textarea id="peer-key-input" class="key-box" dir="ltr" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste OpenPGP public key or Contact Card JSON..."></textarea>
             <div class="row">
                 <button id="save-peer-btn" class="btn small flex1" type="button">Save Contact</button>
                 <button id="quick-pair-btn" class="btn small ghost" type="button">Quick Pair (5m)</button>
@@ -58,6 +59,27 @@
                 <span>
                     <strong id="allow-unverified-title">Allow unverified messages</strong>
                     <small id="allow-unverified-description">Read and reply to text and media from pending contact requests.</small>
+                </span>
+            </label>
+            <label class="request-setting">
+                <input id="e2ee-receipts-toggle" type="checkbox" checked>
+                <span>
+                    <strong id="e2ee-receipts-title">E2EE delivery receipts</strong>
+                    <small id="e2ee-receipts-description">Send and verify signed end-to-end delivery receipts for accepted contacts.</small>
+                </span>
+            </label>
+            <div id="relay-api-label" class="label">Primary Relay API Endpoint</div>
+            <div class="row compact">
+                <input type="text" id="relay-api-input" class="text-input flex1" dir="ltr" placeholder="ghostkey://relay?... or http://...onion" autocomplete="off" spellcheck="false">
+                <button id="relay-api-apply-btn" class="btn small ghost" type="button">Use Relay</button>
+            </div>
+            <div id="backup-relay-label" class="label">Backup Relay URL (optional)</div>
+            <input type="text" id="backup-relay-input" class="text-input" dir="ltr" placeholder="https://backup.example.onion" autocomplete="off" spellcheck="false">
+            <label class="request-setting">
+                <input id="split-routing-toggle" type="checkbox">
+                <span>
+                    <strong id="split-routing-title">Split-routing (dual send)</strong>
+                    <small id="split-routing-description">Send outgoing ciphertexts to both primary and backup relays simultaneously.</small>
                 </span>
             </label>
             <div id="message-requests-title" class="label">Message Requests</div>
@@ -84,11 +106,11 @@
             </div>
 
             <div id="fp-label" class="label">Fingerprint</div>
-            <div id="my-fingerprint" class="mono-box">Generating keys...</div>
+            <div id="my-fingerprint" class="mono-box" dir="ltr">Generating keys...</div>
             <div id="dropid-label" class="label">Drop-ID</div>
-            <div id="my-dropid" class="mono-box small-text">-</div>
+            <div id="my-dropid" class="mono-box small-text" dir="ltr">-</div>
             <div id="pubkey-label" class="label">Public Key / Contact Card</div>
-            <textarea id="my-pubkey" class="key-box" readonly rows="3" spellcheck="false" autocomplete="off"></textarea>
+            <textarea id="my-pubkey" class="key-box" dir="ltr" readonly rows="3" spellcheck="false" autocomplete="off"></textarea>
 
             <div class="row wrap">
                 <button id="copy-key-btn" class="btn small" type="button">Copy Key</button>
@@ -130,8 +152,22 @@
             </div>
         </header>
 
+        <div id="untrusted-web-banner" class="untrusted-banner hidden">
+            <span id="untrusted-web-text">UNTRUSTED RELAY WEB UI: You loaded this Web Console from a third-party host. A modified relay could alter JavaScript to intercept keys or plaintext.</span>
+            <button id="untrusted-trust-btn" class="btn small ghost" type="button">Relay Trust</button>
+        </div>
+
         <div id="key-warning-banner" class="warning-banner hidden">
-            KEY CHANGED WARNING: This peer's fingerprint changed or failed signature check. Verify Safety Code before trusting!
+            <span id="key-warning-text">KEY CHANGED WARNING: This peer's fingerprint changed or failed signature check. Verify Safety Code before trusting!</span>
+            <div class="row compact">
+                <button id="key-warning-verify-btn" class="btn small" type="button">Verify Safety Code</button>
+                <button id="key-warning-ack-btn" class="btn small ghost" type="button">Acknowledge</button>
+            </div>
+        </div>
+
+        <div id="unverified-contact-banner" class="unverified-banner hidden">
+            <span id="unverified-contact-text">Safety Number not verified yet. Compare codes out-of-band before trusting this key.</span>
+            <button id="unverified-verify-btn" class="btn small ghost" type="button">Verify Safety Code</button>
         </div>
 
         <div id="messages-container"></div>
@@ -215,6 +251,10 @@
         <div class="modal-head"><span id="safety-modal-title">Safety Code</span><button id="safety-close-x" class="link-btn" type="button">close</button></div>
         <p id="safety-modal-hint" class="hint">Compare these 30 digits with your peer over a trusted channel (phone call or in person). If they differ, do not trust the key.</p>
         <div id="safety-code-digits" class="mono-box center big">-</div>
+        <label id="safety-verify-row" class="request-setting hidden">
+            <input id="safety-verify-checkbox" type="checkbox">
+            <span><strong id="safety-verify-label">Mark this contact as verified</strong></span>
+        </label>
         <div class="row end"><button id="safety-close" class="btn small" type="button">Close</button></div>
     </div>
 </div>
@@ -273,7 +313,7 @@
                 <div class="label">Short Code</div>
                 <div id="rv-code-display" class="mono-box center big">-</div>
                 <div class="label">Invite Link (#fragment stays offline)</div>
-                <input type="text" id="rv-link-display" class="text-input mono-box" readonly spellcheck="false" autocomplete="off">
+                <input type="text" id="rv-link-display" class="text-input mono-box" dir="ltr" readonly spellcheck="false" autocomplete="off">
                 <div id="rv-countdown" class="hint"></div>
                 <div class="row wrap">
                     <button id="rv-copy-link-btn" class="btn small flex1" type="button">Copy Link</button>
@@ -316,6 +356,46 @@
         <div id="backup-error" class="error-text hidden"></div>
         <div class="row end">
             <button id="backup-submit" class="btn small" type="button">Continue</button>
+        </div>
+    </div>
+</div>
+
+<div id="relay-trust-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="relay-trust-title">
+    <div class="modal-card">
+        <div class="modal-head">
+            <span id="relay-trust-title">Relay Trust &amp; Zero-Trust Disclosure</span>
+            <button id="relay-trust-close-x" class="link-btn" type="button">close</button>
+        </div>
+        <p id="relay-trust-hint" class="hint">Relays are untrusted blind mailboxes. Verify the reported server build hash against official release checksums.</p>
+        <div class="trust-meta-list">
+            <div class="label" id="relay-trust-active-label">Active Relay</div>
+            <div id="relay-trust-active-val" class="mono-box small-text" dir="ltr">-</div>
+            <div class="label" id="relay-trust-backup-label">Backup Relay</div>
+            <div id="relay-trust-backup-val" class="mono-box small-text" dir="ltr">-</div>
+            <div class="label" id="relay-trust-hash-label">Relay Build SHA-256</div>
+            <div id="relay-trust-hash-val" class="mono-box small-text" dir="ltr">-</div>
+            <div class="row wrap">
+                <div class="flex1">
+                    <div class="label" id="relay-trust-ram-label">RAM-Only Mailboxes</div>
+                    <div id="relay-trust-ram-val" class="mono-box small-text">-</div>
+                </div>
+                <div class="flex1">
+                    <div class="label" id="relay-trust-webui-label">Relay Web UI Serving</div>
+                    <div id="relay-trust-webui-val" class="mono-box small-text">-</div>
+                </div>
+            </div>
+        </div>
+        <div class="trust-box can">
+            <strong id="relay-trust-can-title">What a relay CAN observe</strong>
+            <pre id="relay-trust-can-body" class="trust-pre"></pre>
+        </div>
+        <div class="trust-box cannot">
+            <strong id="relay-trust-cannot-title">What a relay CANNOT observe</strong>
+            <pre id="relay-trust-cannot-body" class="trust-pre"></pre>
+        </div>
+        <div class="row end">
+            <button id="relay-trust-refresh-btn" class="btn small ghost" type="button">Refresh</button>
+            <button id="relay-trust-close" class="btn small" type="button">Close</button>
         </div>
     </div>
 </div>

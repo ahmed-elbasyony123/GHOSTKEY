@@ -1,0 +1,64 @@
+name: ghostkey-relay
+
+services:
+  ghostkey-relay:
+    build: ../../server
+    image: ghcr.io/ahmed-elbasyony123/ghostkey-relay:2.2.0
+    container_name: ghostkey-relay
+    restart: unless-stopped
+    # Zero clearnet ports exposed — reachable exclusively via Tor v3 Hidden Service.
+    environment:
+      HOST: "127.0.0.1"
+      PORT: "8765"
+      GK_SERVE_WEB_UI: "0"
+      GK_ONION_HOSTNAME_FILE: "/var/lib/tor/hidden_service/hostname"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/tor/data
+    volumes:
+      # Persist ONLY the Tor v3 hidden service keys/hostname; mailboxes stay strictly in RAM.
+      - /DATA/AppData/ghostkey-relay/hidden_service:/var/lib/tor/hidden_service
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    x-casaos:
+      envs:
+        - container: GK_SERVE_WEB_UI
+          description:
+            en_us: "0 = API-only hardened relay (recommended); 1 = also serve Web Console"
+        - container: GK_MAX_TOTAL_BYTES
+          description:
+            en_us: "Maximum volatile RAM queue budget in bytes (default 536870912 = 512 MiB)"
+      volumes:
+        - container: /var/lib/tor/hidden_service
+          description:
+            en_us: "Persistent Tor v3 onion key/hostname directory (no message payloads are stored here)"
+      tips:
+        before_install:
+          en_us: >-
+            GhostKey Relay exposes zero clearnet ports and communicates solely over Tor v3.
+            After installation, open container logs to view or scan your .onion QR code.
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+    - arm
+  main: ghostkey-relay
+  author: GhostKey
+  category: Network
+  developer: GhostKey
+  title:
+    en_us: GhostKey Blind Relay
+  tagline:
+    en_us: Private RAM-only Tor v3 relay for GhostKey E2EE messaging
+  description:
+    en_us: >-
+      Self-hosted GhostKey Wire Protocol v2 blind relay with bundled hardened Tor v3
+      Hidden Service (PoW DoS defense enabled, SocksPort disabled, RAM-only mailboxes).
+      View container logs after startup to scan the onboarding QR code in GhostKey Android.
+  project_url: https://www.owly.software
+  store_app_id: ghostkey-relay

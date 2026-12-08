@@ -12,7 +12,7 @@ import { buildAppPairLink, buildWebPairLink, extractQuickPairCode } from "@/lib/
 export default function PairPage() {
   const { t } = useSite();
   const [rawInput, setRawInput] = useState("");
-  const [qrSvg, setQrSvg] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
   const [copiedWeb, setCopiedWeb] = useState(false);
 
   const hasInput = rawInput.trim().length > 0;
@@ -20,17 +20,16 @@ export default function PairPage() {
 
   useEffect(() => {
     if (!validCode) {
-      setQrSvg("");
+      setQrDataUrl("");
       return;
     }
-    QRCode.toString(buildAppPairLink(validCode), {
-      type: "svg",
+    QRCode.toDataURL(buildAppPairLink(validCode), {
       margin: 1,
       width: 176,
       color: { dark: "#08131E", light: "#FFFFFF" },
     })
-      .then(setQrSvg)
-      .catch(() => setQrSvg(""));
+      .then((url) => setQrDataUrl(url.startsWith("data:image/png;base64,") ? url : ""))
+      .catch(() => setQrDataUrl(""));
   }, [validCode]);
 
   const copyWebLink = async () => {
@@ -132,11 +131,17 @@ export default function PairPage() {
               </div>
 
               <div className="md:col-span-4 flex flex-col items-center gap-2">
-                {qrSvg && (
-                  <div
-                    className="p-3 bg-white rounded-2xl border border-border shadow-sm"
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
+                {qrDataUrl && (
+                  <div className="p-3 bg-white rounded-2xl border border-border shadow-sm">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrDataUrl}
+                      alt={t.pairPage.qrCaption}
+                      width={176}
+                      height={176}
+                      className="block rounded-lg"
+                    />
+                  </div>
                 )}
                 <span className="text-[11px] text-muted text-center">{t.pairPage.qrCaption}</span>
               </div>

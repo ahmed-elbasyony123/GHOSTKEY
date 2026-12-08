@@ -10,6 +10,11 @@ import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal class KeyMismatchException(
+    val existingDropId: String,
+    message: String
+) : SecurityException(message)
+
 /**
  * Vault coordinating local PGP identity, E2EE profile picture, contacts (with key-change warning),
  * group membership / key rotation, and passphrase-encrypted identity backups.
@@ -38,11 +43,15 @@ internal class IdentityAndContactsVault(
         val idx = contacts.indexOfFirst { it.dropId == incoming.dropId }
         if (idx < 0) return contacts + incoming
         val existing = contacts[idx]
-        val fpChanged = existing.fingerprint.isNotBlank() &&
-            incoming.fingerprint.isNotBlank() &&
-            !existing.fingerprint.equals(incoming.fingerprint, ignoreCase = true)
+        val existingFp = existing.fingerprint.replace(" ", "").trim()
+        val incomingFp = incoming.fingerprint.replace(" ", "").trim()
+        val fpChanged = (existingFp.isNotBlank() && incomingFp.isNotBlank() &&
+            !existingFp.equals(incomingFp, ignoreCase = true)) ||
+            (existingFp.isBlank() && incomingFp.isBlank() &&
+                existing.publicKeyArmored.isNotBlank() && incoming.publicKeyArmored.isNotBlank() &&
+                existing.publicKeyArmored.trim() != incoming.publicKeyArmored.trim())
         val merged = incoming.copy(
-            isVerified = if (fpChanged) false else incoming.isVerified,
+            isVerified = if (fpChanged) false else (existing.isVerified || incoming.isVerified),
             keyChangedWarning = existing.keyChangedWarning || fpChanged,
             avatarBase64 = incoming.avatarBase64 ?: existing.avatarBase64,
             avatarHash = incoming.avatarHash ?: existing.avatarHash,
@@ -96,7 +105,19 @@ internal class IdentityAndContactsVault(
         if (info.dropId.isNullOrBlank() || info.dropId != cleanDropId) {
             return Result.failure(SecurityException("Security warning: Introduced Drop-ID does not match key!"))
         }
-        if (contacts.any { it.dropId == cleanDropId || it.fingerprint == info.fingerprint }) {
+        val existingByDrop = contacts.firstOrNull { it.dropId == cleanDropId }
+        if (existingByDrop != null) {
+            if (!existingByDrop.fingerprint.equals(info.fingerprint, ignoreCase = true)) {
+                return Result.failure(
+                    KeyMismatchException(
+                        existingByDrop.dropId,
+                        "Security warning: Introduced key fingerprint changed for ${existingByDrop.alias}!"
+                    )
+                )
+            }
+            return Result.failure(IllegalStateException("Contact already exists in your address book"))
+        }
+        if (contacts.any { it.fingerprint.equals(info.fingerprint, ignoreCase = true) }) {
             return Result.failure(IllegalStateException("Contact already exists in your address book"))
         }
         val cleanAlias = GhostKeyUtils.sanitizeAlias(alias)

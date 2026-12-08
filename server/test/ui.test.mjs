@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { getMessageReactions, getPollResults, renderBubble, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, renderDeliveryStatus, shouldWarnUntrustedWebHost, parseRelayImportInput, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const doc = dom.window.document;
@@ -193,4 +193,77 @@ test('reactions aggregate per verified sender, clear on empty emoji, and render 
         { id: 'r5', isOutgoing: true, timestamp: 5, payload: { type: 'reaction', targetMsgId: wireId, emoji: '' } }
     ], targetMsg);
     assert.deepEqual(cleared, [{ emoji: '❤️', count: 1, reactedByMe: false }]);
+});
+
+test('E2EE delivery status badges render single vs double checkmarks safely without active content', () => {
+    const sent = render({ type: 'text', text: 'out1' }, { isOutgoing: true, deliveryState: 'SENT_TO_RELAY' });
+    assertNoActiveContent(sent);
+    assert.equal(sent.querySelector('.delivery-badge.relay')?.textContent, '✓');
+
+    const e2ee = render({ type: 'text', text: 'out2' }, { isOutgoing: true, deliveryState: 'DELIVERED_E2EE' });
+    assertNoActiveContent(e2ee);
+    assert.equal(e2ee.querySelector('.delivery-badge.e2ee')?.textContent, '✓✓');
+
+    const failed = render({ type: 'text', text: 'out3' }, { isOutgoing: true, deliveryState: 'FAILED' });
+    assertNoActiveContent(failed);
+    assert.equal(failed.querySelector('.delivery-badge.failed')?.textContent, '!');
+
+    assert.equal(renderDeliveryStatus(doc, { isOutgoing: false, deliveryState: 'DELIVERED_E2EE' }), null);
+});
+
+test('shouldWarnUntrustedWebHost flags remote hosts and exempts loopback and file bundles', () => {
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'http:', hostname: '127.0.0.1' }), false);
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'http:', hostname: 'localhost' }), false);
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'http:', hostname: '[::1]' }), false);
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'file:', hostname: '' }), false);
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'https:', hostname: 'relay.example.com' }), true);
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'http:', hostname: 'ghostkeyxyz123.onion' }), true);
+    assert.equal(shouldWarnUntrustedWebHost({ protocol: 'http:', hostname: '192.168.1.42' }), true);
+});
+
+test('parseRelayImportInput matches GhostKey & Ghost Relay deep links, owly universal links, and security rules', () => {
+    const validOnion = 'a2b3c4d5e6f7g2h3i4j5k6l7m2n3o4p5q6r7s2t3u4v5w6x7y2z3a2b3.onion';
+    const backupOnion = 'z7y6x5w4v3u2t7s6r5q4p3o2n7m6l5k4j3i2h7g6f5e4d3c2b7a6z7y6.onion';
+
+    // Exact Ghost Relay Companion deep link (Tor v3 .onion)
+    assert.deepEqual(
+        parseRelayImportInput(`ghostkey://relay?url=http%3A%2F%2F${validOnion}&name=Ghost%20Relay`),
+        { primaryUrl: `http://${validOnion}`, backupUrl: null, label: 'Ghost Relay', isOnion: true }
+    );
+
+    // Exact Ghost Relay Companion deep link (Loopback)
+    assert.deepEqual(
+        parseRelayImportInput('ghostkey://relay?url=http%3A%2F%2F127.0.0.1%3A8765&name=Ghost%20Relay'),
+        { primaryUrl: 'http://127.0.0.1:8765', backupUrl: null, label: 'Ghost Relay', isOnion: false }
+    );
+
+    // Owly universal link with backup and name
+    assert.deepEqual(
+        parseRelayImportInput(`https://www.owly.software/#relay=http%3A%2F%2F${validOnion}&backup=http%3A%2F%2F${backupOnion}&name=Home%20Relay`),
+        { primaryUrl: `http://${validOnion}`, backupUrl: `http://${backupOnion}`, label: 'Home Relay', isOnion: true }
+    );
+
+    // Bare v3 .onion and HTTPS clearnet
+    assert.deepEqual(
+        parseRelayImportInput(validOnion),
+        { primaryUrl: `http://${validOnion}`, backupUrl: null, label: null, isOnion: true }
+    );
+    assert.deepEqual(
+        parseRelayImportInput('https://relay.example.com:8443/'),
+        { primaryUrl: 'https://relay.example.com:8443', backupUrl: null, label: null, isOnion: false }
+    );
+
+    // Rejects insecure clearnet HTTP, userinfo, invalid .onion, CRLF, dangerous schemes
+    assert.equal(parseRelayImportInput('http://relay.example.com'), null);
+    assert.equal(parseRelayImportInput(`http://user:pass@${validOnion}`), null);
+    assert.equal(parseRelayImportInput('http://short.onion'), null);
+    assert.equal(parseRelayImportInput('javascript:alert(1)'), null);
+    assert.equal(parseRelayImportInput(`ghostkey://relay?url=http%3A%2F%2F${validOnion}%0d%0a`), null);
+    assert.equal(parseRelayImportInput('https://relay.example.com/../etc/passwd'), null);
+    assert.equal(parseRelayImportInput('http://10.0.2.2:8765'), null);
+    assert.equal(parseRelayImportInput('https://0.0.0.0:8443'), null);
+    assert.equal(parseRelayImportInput('http://0177.0.0.1:8765'), null);
+    assert.equal(parseRelayImportInput('http://127.0.0.1.attacker.com:8765'), null);
+    assert.equal(parseRelayImportInput('http://localhost.evil.com:8765'), null);
+    assert.equal(parseRelayImportInput('http://[::ffff:127.0.0.1]:8765'), null);
 });

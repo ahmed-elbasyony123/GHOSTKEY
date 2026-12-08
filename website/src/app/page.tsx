@@ -1,17 +1,23 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  ArrowRight,
   Bluetooth,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   Flame,
+  Info,
   KeyRound,
   Lock,
   Mic,
   QrCode,
+  RefreshCw,
+  Server,
   Shield,
   ShieldCheck,
   Smartphone,
@@ -27,6 +33,8 @@ import { GITHUB_REPO_URL } from "@/lib/i18n";
 const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   arti: Shield,
   crypto: KeyRound,
+  antireplay: RefreshCw,
+  selfhost: Server,
   quickpair: QrCode,
   physical: Flame,
   mesh: Bluetooth,
@@ -36,6 +44,17 @@ const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
 export default function HomePage() {
   const { t, lang } = useSite();
   const isAr = lang === "ar";
+  const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
+
+  const copyCommand = async (id: string, cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCardId(id);
+      setTimeout(() => setCopiedCardId(null), 1600);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div className="bg-cipher-grid">
@@ -102,6 +121,16 @@ export default function HomePage() {
                 >
                   <QrCode className="w-4 h-4 text-owly-gold" />
                   <span>{t.hero.ctaPair}</span>
+                </Link>
+              </motion.div>
+
+              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
+                <Link
+                  href="/relay/"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm bg-surface/60 border border-border hover:border-ok text-text transition-colors"
+                >
+                  <Server className="w-4 h-4 text-ok" />
+                  <span>{t.hero.ctaRelay}</span>
                 </Link>
               </motion.div>
             </div>
@@ -205,6 +234,104 @@ export default function HomePage() {
         </RevealBlock>
 
         <UnifiedSecurityStage />
+      </section>
+
+      {/* SELF-HOST OR GO ZERO-SERVER (GHOST RELAY) */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-8">
+        <RevealBlock className="max-w-3xl space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ok">
+            <Server className="w-3.5 h-3.5" />
+            <span>{t.selfHostSection.tag}</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
+            {t.selfHostSection.title}
+          </h2>
+          <p className="text-sm text-muted leading-relaxed">{t.selfHostSection.sub}</p>
+        </RevealBlock>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {t.selfHostSection.cards.map((card, idx) => (
+            <SpotlightCard key={card.id} delay={idx * 0.06} className="p-7 flex flex-col justify-between gap-5">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                      card.id === "docker"
+                        ? "bg-accent-soft text-accent"
+                        : "bg-ok/15 text-ok"
+                    }`}
+                  >
+                    {card.badge}
+                  </span>
+                  {card.id === "docker" ? (
+                    <Server className="w-5 h-5 text-accent" />
+                  ) : (
+                    <Smartphone className="w-5 h-5 text-ok" />
+                  )}
+                </div>
+
+                <h3 className="text-lg sm:text-xl font-extrabold text-text">{card.title}</h3>
+                <p className="text-xs sm:text-sm text-muted leading-relaxed">{card.desc}</p>
+
+                <ul className="space-y-2 text-xs text-muted">
+                  {card.bullets.map((b) => (
+                    <li key={b} className="flex items-start gap-2">
+                      <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => copyCommand(card.id, card.command)}
+                    aria-label="Copy command"
+                    className="absolute top-2.5 end-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25"
+                  >
+                    {copiedCardId === card.id ? (
+                      <Check className="w-3 h-3 text-ok" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                  </button>
+                  <pre
+                    dir="ltr"
+                    className="rounded-xl bg-[#08131E] text-sky-200 border border-[#253444] px-3.5 py-3 pe-12 font-mono text-[11px] overflow-x-auto"
+                  >
+                    {card.command}
+                  </pre>
+                </div>
+              </div>
+
+              <Link
+                href={card.ctaHref}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+              >
+                <span>{card.ctaLabel}</span>
+                <ArrowRight className={`w-4 h-4 text-accent ${isAr ? "rotate-180" : ""}`} />
+              </Link>
+            </SpotlightCard>
+          ))}
+        </div>
+
+        {/* Phase 3 Briar-Style P2P Feasibility Note */}
+        <RevealBlock className="rounded-3xl bg-surface/80 border border-border p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 max-w-4xl">
+            <Info className="w-5 h-5 text-owly-gold shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold text-text">{t.selfHostSection.p2pNoteTitle}</h3>
+              <p className="text-xs text-muted leading-relaxed">{t.selfHostSection.p2pNoteDesc}</p>
+            </div>
+          </div>
+          <Link
+            href="/docs/#p2p-study"
+            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-bg border border-border hover:border-accent text-accent transition-colors"
+          >
+            <span>{t.selfHostSection.p2pNoteLink}</span>
+            <ArrowRight className={`w-3.5 h-3.5 ${isAr ? "rotate-180" : ""}`} />
+          </Link>
+        </RevealBlock>
       </section>
 
       {/* FINAL CTA BANNER */}

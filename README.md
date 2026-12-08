@@ -14,6 +14,7 @@
 > - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker with shimmer placeholders and caption composer, clickable-breadcrumb in-app File Browser with type filters, thumb-zone in-app Camera (flash, tap-to-focus ring, photo review & zero-overwrite temp shredding), and multi-media `HorizontalPager` fullscreen viewer with up/down swipe-to-dismiss, double-tap zoom, and `±5s` video seek.
 > - **In-Chat Polls, Reactions & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`), react to messages (`reaction`) via long-press quick bar or tap-to-toggle chips across Android and Web, plus private local **Saved Messages** (Self Chat).
 > - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, compact Contact Requests review sheet with optional unverified message preview (`allowUnverifiedMessages`), Owly-branded QR Identity Pass, and optional scrambled Lock Screen keypad.
+> - **Zero-Trust Relay Hardening (Phase 1):** API-only hardened relay mode (`GK_SERVE_WEB_UI=0`), deterministic `/api/v2/relay-info` `buildSha256`, offline SHA-384 SRI Web Console bundle (`npm run build:web-bundle`) with untrusted-host warning banner, Safety Number verification & key-change alerts, `AntiReplayTracker` + signed E2EE delivery receipts (`✓✓`), multi-relay failover/split routing, and Relay Trust disclosure UI.
 > - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings are maintained in `fastlane/metadata/android/`; until listed on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
 ---
@@ -107,23 +108,35 @@ flowchart TD
 │       └── deploy-server.yml    # CD: Auto-deploy relay to onion host on push to main
 │
 ├── fastlane/metadata/android/   # F-Droid store metadata & changelogs (EN + AR)
-├── metadata/com.ghostkey.app.yml # F-Droid build recipe
+├── metadata/
+│   ├── com.ghostkey.app.yml     # F-Droid build recipe (GhostKey)
+│   └── com.ghostkey.relay.yml   # F-Droid build recipe (Ghost Relay companion)
+│
+├── docker-compose.yml           # Hardened 1-click Docker + Tor v3 Onion Relay (zero clearnet ports)
+├── deploy/                      # One-click self-hosting templates (Umbrel, Start9, CasaOS, Cloud-Init, Terraform)
 │
 ├── server/                      # Blind Relay Server (Node.js + WebSockets)
+│   ├── Dockerfile               # Minimal Node 22 Alpine + hardened Tor v3 image (non-root)
+│   ├── docker-entrypoint.sh     # Tor v3 startup, hostname wait, QR onboarding & signal handling
 │   ├── server.js                # Ephemeral, zero-log in-memory relay (v2 protocol)
 │   ├── lib/
-│   │   ├── config.js            # Tunable limits (drops, TTL, rate limits, rendezvous)
-│   │   ├── httpRoutes.js        # REST API: send, inbox, ack, rendezvous, static files
+│   │   ├── buildInfo.js         # Deterministic SHA-256 build hash over server source files
+│   │   ├── config.js            # Tunable limits (drops, TTL, rate limits, rendezvous, Web UI toggle)
+│   │   ├── httpRoutes.js        # REST API: send, inbox, ack, relay-info, rendezvous, static files
 │   │   ├── mailboxStore.js      # RAM mailbox store with GC & rendezvous slots
+│   │   ├── terminalQr.js        # Zero-dependency ISO 18004 terminal QR & relay onboarding links
 │   │   └── wsHub.js             # WebSocket hub: subscribe, push, ACK, heartbeat
+│   ├── scripts/
+│   │   └── build-web-bundle.mjs # Generates offline SHA-384 SRI bundle (dist-web/) & relay-checksums.json
 │   ├── public/                  # Web Console (OpenPGP.js, zero CDNs, XSS-hardened)
-│   │   ├── index.html           # Web UI: chat, Quick Pair modal, polls, requests inbox
-│   │   ├── app.js               # UI logic, rendezvous, polls, Saved Messages, requests
+│   │   ├── index.html           # Web UI: chat, Quick Pair modal, polls, Relay Trust disclosure
+│   │   ├── app.js               # UI logic, anti-replay, receipts, failover routing, Saved Messages
 │   │   ├── app.css              # Dark/light theme styles
-│   │   ├── ghostkey-core.mjs    # Crypto: OpenPGP, Wire v2, rendezvous seal/open
-│   │   ├── ghostkey-ui.mjs      # Rendering: chat bubbles, polls, media, signatures
+│   │   ├── ghostkey-core.mjs    # Crypto: OpenPGP, Wire v2 (seq/receipt), AntiReplayTracker, rendezvous
+│   │   ├── ghostkey-ui.mjs      # Rendering: bubbles, receipts, polls, media, signatures, host checks
 │   │   └── ghostkey-i18n.mjs    # Bilingual strings (EN + AR)
-│   ├── test/                    # 45 automated tests (relay, crypto, UI, e2e)
+│   ├── relay-checksums.json     # Deterministic SHA-256 server & Web Console checksum manifest
+│   ├── test/                    # 57 automated tests (relay, crypto, UI, QR, e2e)
 │   ├── torrc                    # Tor v3 Onion Service config template
 │   └── package.json
 │
@@ -142,7 +155,8 @@ flowchart TD
 │   │   ├── crypto/
 │   │   │   ├── StandalonePgpEngine.kt  # Ed25519/X25519 OpenPGP (LRU cache)
 │   │   │   ├── GroupCrypto.kt          # AES-256-GCM group encryption with AAD
-│   │   │   ├── WireFormat.kt           # Wire protocol v2 (text, media, polls, requests)
+│   │   │   ├── AntiReplayTracker.kt    # Bounded LRU msgId replay rejection & seq gap tracking
+│   │   │   ├── WireFormat.kt           # Wire protocol v2 (text, media, polls, receipts, requests)
 │   │   │   ├── InPersonPairing.kt      # QR code generation/scanning + SAS
 │   │   │   └── RendezvousPairing.kt    # Quick Pair link/code crypto (`owly.software`)
 │   │   ├── data/
@@ -154,7 +168,8 @@ flowchart TD
 │   │   │   └── MessageContent.kt       # Typed sealed interface for all content
 │   │   ├── net/
 │   │   │   ├── ArtiTorManager.kt       # Arti Rust engine lifecycle (JNI)
-│   │   │   ├── TorRelayClient.kt       # HTTP + WebSocket relay client
+│   │   │   ├── RelayImportParser.kt    # Strict ghostkey://relay & owly.software/#relay parser
+│   │   │   ├── TorRelayClient.kt       # HTTP + WebSocket relay client + live handshake probe & failover
 │   │   │   ├── LocalLanMesh.kt         # Wi-Fi LAN peer discovery & messaging
 │   │   │   └── mesh/                   # BLE Mesh engine + Wi-Fi Direct P2P
 │   │   ├── media/                      # MediaSanitizer (strip EXIF, etc.)
@@ -165,14 +180,20 @@ flowchart TD
 │   │   └── ui/
 │   │       ├── motion/                 # GhostMotion: Spring physics, GhostHaptics (tap/tick/detent/scrubTick), GhostBitmapCache & Shimmer
 │   │       ├── screens/                # Chats (swipe actions, speed-dial), Chat (wallpaper, context menu, date pills), AttachmentPicker, InAppFileBrowser, InAppCamera, MediaViewer, Settings, Profile, Lock, Onboarding
-│   │       ├── dialogs/                # GhostModalSheet & GhostDialogCard sheets: MyQrIdentity, PairContact, QuickPair, SecurityStatus, CreateGroup, OfflineShare, KeyDialogs
+│   │       ├── dialogs/                # GhostModalSheet & GhostDialogCard sheets: MyQrIdentity, PairContact, QuickPair, ImportRelay, SecurityStatus, CreateGroup, OfflineShare, KeyDialogs
 │   │       ├── components/             # OwlyMascot, MessageBubble (tails & albums), AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad (LTR-locked + scramble)
 │   │       ├── theme/                  # Light/Dark GhostKeyPalette, frosted overlays, GhostSpacing & TabularMono
 │   │       └── strings/Strings.kt      # 100% bilingual EN + AR (RTL) strings
-│   ├── app/src/test/                   # 9 Kotlin test suites
+│   ├── app/src/test/                   # 11 Kotlin test suites
+│   ├── ghost-relay/                    # Companion Android App (com.ghostkey.relay): RAM-only Wire v2 loopback HTTP/WS server + Owly UI + 3 Kotlin test suites
 │   └── build.gradle.kts                # Release signing + CI versionCode injection
 │
-├── docs/ARCHITECTURE.md         # Cryptographic architecture & threat model
+├── website/                     # owly.software (Next.js 15 bilingual EN/AR landing, #pair & #relay handlers, Security Labs)
+├── docs/
+│   ├── ARCHITECTURE.md          # Cryptographic architecture & threat model
+│   ├── ROADMAP.md               # Architectural initiatives & hardening phases
+│   ├── BRIAR_P2P_FEASIBILITY.md # Phase 3 Briar-style optional P2P feasibility study
+│   └── GHOST_RELAY_DESIGN.md    # Phase 4 Ghost Relay embedded architecture spec
 ├── LICENSE                      # MIT License
 ├── start-all.bat                # Windows launcher (Local Relay + Web Console)
 └── start-all.ps1                # PowerShell launcher
@@ -185,10 +206,15 @@ flowchart TD
 ### 1. Running the Blind Relay Server & Web Console
 
 ```bash
+# One-click hardened Docker + Tor v3 Onion Relay (zero clearnet ports, prints terminal QR):
+docker compose up -d && docker compose logs -f ghostkey-relay
+
+# Or run locally for development & tests:
 cd server
 npm install
-npm test    # Runs 45 automated unit, integration & e2e tests
-npm start   # Binds to 127.0.0.1:8765 (serves API + Web Console)
+npm test                  # Runs 57 automated unit, integration, QR & e2e tests
+npm run build:web-bundle  # Outputs standalone SRI-pinned Web Console to dist-web/ & relay-checksums.json
+GK_SERVE_WEB_UI=0 npm start  # Recommended hardened relay: API-only (or omit env var for dev API + Web Console on 127.0.0.1:8765)
 ```
 
 To run as a Tor Hidden Service:
@@ -262,14 +288,14 @@ flowchart LR
 Every push to `main` automatically:
 1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
 2. Builds Arti Tor engine (Rust → `libarti_mobile.so` for arm64-v8a, cached)
-3. Runs Kotlin unit tests (9 test suites: crypto, wire format, polls, reactions, contacts, mesh, utils, rendezvous, localization)
+3. Runs Kotlin unit tests (10 test suites: crypto, anti-replay, wire format, polls, reactions, contacts, mesh, utils, rendezvous, localization)
 4. Decodes the release keystore from GitHub Secrets
 5. Builds R8-shrunk release APK signed with a **stable RSA-4096 keystore**
 6. Auto-increments patch version / `versionCode` and publishes a GitHub Release
 
 ### Server Auto-Deploy
 Every push to `main` that changes `server/`:
-1. Runs 45 server tests (relay, crypto, web console, e2e)
+1. Runs 49 server tests (relay, crypto, web console, e2e)
 2. Syncs files to the production Tor onion host via SSH/rsync
 3. Installs production dependencies and restarts the relay service
 4. Verifies the relay is healthy (`/api/v2/ping`)
@@ -278,7 +304,7 @@ Every push to `main` that changes `server/`:
 
 ## 🌐 Wire Protocol v2
 
-All messages use a unified JSON envelope with version tagging and random padding:
+All messages use a unified JSON envelope with version tagging, optional monotonic `seq` ordering, and random padding:
 
 | Type | Description |
 |:---|:---|
@@ -287,6 +313,7 @@ All messages use a unified JSON envelope with version tagging and random padding
 | `poll` | Encrypted poll question with 2–10 options |
 | `poll_vote` | Signed poll vote linked to `pollId` and `optionId` |
 | `reaction` | Encrypted emoji reaction toggle on a message (`targetMsgId`, `emoji`) |
+| `receipt` | Signed E2EE delivery receipt (`receiptMsgId`, `receiptStatus: "delivered"`) |
 | `group_invite` | Group invitation (`groupDropId`, `sharedKey`, optional member roster) |
 | `group_control` | Key rotation (`key_rotate`) or leave notifications |
 | `introduction` | Third-party contact introduction with safety code |
@@ -315,12 +342,13 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 |:---|:---|:---|
 | **Transport Anonymity** | ✅ Implemented | Tor v3 Onion Routing with remote SOCKS5 DNS resolution. |
 | **Cryptography** | ✅ Hardened | Ed25519 + X25519, SEIPD/MDC integrity checks, AES-only ciphers, bounded LRU caches. |
-| **Relay Security** | ✅ Hardened | Random drop IDs, hashed read-tokens, ACK deletion, DoS limits, CSRF/CSWSH protection, Slowloris timeouts. |
+| **Relay Security** | ✅ Hardened | Random drop IDs, hashed read-tokens, ACK deletion, DoS limits, CSRF/CSWSH protection, Slowloris timeouts, `GK_SERVE_WEB_UI=0` API-only toggle, deterministic `/api/v2/relay-info` `buildSha256`, SRI Web bundle, multi-relay failover/split routing. |
+| **Replay & Key Hardening** | ✅ Implemented | `AntiReplayTracker` (`msgId` dedup + `seq` gap detection), signed E2EE delivery receipts (`✓✓`), unverified Safety Number banners, key-change alerts, Relay Trust disclosure UI. |
 | **Quick Pair & Requests** | ✅ Implemented | Zero-knowledge rendezvous (`owly.software`), PBKDF2 → AES-256-GCM, burn-after-reading, Message Requests gate. |
 | **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
-| **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity. |
-| **Testing** | ✅ 45/45 Server + 9 Android test suites | Automated CI on every push. |
+| **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity (mitigable via optional backup/split routing). |
+| **Testing** | ✅ 49/49 Server + 10 Android test suites | Automated CI on every push. |
 
 ---
 

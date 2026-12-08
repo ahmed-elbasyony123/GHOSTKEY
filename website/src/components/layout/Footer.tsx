@@ -56,6 +56,11 @@ export function Footer() {
               </Link>
             </li>
             <li>
+              <Link href="/relay/" className="text-text/85 hover:text-accent transition-colors">
+                {t.nav.relay}
+              </Link>
+            </li>
+            <li>
               <Link href="/docs/" className="text-text/85 hover:text-accent transition-colors">
                 {t.nav.docs}
               </Link>

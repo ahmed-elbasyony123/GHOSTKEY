@@ -9,10 +9,12 @@ export function SpotlightCard({
   children,
   className = "",
   delay = 0,
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
   delay?: number;
+  id?: string;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
 
@@ -26,6 +28,7 @@ export function SpotlightCard({
 
   return (
     <motion.div
+      id={id}
       ref={cardRef}
       onMouseMove={onMouseMove}
       initial={{ opacity: 0, y: 20 }}
@@ -92,13 +95,16 @@ export function RevealBlock({
   children,
   className = "",
   delay = 0,
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
   delay?: number;
+  id?: string;
 }) {
   return (
     <motion.div
+      id={id}
       initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.12 }}

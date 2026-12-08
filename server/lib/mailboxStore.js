@@ -9,6 +9,7 @@ class MailboxStore {
         this.unclaimedCount = 0;
         this.unclaimedBytes = 0;
         this.totalBytes = 0;
+        this.rendezvousBytes = 0;
         this.authFailures = new Map();
         this.activeSubscriptions = new Map();
         this.rendezvous = new Map();
@@ -119,8 +120,19 @@ class MailboxStore {
                 return { ok: false, reason: 'rate_limited' };
             }
             if (this.authFailures.size >= 10000) {
-                const oldestKey = this.authFailures.keys().next().value;
-                if (oldestKey) this.authFailures.delete(oldestKey);
+                for (const [k, v] of this.authFailures.entries()) {
+                    if (now > v.lockedUntil && (now - v.winStart) > 300000) {
+                        this.authFailures.delete(k);
+                    }
+                }
+                if (this.authFailures.size >= 10000) {
+                    let evictKey = null;
+                    for (const [k, v] of this.authFailures.entries()) {
+                        if (v.lockedUntil <= now) { evictKey = k; break; }
+                    }
+                    if (!evictKey) evictKey = this.authFailures.keys().next().value;
+                    if (evictKey) this.authFailures.delete(evictKey);
+                }
             }
             const rec = failRecord || { count: 0, winStart: now, lockedUntil: 0 };
             if (now - rec.winStart > 60000) { rec.winStart = now; rec.count = 0; }
@@ -172,7 +184,7 @@ class MailboxStore {
             }
         }
 
-        if (this.totalBytes + bytes > cfg.MAX_TOTAL_BYTES) {
+        if (this.totalBytes + this.rendezvousBytes + bytes > cfg.MAX_TOTAL_BYTES) {
             return { ok: false, status: 503, error: 'Relay at capacity' };
         }
         if ((!drop || !drop.claimed) && (this.unclaimedBytes + bytes > cfg.MAX_UNCLAIMED_BYTES)) {
@@ -215,12 +227,18 @@ class MailboxStore {
         if (existing && now < existing.expiresAt) {
             return { ok: false, status: 409, error: 'Rendezvous slot already exists' };
         }
-        if (existing) this.rendezvous.delete(slotId);
-        if (this.rendezvous.size >= cfg.MAX_RENDEZVOUS_SLOTS) {
+        if (existing) {
+            this.rendezvousBytes = Math.max(0, this.rendezvousBytes - (existing.bytes || 0));
+            this.rendezvous.delete(slotId);
+        }
+        const blobBytes = Buffer.byteLength(sealedBlob, 'utf8');
+        if (this.rendezvous.size >= cfg.MAX_RENDEZVOUS_SLOTS ||
+            this.totalBytes + this.rendezvousBytes + blobBytes > cfg.MAX_TOTAL_BYTES) {
             return { ok: false, status: 503, error: 'Server busy: rendezvous capacity reached' };
         }
         const expiresAt = now + ttlMs;
-        this.rendezvous.set(slotId, { sealedBlob, createdAt: now, expiresAt });
+        this.rendezvous.set(slotId, { sealedBlob, bytes: blobBytes, createdAt: now, expiresAt });
+        this.rendezvousBytes += blobBytes;
         return { ok: true, expiresAt };
     }
 
@@ -229,13 +247,17 @@ class MailboxStore {
         const entry = this.rendezvous.get(slotId);
         if (!entry) return null;
         this.rendezvous.delete(slotId);
+        this.rendezvousBytes = Math.max(0, this.rendezvousBytes - (entry.bytes || 0));
         if (now >= entry.expiresAt) return null;
         return entry;
     }
 
     purgeExpiredRendezvous(now) {
         for (const [slotId, entry] of this.rendezvous.entries()) {
-            if (now >= entry.expiresAt) this.rendezvous.delete(slotId);
+            if (now >= entry.expiresAt) {
+                this.rendezvous.delete(slotId);
+                this.rendezvousBytes = Math.max(0, this.rendezvousBytes - (entry.bytes || 0));
+            }
         }
     }
 

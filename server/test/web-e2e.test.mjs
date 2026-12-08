@@ -56,12 +56,13 @@ relay.stdout.on('data', (d) => { out += d; });
 relay.stderr.on('data', (d) => { out += d; });
 await waitFor(() => out.includes('listening'), 5000, 'relay start');
 
-function makeClient(name) {
-    const dom = new JSDOM(html, { url: `http://127.0.0.1:${port}/`, pretendToBeVisual: true });
+function makeClient(name, opts = {}) {
+    const dom = new JSDOM(html, { url: opts.url || `http://127.0.0.1:${port}/`, pretendToBeVisual: true });
     const win = dom.window;
     const app = startApp({
         document: win.document, window: win, openpgp, fetch: globalThis.fetch,
-        WebSocket: win.WebSocket, URL, Blob: NodeBlob, crypto: webcrypto, confirm: () => true
+        WebSocket: win.WebSocket, URL, Blob: NodeBlob, crypto: webcrypto,
+        confirm: opts.confirm || (() => true)
     });
     const doc = win.document;
     const c = {
@@ -393,4 +394,33 @@ test('5-minute rendezvous link & code pairing sends signed contact_request with 
     await waitFor(() => receiver.bubbles().some((b) => b.textContent.includes('paired via 5m link!')), 8000, 'receiver receives message');
     const b = receiver.bubbles().find((x) => x.textContent.includes('paired via 5m link!'));
     assert.match(b.querySelector('.sig-ok').textContent, /VERIFIED SIGNATURE/);
+
+    // Phase 1: E2EE signed delivery receipt upgrades sender's bubble to ✓✓ & unverified banner clears after verification
+    await waitFor(
+        () => sender.bubbles().some((x) => x.querySelector('.delivery-badge.e2ee')?.textContent === '✓✓'),
+        8000,
+        'sender receives E2EE delivery receipt'
+    );
+    assert.equal(sender.$('unverified-contact-banner').classList.contains('hidden'), false);
+    sender.$('unverified-verify-btn').click();
+    assert.equal(sender.$('safety-modal').classList.contains('hidden'), false);
+    sender.$('safety-verify-checkbox').checked = true;
+    sender.$('safety-verify-checkbox').dispatchEvent(new sender.win.Event('change', { bubbles: true }));
+    assert.equal(sender.$('unverified-contact-banner').classList.contains('hidden'), true);
+
+    sender.$('relay-trust-btn').click();
+    await waitFor(() => /^[0-9a-f]{64}$/.test(sender.$('relay-trust-hash-val').textContent), 5000, 'relay build hash shown');
+});
+
+test('#relay fragment requires explicit user confirmation before switching endpoints', async () => {
+    const confirmedClient = makeClient('relay-decliner', { confirm: () => false });
+    await confirmedClient.app.ready;
+    await waitFor(() => confirmedClient.status() === 'CONNECTED', 8000, 'decliner connected');
+    const originalRelay = confirmedClient.app.getStateForTests().relayApiUrl;
+
+    confirmedClient.win.location.hash = '#relay=https%3A%2F%2Fattacker.example';
+    confirmedClient.win.dispatchEvent(new confirmedClient.win.HashChangeEvent('hashchange'));
+    await sleep(100);
+    assert.equal(confirmedClient.app.getStateForTests().relayApiUrl, originalRelay);
+    assert.equal(confirmedClient.app.getStateForTests().activeRelayUrl, originalRelay);
 });

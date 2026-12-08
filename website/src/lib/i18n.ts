@@ -6,6 +6,8 @@ export const GITHUB_REPO_URL = "https://github.com/ahmed-elbasyony123/GHOSTKEY";
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
 export const GITHUB_LATEST_API = "https://api.github.com/repos/ahmed-elbasyony123/GHOSTKEY/releases/latest";
 export const FDROID_METADATA_URL = `${GITHUB_REPO_URL}/blob/main/metadata/com.ghostkey.app.yml`;
+export const FDROID_RELAY_METADATA_URL = `${GITHUB_REPO_URL}/blob/main/metadata/com.ghostkey.relay.yml`;
+export const DEPLOY_README_URL = `${GITHUB_REPO_URL}/blob/main/deploy/README.md`;
 
 export const COPY = {
   ar: {
@@ -17,24 +19,26 @@ export const COPY = {
       security: "الأمان والمعمارية",
       download: "التحميل",
       pair: "Quick Pair",
+      relay: "استيراد خادم",
       docs: "التوثيق والأسئلة",
       switchLang: "EN",
       switchThemeDark: "الوضع الداكن",
       switchThemeLight: "الوضع الفاتح",
     },
     hero: {
-      badge: "Tor Arti مدمج · OpenPGP Ed25519/X25519 · مفتوح المصدر (MIT)",
+      badge: "Tor Arti مدمج · خوادم لا يُوثق بها (Zero-Trust) · Ghost Relay",
       titleStart: "تراسل مشفّر بالكامل",
       titleAccent: "بلا أثر، وبلا خوادم تعرف من أنت.",
       subtitle:
-        "GhostKey يجمع بين تشفير OpenPGP الحديث ومحرك Tor الرسمي بلغة Rust (Arti) مدمجاً داخل التطبيق — دون الحاجة لـ Orbot أو VPN، ومع خادم أعمى يعمل بالذاكرة العشوائية فقط.",
+        "GhostKey يجمع بين تشفير OpenPGP الحديث ومحرك Tor الرسمي بلغة Rust (Arti) مدمجاً داخل التطبيق — مع خادم أعمى محصّن يعمل في الذاكرة فقط، استضافة ذاتية بنقرة واحدة، أو تطبيق Ghost Relay لتحويل أي هاتف قديم إلى خادم .onion خاص.",
       ctaDownload: "تحميل APK الموقّع",
-      ctaPair: "فتح رابط Quick Pair",
+      ctaPair: "فتح Quick Pair",
+      ctaRelay: "استيراد خادم (.onion)",
       ctaSecurity: "استكشف المعمارية",
       owlyStageLabel: "البومة الحارسة — Owly Guardian",
       owlyMoods: {
         WAVING: { label: "ترحيب", desc: "Owly تراقب الاتصال وتحرس مفاتيحك" },
-        CURIOUS: { label: "فحص الرابط", desc: "معاينة رمز Quick Pair محلياً قبل القبول" },
+        CURIOUS: { label: "فحص الرابط", desc: "معاينة روابط Quick Pair والخادم محلياً قبل القبول" },
         SHY_PIN: { label: "درع الخصوصية", desc: "تغطية الأرقام السرية وحماية الشاشة" },
         KEYGEN: { label: "توليد المفاتيح", desc: "إنشاء مفاتيح Ed25519 / X25519 على جهازك" },
         VERIFIED: { label: "توقيع موثّق", desc: "تطابق رمز الأمان (30 رقماً) بدون انتحال" },
@@ -44,23 +48,23 @@ export const COPY = {
     stats: [
       { value: "Arti Rust", label: "محرك Tor مدمج بالكامل" },
       { value: "0 Bytes", label: "تخزين على قرص الخادم" },
-      { value: "512B / 16KB", label: "حشو ثابت ضد تحليل الحزم" },
-      { value: "5 min", label: "روابط Quick Pair ذاتية الاحتراق" },
+      { value: "Anti-Replay", label: "عدادات seq وإيصالات E2EE موقّعة" },
+      { value: "Ghost Relay", label: "خادم .onion خاص بلا VPS" },
     ],
     demos: {
       sectionTag: "تجربة تفاعلية حيّة",
       sectionTitle: "شاهد كيف يحميك GhostKey في اللحظة الحاسمة",
-      sectionSub: "اضغط وجرّب الآليات الأمنية الفعلية المصممة لحماية هويتك على الشبكة وعلى جهازك.",
+      sectionSub: "اضغط وجرّب الآليات الأمنية الفعلية المصممة لحماية هويتك على الشبكة وعلى جهازك — حتى ضد خادم مخترَق.",
       flightTitle: "مسار الرسالة عبر Tor والخادم الأعمى",
-      flightSub: "تشفير Sign-then-Encrypt ← 3 قفزات Tor ← RAM Queue ← حذف فوري بالـ ACK",
+      flightSub: "Sign-then-Encrypt (seq أحادي) ← 3 قفزات Tor ← RAM Queue ← إيصال E2EE وحذف بالـ ACK",
       flightSendBtn: "أرسل رسالة مشفرة",
       flightReplayBtn: "إعادة المحاكاة",
       flightInputPlaceholder: "رسالة سرية...",
       flightSteps: [
-        "1. التوقيع والتشفير (Ed25519 + X25519)",
-        "2. حشو عشوائي وتوجيه عبر Arti Tor",
+        "1. التوقيع والتشفير (Ed25519 + X25519 + seq)",
+        "2. حشو عشوائي وتوجيه عبر Arti Tor (مع خادم احتياطي)",
         "3. استلام في RAM بالخادم الأعمى (بدون IP)",
-        "4. فك التشفير + إرسال ACK ← تدمير من الخادم",
+        "4. فك التشفير + تحقق seq + إيصال E2EE ← تدمير",
       ],
       xrayTitle: "عدسة الرؤية الليلية لـ Owly (ISP X-Ray)",
       xraySub: "حرّك المؤشر أو اسحب الشريط لتقارن ما يراه مزوّد الإنترنت في التراسل العادي مقابل GhostKey",
@@ -75,10 +79,41 @@ export const COPY = {
       shieldSub: "جرّب تفعيل الدرع لترى استجابة Owly وحجب الأرقام الحساسة",
       shieldToggleOn: "تفعيل درع الخصوصية",
       shieldToggleOff: "إظهار البيانات",
+      relayGuardTitle: "محاكي الحماية ضد الخادم المسموم (Zero-Trust Relay Guard)",
+      relayGuardSub: "اختبر كيف يصد تطبيق GhostKey محاولات التلاعب من أي خادم وسيط مخترَق أو معدّل",
+      relayGuardScenarios: [
+        {
+          id: "replay",
+          label: "إعادة بث / إسقاط (Replay)",
+          attackTitle: "هجوم خادم مسموم: إعادة حقن حزمة مشفّرة قديمة أو إسقاط رسالة بصمت",
+          attackPayload: "RELAY_REPLAY: envelope[seq=41] re-injected (previously seen seq=42)",
+          defenseTitle: "دفاع العميل: AntiReplayTracker + إيصالات E2EE موقّعة",
+          defenseOutcome:
+            "يرفض العميل العداد الأحادي المتكرر (seq <= 41) فوراً، ويكتشف المرسل غياب إيصال التسليم الموقّع (TYPE_RECEIPT) مع التبديل التلقائي للخادم الاحتياطي.",
+        },
+        {
+          id: "keyswap",
+          label: "تبديل المفتاح (MITM)",
+          attackTitle: "هجوم خادم مسموم: استبدال مفتاح جهة اتصال أثناء التعارف الأول",
+          attackPayload: "KEY_MISMATCH: Ed25519 fingerprint shifted [9F4A... -> 3C11...]",
+          defenseTitle: "دفاع العميل: رموز الأمان (30 رقماً) + تنبيه تغيّر المفتاح",
+          defenseOutcome:
+            "يوقف التطبيق الثقة التلقائية ويُطلق تنبيه KEY CHANGE عالي الأولوية، مع فرض مطابقة Safety Code ذي الـ 30 رقماً عبر قناة خارجية.",
+        },
+        {
+          id: "supply",
+          label: "تسميم واجهة الويب (Web MITM)",
+          attackTitle: "هجوم خادم مسموم: حقن JavaScript خبيث داخل server/public/ لسرقة المفاتيح",
+          attackPayload: "GET /index.html -> 404 (GK_SERVE_WEB_UI=0) · SRI sha384 mismatch blocked",
+          defenseTitle: "دفاع العميل: فصل حزمة الويب بـ SRI + تحذير واجهات الطرف الثالث",
+          defenseOutcome:
+            "تُبنى حزمة الويب المستقلة بوسوم Subresource Integrity (SHA-384)، وتُعطّل الخوادم الموصى بها الواجهة (GK_SERVE_WEB_UI=0) مع التحقق من buildSha256.",
+        },
+      ],
     },
     featuresGrid: {
-      tag: "المزايا الأساسية",
-      title: "مصمم لسيناريوهات الضغط القصوى — بدون تنازل عن تجربة الاستخدام",
+      tag: "المزايا الأساسية والتحصين الكامل",
+      title: "مصمم لسيناريوهات الضغط القصوى — ضد الشبكة والخادم معاً",
       items: [
         {
           id: "arti",
@@ -87,30 +122,69 @@ export const COPY = {
         },
         {
           id: "crypto",
-          title: "تشفير OpenPGP + AES-256-GCM",
-          desc: "مفاتيح Ed25519 للتوقيع وX25519 للتشفير، ومفاتيح AES-256-GCM مستقلة للمجموعات مع إمكانية تدوير المفتاح.",
+          title: "تشفير OpenPGP + رموز أمان وتنبيه تغيّر المفاتيح",
+          desc: "توقيع Ed25519 وتشفير X25519، ومجموعات AES-256-GCM، مع رمز أمان 30 رقماً وتنبيهات فورية عند أي تبديل لمفتاح جهة الاتصال.",
+        },
+        {
+          id: "antireplay",
+          title: "مقاومة التلاعب + التبديل الاحتياطي للخوادم",
+          desc: "عدادات seq أحادية (Anti-Replay)، إيصالات تسليم E2EE موقّعة، وتقسيم/تبديل تلقائي مع خادم احتياطي والتحقق من بصمة buildSha256.",
+        },
+        {
+          id: "selfhost",
+          title: "استضافة ذاتية بنقرة + تطبيق Ghost Relay",
+          desc: "شغّل خادم .onion خاصاً بـ Docker Compose أو Umbrel/Start9/CasaOS، أو حوّل أي هاتف أندرويد قديم إلى خادم RAM عبر Ghost Relay.",
         },
         {
           id: "quickpair",
-          title: "روابط Quick Pair وQR",
-          desc: "رمز دعوة من 10 أحرف عبر owly.software/#pair=... صالح لـ 5 دقائق ويحترق بعد أول استخدام — والـ #fragment لا يغادر متصفحك.",
-        },
-        {
-          id: "physical",
-          title: "حماية الجهاز والذاكرة",
-          desc: "AndroidKeyStore (TEE/StrongBox)، وضع RAM-Only المؤقت، Duress PIN للمسح الصامت، وFLAG_SECURE لمنع لقطات الشاشة.",
+          title: "روابط Quick Pair و #relay الصفرية",
+          desc: "تبادل المفاتيح خلال 5 دقائق (#pair=) واستيراد الخوادم بنقرة (#relay=) — كلاهما يبقى في الـ #fragment داخل متصفحك ولا يُرسل لأي خادم.",
         },
         {
           id: "mesh",
-          title: "التراسل دون إنترنت (Mesh)",
-          desc: "دعم شبكات BLE Mesh (حتى ~100م)، Wi-Fi Direct (~200م)، وWi-Fi LAN بنفس صيغة Wire v2 والتشفير الكامل.",
-        },
-        {
-          id: "media",
-          title: "وسائط وصوتيات Opus واستطلاعات موقّعة",
-          desc: "رسائل صوتية Opus مضغوطة (32kbps) تُشغّل من الذاكرة فقط، كاميرا داخلية ومستندات معزولة بتمزيق صفري للملفات، واستطلاعات موقّعة.",
+          title: "حماية الجهاز وشبكة Mesh دون إنترنت",
+          desc: "وضع RAM-Only وDuress PIN وPanic Wipe، مع BLE Mesh (~100م) وWi-Fi Direct (~200م) وLAN mDNS، وصوتيات Opus وعارض PDF معزول.",
         },
       ],
+    },
+    selfHostSection: {
+      tag: "الاستضافة الذاتية أو بدون خادم إطلاقاً",
+      title: "شغّل خادمك الخاص خلال دقيقة — أو استغنِ عن الـ VPS تماماً",
+      sub: "لا تثق في أي خادم عام. اختر النشر الفوري على خادمك المنزلي/السحابي أو استخدم تطبيق Ghost Relay المرافق على هاتف احتياطي.",
+      cards: [
+        {
+          id: "docker",
+          badge: "المرحلة 2 · بنقرة واحدة",
+          title: "خادم .onion ذاتي الاستضافة (Docker & Homelab)",
+          desc: "حزمة واحدة تدمج خادم Wire v2 (Node.js على 127.0.0.1 فقط) مع خدمة Tor v3 مخفية (HiddenServicePoWDefensesEnabled 1) مع طباعة QR جاهز للمسح في السجلات.",
+          bullets: [
+            "قوالب جاهزة لـ Umbrel وStart9 وCasaOS وRaspberry Pi",
+            "أتمتة سحابية كاملة عبر Cloud-Init وTerraform (Hetzner)",
+            "تعطيل واجهة الويب (GK_SERVE_WEB_UI=0) وحفظ هوية .onion فقط",
+          ],
+          command: "docker compose up -d --build && docker logs ghostkey-relay",
+          ctaLabel: "دليل الاستضافة الذاتية",
+          ctaHref: "/docs/#self-host",
+        },
+        {
+          id: "ghost-relay",
+          badge: "المرحلة 4 · بدون VPS",
+          title: "تطبيق Ghost Relay المرافق (للأندرويد)",
+          desc: "حوّل أي هاتف أندرويد قديم متصل بالشاحن والواي فاي (وضع الهاتف الثالث) إلى خادم Tor v3 أعمى يعمل بالذاكرة العشوائية فقط — أو شغّله مؤقتاً على نفس جهازك.",
+          bullets: [
+            "واجهة من شاشة واحدة: تشغيل/إيقاف، رمز QR، نسخ، إرسال إلى GhostKey، ومشاركة",
+            "تتبع صفري للمحتوى: عدادات إجمالية فقط بدون أي مكتبات PGP أو جهات اتصال",
+            "بصمة buildSha256 حتمية ومتوافق 100% مع Wire Protocol v2",
+          ],
+          command: "ghostkey://relay?url=http%3A%2F%2F<56-char>.onion&name=Ghost%20Relay",
+          ctaLabel: "تثبيت وتشغيل Ghost Relay",
+          ctaHref: "/download/#ghost-relay",
+        },
+      ],
+      p2pNoteTitle: "ملاحظة المعمارية (المرحلة 3): لماذا الخادم الأعمى + Ghost Relay بدلاً من Direct P2P دائم؟",
+      p2pNoteDesc:
+        "أثبتت دراسة الجدوى المستندة إلى معمارية Briar أن تشغيل خدمة .onion 24/7 على الهاتف الأساسي يصطدم بحدود Android Doze وسقف 6 ساعات لـ dataSync في Android 15+، ويتطلب تزامن الطرفين معاً، كما يكشف أوقات الاتصال (Online-Presence Probing) عبر HSDir. لذلك يبقى الخادم الأعمى وGhost Relay هما الأساس غير المتزامن، مع إبقاء Direct .onion P2P خياراً مستقبلياً اختيارياً لجلسات البث المباشر فقط بجانب شبكة Mesh المحلية.",
+      p2pNoteLink: "اقرأ تفاصيل الدراسة في التوثيق",
     },
     pairModal: {
       badge: "دعوة Quick Pair صالحة لـ 5 دقائق",
@@ -125,10 +199,56 @@ export const COPY = {
       downloadBtn: "تحميل APK الموقّع",
       dismiss: "تصفح الموقع",
     },
+    relayModal: {
+      badge: "استيراد خادم بنقرة واحدة · معرفة صفرية",
+      title: "استيراد خادم GhostKey الخاص بك",
+      subtitle:
+        "تمت قراءة عنوان الخادم محلياً في متصفحك فقط من الجزء بعد # — لم يغادر هذا العنوان متصفحك نحو أي خادم استضافة.",
+      primaryLabel: "عنوان الخادم الأساسي",
+      backupLabel: "خادم احتياطي (Failover)",
+      nameLabel: "الاسم التعريفي",
+      transportOnion: "Tor v3 (.onion)",
+      transportHttps: "HTTPS Clearnet",
+      transportLoopback: "اختبار محلي (Loopback)",
+      openApp: "فتح في تطبيق GhostKey",
+      copyUrl: "نسخ عنوان الخادم",
+      copyDeepLink: "نسخ رابط Deep Link",
+      copied: "تم النسخ!",
+      downloadBtn: "تحميل GhostKey APK",
+      dismiss: "إغلاق",
+      qrCaption: "امسح رمز الـ QR من داخل تطبيق GhostKey (الإعدادات ← الخادم)",
+      trustNoticeTitle: "ما الذي يراه الخادم وما الذي لا يراه؟ (نموذج Zero-Trust)",
+      trustNoticeBody:
+        "لا يرى الخادم أبداً نصوص رسائلك أو مفاتيحك أو جهات اتصالك (كلها مشفّرة وموقّعة بـ OpenPGP على جهازك)، لكنه يرى معرفات dropId العشوائية، حجم الحزمة المحشوة (512B/16KB)، وتوقيت الإرسال والاستلام. لذلك تحقّق من بصمة buildSha256 ومن رموز الأمان (30 رقماً) مع أصدقائك.",
+    },
+    relayPage: {
+      tag: "بوابة استيراد الخادم · #relay=...",
+      title: "استيراد خادم GhostKey الخاص أو Ghost Relay بنقرة واحدة",
+      sub: "الصق رابط #relay=... أو ghostkey://relay?... أو عنوان .onion v3 لإنشاء بطاقة استيراد محلية مع زر فتح مباشر ورمز QR عالي التباين — بدون إرسال العنوان لأي خادم.",
+      toolTitle: "محلل ومنشئ روابط استيراد الخادم",
+      toolDesc:
+        "يدعم عناوين Tor v3 (.onion بطول 56 محرفاً)، روابط HTTPS المشفّرة، العناوين المحلية (127.0.0.1 / localhost)، والروابط الكاملة owly.software/#relay=... مع خادم احتياطي واسم اختياري.",
+      primaryPlaceholder: "http://<56-char>.onion أو https://relay.example.org أو owly.software/#relay=...",
+      backupPlaceholder: "خادم احتياطي اختياري (مثال: http://...onion)",
+      labelPlaceholder: "اسم اختياري للخادم (مثال: My Home Relay)",
+      sampleBtn: "تجربة مثال .onion",
+      invalidUrl:
+        "العنوان غير صالح أمنياً. يُسمح فقط بعناوين Tor v3 (.onion بطول 56 حرفاً)، أو HTTPS، أو عناوين Loopback المحلية، مع رفض http:// العادي وuserinfo (@) وjavascript: وdata: وتجاوز 512 حرفاً.",
+      copyWebLinkBtn: "نسخ رابط owly.software/#relay=",
+      splitTitle: "لماذا لا يعرف موقع owly.software عنوان خادمك الخاص؟",
+      splitUrlServer: "يُطلب من خادم الاستضافة لتحميل الصفحة الثابتة فقط",
+      splitUrlClient: "يبقى محلياً في المتصفح (Hash Fragment) ولا يُرسل عبر الشبكة أبداً",
+      rulesTitle: "قواعد التحقق الصارمة (مطابقة لـ RelayImportParser.kt)",
+      rules: [
+        "يقبل فقط Tor v3 .onion (56 محرف base32)، أو https://، أو 127.0.0.1 / localhost للاختبار المحلي.",
+        "يرفض clearnet http://، ومعلومات المستخدم user:pass@، ومحارف التحكم/CRLF/Bidi.",
+        "يرفض javascript: و file: و data: ومسارات .. وأي URL يتجاوز 512 محرفاً.",
+      ],
+    },
     securityPage: {
       tag: "الهندسة الأمنية ونموذج التهديد",
-      title: "أربع ركائز لعزل الهوية وحماية المحتوى",
-      sub: "كل طبقة في GhostKey تفترض أن الشبكة مراقَبة وأن الخادم نفسه قد يكون معادياً.",
+      title: "أربع ركائز — ونموذج تهديد كامل ضد الخادم المسموم",
+      sub: "كل طبقة في GhostKey تفترض أن الشبكة مراقَبة وأن الخادم نفسه قد يكون معادياً أو مخترَقاً.",
       pillars: [
         {
           title: "1. عزل النقل عبر Arti Tor (v3 Onion)",
@@ -142,16 +262,16 @@ export const COPY = {
           title: "2. التشفير الصارم والتحقق من الهوية",
           points: [
             "Sign-then-Encrypt: كل رسالة تُوقّع بمفتاح Ed25519 ثم تُشفّر لـ X25519 مع فرض SEIPD/MDC.",
-            "رمز الأمان (Safety Code) من 30 رقماً للتحقق وجهاً لوجه أو صوتياً ضد هجمات MITM.",
+            "رمز الأمان (Safety Code) من 30 رقماً وتنبيهات Key-Change الإلزامية عند تبدّل أي مفتاح.",
             "بوابة طلبات المراسلة (Message Requests) لعزل أي مرسل غير موثوق قبل القبول.",
           ],
         },
         {
-          title: "3. الخادم الأعمى وحشو الحزم",
+          title: "3. الخادم الأعمى وحشو الحزم والتحصين ضد التلاعب",
           points: [
             "العناوين عبارة عن Drop-ID عشوائي (32 بايت hex)، والخادم يحفظ SHA-256(readToken) في الـ RAM فقط.",
-            "حذف فوري للرسائل بمجرد وصول ACK من المستلم، أو تلقائياً عند انتهاء TTL.",
-            "توحيد أحجام الحزم إلى 512 بايت و16 كيلوبايت بحشو عشوائي لتصعيب تحليل الترافيك.",
+            "حذف فوري للرسائل بمجرد وصول ACK من المستلم، أو تلقائياً عند انتهاء TTL، مع عدادات seq ضد Replay.",
+            "توحيد أحجام الحزم إلى 512 بايت و16 كيلوبايت، مع دعم خادم احتياطي وتقسيم التوجيه (Split Routing).",
           ],
         },
         {
@@ -163,6 +283,39 @@ export const COPY = {
           ],
         },
       ],
+      poisonedSection: {
+        tag: "تحصين المرحلة 1 · Zero-Trust Relay",
+        title: "نموذج تهديد الخادم المسموم أو غير الموثوق (Poisoned Relay)",
+        sub: "حتى بدون كسر OpenPGP، يملك الخادم المعدّل 5 قدرات هجومية خطيرة — هكذا يغلقها GhostKey طبقة تلو الأخرى:",
+        headers: ["متجه الهجوم على خادم مخترَق", "الخطر الفعلي", "الحماية المطبّقة في GhostKey"],
+        rows: [
+          [
+            "1. تسميم واجهة الويب (Web Console Supply-Chain MITM)",
+            "تقديم server/public/app.js معدّل لالتقاط المفاتيح أو تخطي فحص التوقيع في المتصفح.",
+            "فصل حزمة الويب المستقلة (npm run build:web-bundle) مع وسوم SRI (SHA-384) في dist-web/، وتعطيل واجهة الخادم افتراضياً (GK_SERVE_WEB_UI=0) مع تحذير صريح من واجهات الطرف الثالث.",
+          ],
+          [
+            "2. هجوم التعارف الأول / تبديل المفاتيح (Key-Swap MITM)",
+            "استبدال مفتاح عام لجهة اتصال جديدة أثناء Quick Pair أو التعارف إذا تُخطي التحقق.",
+            "إلزام/إبراز رموز الأمان (30 رقماً) والتحقق بالـ QR قبل الوسم كموثوق، وإطلاق تنبيه Key-Change Alert فور تغيّر بصمة أي مرسل.",
+          ],
+          [
+            "3. الإسقاط الانتقائي، التأخير، وإعادة البث (Drop & Replay)",
+            "حذف رسائل أو تدوير مفاتيح بصمت، تزييف أخطاء، أو إعادة بث حزم مشفّرة قديمة.",
+            "ملاحق AntiReplayTracker بعدادات seq أحادية داخل الحزمة المشفّرة وإزالة التكرار، مع إيصالات تسليم E2EE موقّعة (TYPE_RECEIPT) لكشف الإسقاط الصامت.",
+          ],
+          [
+            "4. تحليل توقيت وارتباط dropId (Traffic Correlation)",
+            "مراقبة معرفات dropId وتوقيت الإرسال/الاشتراك وتقدير أحجام الحمولة.",
+            "حشو ثابت (512 B / 16 KiB) + دعم الخادم الاحتياطي وتقسيم التوجيه (backupServerBaseUrl + splitRoutingEnabled) لمنع احتكار خادم واحد للترافيك أو الرقابة.",
+          ],
+          [
+            "5. تشغيل كود خادم مجهول أو معدّل (Unverified Server)",
+            "عدم قدرة المستخدم على التحقق من أن خادم .onion يشغّل شيفرة GhostKey الأصلية.",
+            "بصمة buildSha256 الحتمية عبر /api/v2/relay-info ومقارنتها بملف server/relay-checksums.json، مع شارة ثقة واضحة في التطبيق.",
+          ],
+        ],
+      },
       meshTitle: "العمل في انقطاع الإنترنت (Off-Grid Mesh Radar)",
       meshSub: "عند غياب الإنترنت أو حجب الشبكات، يحافظ GhostKey على نفس التشفير عبر النقل المحلي:",
       meshNodes: [
@@ -175,32 +328,54 @@ export const COPY = {
       auditRows: [
         ["نقل Tor", "مطبّق", "Tor v3 عبر Arti Rust بدون Orbot أو VPN."],
         ["التشفير الأساسي", "مُحصّن", "Ed25519 + X25519 + AES-256-GCM مع تحقق SEIPD/MDC."],
+        ["مقاومة الخادم المسموم", "مطبّق", "Anti-Replay (seq)، إيصالات E2EE، SRI Web Bundle، خادم احتياطي، وبصمة buildSha256."],
         ["Forward Secrecy", "جزئي (تنويه)", "تشفير غير متماثل لكل جلسة دون Double Ratchet لكل رسالة فردية."],
-        ["بيانات الخادم الوصفية", "تنويه مهم", "لا يقرأ المحتوى، لكن مشغّل الخادم يرى توقيت وحجم النشاط على الـ Drop."],
+        ["بيانات الخادم الوصفية", "تنويه مهم", "لا يقرأ المحتوى، لكن مشغّل الخادم يرى توقيت وحجم النشاط على الـ Drop (خفّفه بالاستضافة الذاتية أو Ghost Relay)."],
       ],
     },
     downloadPage: {
       tag: "التحميل والإصدارات الرسمية",
-      title: "احصل على GhostKey للأندرويد",
-      sub: "تطبيق أصلي مبني بـ Kotlin وJetpack Compose مع محرك Arti مدمج. كل إصدار يتم بناؤه وتوقيعه آلياً عبر GitHub Actions.",
-      latestCardTitle: "أحدث إصدار من GitHub Releases",
+      title: "احصل على GhostKey و Ghost Relay للأندرويد",
+      sub: "تطبيقان أصليان بـ Kotlin وJetpack Compose مع محرك Arti مدمج. كل إصدار يتم بناؤه وتوقيعه آلياً عبر GitHub Actions.",
+      latestCardTitle: "تطبيق التراسل GhostKey (com.ghostkey.app)",
       loadingRelease: "جارٍ جلب تفاصيل أحدث إصدار من GitHub...",
       fallbackNote: "تعذر الاتصال التلقائي بـ GitHub API — يمكنك التحميل مباشرة من صفحة الإصدارات.",
       versionLabel: "الإصدار",
       dateLabel: "تاريخ النشر",
       sizeLabel: "الحجم",
-      downloadApkBtn: "تحميل ملف APK المباشر",
+      downloadApkBtn: "تحميل APK الموقّع",
       viewAllReleases: "كل الإصدارات على GitHub",
       fdroidTitle: "حالة F-Droid والبناء القابل لإعادة التحقق",
-      fdroidBadge: "وصفة الإدراج جاهزة في المستودع",
+      fdroidBadge: "وصفات الإدراج جاهزة في المستودع",
       fdroidDesc:
-        "ملف تعريف F-Droid (metadata/com.ghostkey.app.yml) وقوائم المتجر بالعربية والإنجليزية (fastlane) مرفوعة ومحدثة في المستودع بانتظار المراجعة والإدراج. وحتى ظهوره رسمياً على F-Droid، يمكنك تثبيت الـ APK الموقّع بمفتاح RSA-4096 ثابت من GitHub Releases.",
-      fdroidBtn: "عرض ملف metadata على GitHub",
+        "ملفا تعريف F-Droid (metadata/com.ghostkey.app.yml و metadata/com.ghostkey.relay.yml) وقوائم المتجر بالعربية والإنجليزية (fastlane) مرفوعة في المستودع مع حذف ملفات .so الجاهزة وبناء Rust دون إنترنت. وحتى الإدراج الرسمي، ثبّت الـ APK الموقّع بمفتاح RSA-4096 من GitHub Releases.",
+      fdroidBtn: "وصفة GhostKey على F-Droid",
+      fdroidRelayBtn: "وصفة Ghost Relay على F-Droid",
+      ghostRelayCard: {
+        badge: "تطبيق مرافق · بدون VPS",
+        title: "Ghost Relay — خادمك الشخصي (com.ghostkey.relay)",
+        desc: "تطبيق أندرويد خفيف بشاشة واحدة يحوّل أي هاتف أندرويد 8.0+ احتياطي (أو هاتفك مؤقتاً) إلى خادم Tor v3 أعمى يعمل بالذاكرة العشوائية فقط (64 MiB افتراضياً / 128 MiB للأجهزة الأكبر) — بدون أي مكتبات تشفير PGP أو واجهة محادثات، وبموافقات تامة لـ Wire Protocol v2.",
+        highlights: [
+          "الوضع الأساسي (هاتف ثالث): يعمل في الخلفية عبر specialUse FGS مع WakeLock وWifiLock لخدمة 24/7.",
+          "زر تشغيل/إيقاف، رمز QR، وأزرار نسخ / إرسال إلى GhostKey / مشاركة.",
+          "بصمة buildSha256 حتمية في /api/v2/relay-info للتحقق من الشيفرة.",
+        ],
+        downloadBtn: "تحميل Ghost Relay من Releases",
+        guideBtn: "دليل التشغيل في التوثيق",
+      },
+      webBundleCard: {
+        badge: "المرحلة 1 · حزمة ويب موثّقة",
+        title: "حزمة الويب المستقلة بـ SRI وبصمة buildSha256",
+        desc: "لتجنّب هجمات تسميم واجهة الويب من أي خادم وسيط، ابنِ حزمة الويب الثابتة محلياً مع وسوم Subresource Integrity (SHA-384) في dist-web/sri-manifest.json، وتحقق من بصمة الخادم عبر server/relay-checksums.json.",
+        commands: `cd server
+npm run build:web-bundle
+npm run checksums`,
+      },
       verifyTitle: "البناء من المصدر والتحقق",
       verifySteps: [
         "1. كل إصدار في GitHub Releases موقّع بنفس شهادة التوقيع الثابتة لتحديث التطبيق دون فقدان البيانات.",
-        "2. يتطلب البناء محرك Rust (target aarch64-linux-android) وAndroid NDK r27c لبناء مكتبة libarti_mobile.so.",
-        "3. الشفرة المصدرية الكاملة (الأندرويد + Rust + الخادم) متاحة للمراجعة تحت رخصة MIT.",
+        "2. يتطلب البناء محرك Rust (target aarch64-linux-android) وAndroid NDK r27c لبناء libarti_mobile.so (وللمرافق libarti_relay.so عبر --features onion-service).",
+        "3. الشفرة المصدرية الكاملة (التطبيق، Ghost Relay، Rust، الخادم، القوالب، والموقع) متاحة للمراجعة تحت رخصة MIT.",
       ],
     },
     pairPage: {
@@ -226,14 +401,90 @@ export const COPY = {
     },
     docsPage: {
       tag: "التوثيق والبدء السريع",
-      title: "دليل التشغيل والأسئلة الشائعة",
-      sub: "كل ما تحتاج معرفته للبدء الآمن خلال دقيقتين.",
+      title: "دليل التشغيل، الاستضافة الذاتية، و Ghost Relay",
+      sub: "كل ما تحتاج معرفته للبدء الآمن، أو تشغيل خادم .onion خاص بك بنقرة واحدة، أو استخدام هاتف قديم كخادم Ghost Relay.",
       quickStartTitle: "خطوات التشغيل السريع",
       quickStartSteps: [
         { title: "أنشئ هويتك", desc: "يولّد التطبيق مفاتيح Ed25519/X25519 محلياً. اختر التخزين المشفّر أو وضع RAM فقط." },
-        { title: "تأكد من اتصال Tor", desc: "يعمل محرك Arti المدمج تلقائياً دون الحاجة لـ Orbot أو إعدادات شبكة إضافية." },
+        { title: "تأكد من اتصال Tor أو استورد خادمك", desc: "يعمل محرك Arti المدمج تلقائياً، ويمكنك مسح QR خادمك الخاص أو رابط #relay=... بنقرة واحدة." },
         { title: "أضف صديقك عبر Quick Pair أو QR", desc: "استخدم رابط 5 دقائق أو امسح بطاقة QR مباشرة، ثم تحققا من الـ Safety Code ذي الـ 30 رقماً." },
-        { title: "راسل بأمان", desc: "أرسل نصوصاً، صوتيات Opus، صوراً، استطلاعات، أو فعّل الرسائل المؤقتة TTL." },
+        { title: "راسل بأمان", desc: "أرسل نصوصاً، صوتيات Opus، صوراً، استطلاعات، مع عدادات Anti-Replay وإيصالات E2EE." },
+      ],
+      selfHostTitle: "الاستضافة الذاتية بنقرة واحدة (One-Click Self-Hosted Relay)",
+      selfHostSub:
+        "تشغّل هذه الحزمة خادم Wire Protocol v2 (على 127.0.0.1:8765 فقط) خلف خدمة Tor v3 مخفية مع دفاعات PoW وتعطيل واجهة الويب (GK_SERVE_WEB_UI=0). تبقى الرسائل في الـ RAM فقط وتُحفظ مفاتيح .onion في المجلد المعزول فقط.",
+      selfHostTabs: [
+        {
+          id: "docker",
+          label: "Docker Compose / Pi",
+          summary: "الطريقة الأسرع على أي خادم Linux / macOS / Windows أو Raspberry Pi (ARM64/ARMv7). يطبع الخادم رمز QR جاهزاً للمسح في السجلات بعد إقلاع Tor خلال 15–45 ثانية.",
+          code: `git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
+cd GHOSTKEY
+docker compose up -d --build
+docker logs ghostkey-relay`,
+        },
+        {
+          id: "homelab",
+          label: "Umbrel / Start9 / CasaOS",
+          summary: "قوالب جاهزة لمتاجر السيرفرات المنزلية تحت مجلد deploy/ في المستودع:",
+          code: `# UmbrelOS
+# انسخ deploy/umbrel/ إلى متجر تطبيقات Umbrel المحلي باسم ghostkey-relay
+# يصدر exports.sh متغيرات APP_GHOSTKEY_RELAY_ONION_URL و DEEP_LINK
+
+# Start9 (StartOS)
+cd deploy/start9 && start-sdk pack   # ثم Sideload حزمة .s9pk من StartOS
+
+# CasaOS
+# App Store -> Custom Install -> Import -> ارفع deploy/casaos/docker-compose.yml`,
+        },
+        {
+          id: "cloud",
+          label: "Cloud-Init & Terraform",
+          summary: "نشر تلقائي على أي VPS (Hetzner / DigitalOcean / Vultr / AWS) مع جدار ناري UFW يغلق كل المنافذ عدا SSH:",
+          code: `# Cloud-Init: الصق محتوى deploy/cloud-init/ghostkey-relay.yaml في حقل User Data
+ssh root@<VPS_IP> 'docker logs ghostkey-relay'
+
+# أو عبر Terraform (Hetzner Cloud):
+cd deploy/terraform
+terraform init
+terraform apply -var="hcloud_token=$HCLOUD_TOKEN" \\
+  -var="ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)" \\
+  -var='ssh_allowed_cidrs=["YOUR.PUBLIC.IP/32"]'
+$(terraform output -raw qr_logs_command)`,
+        },
+      ],
+      selfHostScanTitle: "مسح رمز الـ QR من الطرفية في تطبيق GhostKey",
+      selfHostScanSteps: [
+        "1. نفّذ docker logs ghostkey-relay لعرض عنوان http://<56-char>.onion ورمز الـ QR النصي وبصمة Build SHA256.",
+        "2. في GhostKey Android: افتح الإعدادات ← الخادم ← استيراد خادم (أو مسح QR) ووجّه الكاميرا نحو الطرفية.",
+        "3. يتحقق التطبيق عبر Arti Tor من /api/v2/ping و /api/v2/relay-info ويعرض buildSha256 لمطابقتها مع سجل الخادم و server/relay-checksums.json.",
+      ],
+      ghostRelayGuideTitle: "دليل تطبيق Ghost Relay المرافق (المرحلة 4 — Zero VPS)",
+      ghostRelayGuideSub:
+        "بديل كامل للخوادم السحابية: شغّل خادم Wire v2 أعمى في الذاكرة فقط خلف خدمة Tor v3 مدمجة من داخل تطبيق أندرويد مخصص (com.ghostkey.relay).",
+      ghostRelayModes: [
+        {
+          title: "وضع الهاتف الثالث / الجهاز الاحتياطي (الأساسي 24/7)",
+          desc: "ثبّت Ghost Relay على أي هاتف أندرويد 8.0+ احتياطي متصل بالشاحن والواي فاي. يستخدم Foreground Service من نوع specialUse مع PARTIAL_WAKE_LOCK وWifiLock، ويحتفظ بهوية .onion ثابتة مع استثناء تحسين البطارية لتسليم غير متزامن على مدار الساعة.",
+        },
+        {
+          title: "وضع الجهاز نفسه / الاستخدام المؤقت (Ad-Hoc)",
+          desc: "شغّل Ghost Relay مباشرة على هاتفك الأساسي للاجتماعات السريعة. يعرض التطبيق تنبيهاً واضحاً بأن قيود Doze وإدارة البطارية قد توقف الخدمة عند إطفاء الشاشة، ويوفّر زر 'إرسال إلى GhostKey' بنقرة واحدة.",
+        },
+      ],
+      ghostRelayFlowTitle: "تدفق النسخ والإرسال والمشاركة + القياس الأعمى (Zero-Inspection)",
+      ghostRelayFlowPoints: [
+        "الأزرار الأساسية الثلاثة: نسخ (Copy للعنوان .onion أو ghostkey://relay)، إرسال (Send يفتح GhostKey مباشرة عبر ACTION_VIEW)، ومشاركة (Share عبر قائمة أندرويد).",
+        "تتبع تشغيلي أعمى تماماً: يعرض التطبيق فقط حالة Tor ووقت التشغيل وعدد اتصالات WebSocket وحجم ذاكرة RAM (بحد 64 MiB أو 128 MiB) — بدون أي مكتبة PGP أو جدول جهات اتصال أو سجلات dropId.",
+        "حذف فوري من الذاكرة: عند إيقاف الخادم تُمسح مصفوفات UTF-8 ByteArray في الذاكرة وتُلغى كل القوائم.",
+      ],
+      p2pStudyTitle: "دراسة الجدوى (المرحلة 3): التراسل المباشر P2P بأسلوب Briar مقابل الخادم الأعمى",
+      p2pStudyBody:
+        "أجرت المعمارية تقييماً هندسياً وأمنياً دقيقاً لإضافة نمط P2P مباشر (حيث يستضيف كل هاتف خدمة .onion دائمة). خلصت الدراسة إلى الإبقاء على الخادم الأعمى وGhost Relay كأساس للتراسل غير المتزامن، وتأجيل Direct .onion P2P كخيار اختياري مستقبلي ('Direct Live Session' فقط) للأسباب التالية:",
+      p2pStudyPoints: [
+        "قيود بطارية أندرويد: تشغيل 3+ دارات Introduction Points وتحديثات HSDir على الهاتف الأساسي يستهلك البطارية، وتفرض أندرويد 15+ سقف 6 ساعات لخدمات dataSync فضلاً عن قاتلات الخلفية لدى Honor/Xiaomi/Samsung.",
+        "شرط التواجد المتزامن: يتطلب P2P المباشر أن يكون الجهازان متصلين معاً في نفس اللحظة، بينما تحل Ghost Relay (مثل Briar Mailbox) والمزامنة المحلية عبر LocalLanMesh وBleMeshEngine وWifiDirectEngine التوصيل عند الغياب.",
+        "تسريب حالة الاتصال (Presence Probing): استضافة .onion على هاتف المستخدم تسمح لأي جهة اتصال بفحص HSDir ومعرفة أوقات استيقاظه وسفره بصمت، بخلاف الخادم الأعمى الذي يخفي تواجد الهاتف كلياً.",
       ],
       faqTitle: "الأسئلة الشائعة",
       faqs: [
@@ -242,8 +493,16 @@ export const COPY = {
           a: "لا. GhostKey يدمج محرك Tor الرسمي مكتوباً بلغة Rust (Arti) داخل التطبيق نفسه مع توجيه معزول لعناوين .onion.",
         },
         {
-          q: "ماذا يحدث لو فُتح رابط owly.software/#pair=... في المتصفح العادي؟",
-          a: "يعرض الموقع كود الدعوة محلياً وزر فتح التطبيق (ghostkey://pair) وروابط تحميل APK. الجزء بعد # لا يصل إلى خوادم الاستضافة أبداً.",
+          q: "كيف أستورد خادماً خاصاً أو خادم صديق عبر رابط owly.software/#relay=...؟",
+          a: "افتح الرابط في أي متصفح أو على صفحة استيراد الخادم (/relay/). يقرأ المتصفح الجزء بعد # محلياً دون إرساله لأي خادم استضافة، ويعرض زر الفتح في GhostKey (ghostkey://relay?url=...) ورمز QR جاهزاً للمسح.",
+        },
+        {
+          q: "كيف أتحقق أن الخادم الذي أتصل به لا يشغّل كوداً معدّلاً (Poisoned Relay)؟",
+          a: "افتح تفاصيل الخادم في التطبيق بمقارنة بصمة buildSha256 العائدة من /api/v2/relay-info مع server/relay-checksums.json، وتأكّد من تفعيل رمز الأمان ذي الـ 30 رقماً، واستخدم التوجيه الاحتياطي (Backup Relay) أو شغّل خادمك الخاص.",
+        },
+        {
+          q: "ما الفرق بين GhostKey و Ghost Relay؟",
+          a: "GhostKey هو تطبيق التراسل المشفّر للمستخدمين (يحتوي على OpenPGP ومفاتيحك ومحادثاتك). أما Ghost Relay فهو تطبيق مرافق خفيف بلا مفاتيح أو محادثات، وظيفته تحويل هاتف احتياطي إلى خادم .onion أعمى يعمل في RAM لخدمتك أنت ومن تثق بهم.",
         },
         {
           q: "هل يحتفظ الخادم برسائلي بعد استلامها؟",
@@ -254,16 +513,12 @@ export const COPY = {
           a: "Panic Wipe زر طوارئ يمسح المفاتيح والبيانات وملفات الكاميرا/الصوت المؤقتة فوراً ويغلق التطبيق. أما Duress PIN فهو رمز قفل بديل يبدو عادياً لكنه يقوم بمسح صامت عند إدخاله.",
         },
         {
-          q: "كيف يحميني عارض PDF والمستندات المدمج من تسريب الملفات؟",
-          a: "يعرض GhostKey ملفات PDF والملفات النصية وJSON ومفاتيح PGP داخل صندوق التطبيق المعزول باستخدام PdfRenderer الأصلي دون إرسال الملف إلى أي تطبيق قراءة خارجي، ثم يمزّق الملف المؤقت بالكتابة الصفرية فور الإغلاق.",
-        },
-        {
           q: "هل يعمل GhostKey فعلاً عند انقطاع الإنترنت؟",
           a: "نعم. يدعم التطبيق ثلاث طبقات نقل محلية (BLE Mesh حتى ~100م، Wi-Fi Direct حتى ~200م، وWi-Fi LAN عبر mDNS) بنفس التشفير الكامل End-to-End بدون خادم أو إنترنت.",
         },
         {
           q: "هل هناك تتبع أو إعلانات أو تحليلات على تطبيق أو موقع owly.software؟",
-          a: "لا توجد أي إعلانات أو خدمات تتبع أو Google Analytics. موقع owly.software يستضيف الواجهة التعريفية وبوابة روابط Quick Pair فقط.",
+          a: "لا توجد أي إعلانات أو خدمات تتبع أو Google Analytics. موقع owly.software يستضيف الواجهة التعريفية وبوابتي Quick Pair (#pair=) واستيراد الخادم (#relay=) محلياً في المتصفح فقط.",
         },
       ],
     },
@@ -284,24 +539,26 @@ export const COPY = {
       security: "Security & Architecture",
       download: "Download",
       pair: "Quick Pair",
+      relay: "Import Relay",
       docs: "Docs & FAQ",
       switchLang: "عربي",
       switchThemeDark: "Dark Mode",
       switchThemeLight: "Light Mode",
     },
     hero: {
-      badge: "Embedded Arti Tor · OpenPGP Ed25519/X25519 · Open Source (MIT)",
+      badge: "Embedded Arti Tor · Zero-Trust Relay Hardening · Ghost Relay",
       titleStart: "End-to-End Encrypted Messaging",
       titleAccent: "Zero Trace. Zero Trust Relays.",
       subtitle:
-        "GhostKey pairs modern OpenPGP cryptography with The Tor Project's official Rust engine (Arti) built directly inside the app — no Orbot or VPN needed, backed by a RAM-only blind dead-drop relay.",
+        "GhostKey pairs modern OpenPGP cryptography with The Tor Project's official Rust engine (Arti) built directly inside the app — backed by hardened RAM-only blind relays, 1-click self-hosting, or the Ghost Relay companion app on any spare Android phone.",
       ctaDownload: "Download Signed APK",
       ctaPair: "Open Quick Pair",
+      ctaRelay: "Import Relay (.onion)",
       ctaSecurity: "Explore Architecture",
       owlyStageLabel: "Owly Guardian Stage",
       owlyMoods: {
         WAVING: { label: "Greeting", desc: "Owly guards your connection and local keys" },
-        CURIOUS: { label: "Inspecting", desc: "Verifying Quick Pair invites locally before trusting" },
+        CURIOUS: { label: "Inspecting", desc: "Verifying Quick Pair & Relay links locally before trusting" },
         SHY_PIN: { label: "Privacy Shield", desc: "Hiding sensitive numbers and screen previews" },
         KEYGEN: { label: "Key Generation", desc: "Generating Ed25519 / X25519 keys on-device" },
         VERIFIED: { label: "Verified", desc: "30-digit Safety Code confirmed against MITM" },
@@ -311,23 +568,23 @@ export const COPY = {
     stats: [
       { value: "Arti Rust", label: "Self-contained Tor engine" },
       { value: "0 Bytes", label: "Written to relay disk" },
-      { value: "512B / 16KB", label: "Fixed traffic-padding buckets" },
-      { value: "5 min", label: "Burn-after-reading Quick Pair" },
+      { value: "Anti-Replay", label: "Monotonic seq & E2EE receipts" },
+      { value: "Ghost Relay", label: "Zero-VPS private .onion relay" },
     ],
     demos: {
       sectionTag: "Interactive Security Lab",
       sectionTitle: "See how GhostKey protects you under pressure",
-      sectionSub: "Interact directly with the cryptographic and physical safeguards built into the suite.",
-      flightTitle: "Tor & Blind Relay Packet Flight",
-      flightSub: "Sign-then-Encrypt → 3 Tor Hops → RAM Mailbox → Instant ACK Shred",
+      sectionSub: "Interact with the cryptographic, physical, and zero-trust relay safeguards built across the suite.",
+      flightTitle: "Tor & Hardened Blind Relay Packet Flight",
+      flightSub: "Sign-then-Encrypt (monotonic seq) → 3 Tor Hops → RAM Queue → E2EE Receipt & ACK Shred",
       flightSendBtn: "Send Encrypted Message",
       flightReplayBtn: "Replay Simulation",
       flightInputPlaceholder: "Top-secret payload...",
       flightSteps: [
-        "1. Sign & Encrypt (Ed25519 + X25519)",
-        "2. Random Padding & Arti Tor Circuit",
+        "1. Sign & Encrypt (Ed25519 + X25519 + seq)",
+        "2. Random Padding & Arti Tor Circuit (+ Backup Failover)",
         "3. Stored in Blind Relay RAM (No IP)",
-        "4. Decrypted + ACK Sent → Purged from RAM",
+        "4. Decrypted + seq Verified + E2EE Receipt → Purged",
       ],
       xrayTitle: "Owly Night-Vision Lens (ISP X-Ray)",
       xraySub: "Hover or drag across the card to compare standard messengers against GhostKey on the wire",
@@ -342,10 +599,41 @@ export const COPY = {
       shieldSub: "Toggle the privacy veil to watch Owly shield sensitive credentials",
       shieldToggleOn: "Enable Privacy Shield",
       shieldToggleOff: "Reveal Demo Data",
+      relayGuardTitle: "Zero-Trust Poisoned Relay Defense Lab",
+      relayGuardSub: "Test how GhostKey's client-side defenses defeat tampering, replay, and key-swap attacks from an untrusted relay",
+      relayGuardScenarios: [
+        {
+          id: "replay",
+          label: "Replay / Silent Drop",
+          attackTitle: "Poisoned Relay Attack: Re-injecting an old envelope or silently dropping a message",
+          attackPayload: "RELAY_REPLAY: envelope[seq=41] re-injected (previously seen seq=42)",
+          defenseTitle: "Client Mitigation: Monotonic seq Anti-Replay + Signed E2EE Receipts",
+          defenseOutcome:
+            "AntiReplayTracker rejects duplicate/out-of-order seq <= 41 inside the encrypted payload, while missing signed TYPE_RECEIPT exposes silent drops and triggers backup relay failover.",
+        },
+        {
+          id: "keyswap",
+          label: "First-Contact Key-Swap",
+          attackTitle: "Poisoned Relay Attack: Substituting a contact's public key during initial pairing",
+          attackPayload: "KEY_MISMATCH: Ed25519 fingerprint shifted [9F4A... -> 3C11...]",
+          defenseTitle: "Client Mitigation: 30-Digit Safety Numbers + Key-Change Alerts",
+          defenseOutcome:
+            "Unverified keys require out-of-band 30-digit Safety Number / QR verification before trust, and any sender fingerprint shift triggers an immediate Key-Change Alert.",
+        },
+        {
+          id: "supply",
+          label: "Web Console Supply-Chain",
+          attackTitle: "Poisoned Relay Attack: Serving altered server/public/ JS to steal keys in browser",
+          attackPayload: "GET /index.html -> 404 (GK_SERVE_WEB_UI=0) · SRI sha384 mismatch blocked",
+          defenseTitle: "Client Mitigation: SRI-Pinned Standalone Web Bundle + 3rd-Party Warning",
+          defenseOutcome:
+            "Standalone dist-web/ bundles pin every script with SHA-384 Subresource Integrity, relays default to GK_SERVE_WEB_UI=0, and native clients inspect buildSha256.",
+        },
+      ],
     },
     featuresGrid: {
-      tag: "Core Capabilities",
-      title: "Built for hostile networks without sacrificing everyday polish",
+      tag: "Core Capabilities & Zero-Trust Hardening",
+      title: "Built for hostile networks and untrusted relays alike",
       items: [
         {
           id: "arti",
@@ -354,30 +642,69 @@ export const COPY = {
         },
         {
           id: "crypto",
-          title: "OpenPGP + AES-256-GCM Groups",
-          desc: "Ed25519 signing + X25519 encryption for DMs, plus dedicated AES-256-GCM group rooms with key rotation.",
+          title: "OpenPGP + Safety Numbers & Key-Change Alerts",
+          desc: "Ed25519 + X25519 DMs and AES-256-GCM groups paired with mandatory 30-digit Safety Number verification and instant key-change alerts.",
+        },
+        {
+          id: "antireplay",
+          title: "Anti-Replay, E2EE Receipts & Split Failover",
+          desc: "Monotonic seq counters inside encrypted envelopes, signed delivery receipts, backup/split relay routing, and buildSha256 provenance checks.",
+        },
+        {
+          id: "selfhost",
+          title: "1-Click Self-Hosting & Ghost Relay App",
+          desc: "Deploy your own .onion relay with Docker Compose or Umbrel/Start9/CasaOS, or turn a spare Android phone into a RAM-only relay with Ghost Relay.",
         },
         {
           id: "quickpair",
-          title: "Quick Pair & QR Passes",
-          desc: "10-character invite codes via owly.software/#pair=... valid for 5 minutes and burned on first read — the #fragment never leaves your browser.",
-        },
-        {
-          id: "physical",
-          title: "Anti-Forensic Device Defense",
-          desc: "AndroidKeyStore TEE/StrongBox encryption, RAM-only Ephemeral Mode, silent Duress PIN, and FLAG_SECURE screenshot blocking.",
+          title: "Zero-Knowledge Quick Pair & #relay Links",
+          desc: "5-minute #pair= invites and 1-tap #relay= imports stay strictly inside your browser's URL #fragment — never transmitted to web hosts.",
         },
         {
           id: "mesh",
-          title: "Off-Grid Mesh Transports",
-          desc: "Multi-hop BLE Mesh (~100m), Wi-Fi Direct (~200m), and local Wi-Fi LAN discovery using the exact same Wire v2 encryption.",
-        },
-        {
-          id: "media",
-          title: "Opus PTT Voice, Media & Signed Polls",
-          desc: "32kbps Opus voice notes streamed from RAM, sandboxed camera & document viewing with zero-overwrite shredding, and signed polls.",
+          title: "Off-Grid Mesh & Anti-Forensic Vault",
+          desc: "RAM-only Ephemeral Mode, silent Duress PIN, Panic Wipe, zero-leak PDF viewer, and off-grid BLE Mesh (~100m), Wi-Fi Direct (~200m), & LAN mDNS.",
         },
       ],
+    },
+    selfHostSection: {
+      tag: "Self-Host or Go Zero-Server",
+      title: "Spin up your own .onion relay in 60 seconds — or skip the VPS completely",
+      sub: "Never rely on a single public relay. Deploy a hardened container on your own hardware or run the Ghost Relay companion app on a spare phone.",
+      cards: [
+        {
+          id: "docker",
+          badge: "Phase 2 · One-Click Stack",
+          title: "Self-Hosted .onion Relay (Docker & Homelab)",
+          desc: "Hardened container bundling the Wire v2 Node.js relay (bound strictly to 127.0.0.1) behind a Tor v3 Hidden Service with PoW DoS defenses and a scannable terminal QR on startup.",
+          bullets: [
+            "Ready-to-run templates for Umbrel, Start9, CasaOS & Raspberry Pi",
+            "Automated Cloud-Init & Terraform (Hetzner) VPS provisioning",
+            "API-only by default (GK_SERVE_WEB_UI=0) — persists .onion identity only",
+          ],
+          command: "docker compose up -d --build && docker logs ghostkey-relay",
+          ctaLabel: "Read Self-Hosting Guide",
+          ctaHref: "/docs/#self-host",
+        },
+        {
+          id: "ghost-relay",
+          badge: "Phase 4 · Zero VPS",
+          title: "Ghost Relay Companion App (Android)",
+          desc: "Turn any spare Android 8.0+ phone on home Wi-Fi & charger (Spare Device Mode) into a private RAM-only Tor v3 blind relay — or run ad-hoc on your primary handset.",
+          bullets: [
+            "Single-screen control: Start/Stop toggle, QR code, Copy, Send to GhostKey & Share",
+            "Zero-inspection telemetry only — no PGP libs, no contacts, no dropId logs",
+            "Deterministic buildSha256 and 100% Wire Protocol v2 parity",
+          ],
+          command: "ghostkey://relay?url=http%3A%2F%2F<56-char>.onion&name=Ghost%20Relay",
+          ctaLabel: "Get Ghost Relay",
+          ctaHref: "/download/#ghost-relay",
+        },
+      ],
+      p2pNoteTitle: "Phase 3 Architecture Note: Why Blind Relay + Ghost Relay beats 24/7 handset P2P",
+      p2pNoteDesc:
+        "Our Briar-style P2P feasibility study found that hosting a persistent .onion service on a daily-carry phone hits Android 15+ 6-hour dataSync caps, OEM battery killers, simultaneous-online delivery failures, and silent HSDir online-presence probing. GhostKey keeps the Blind Relay + Ghost Relay intact for async delivery and evaluates Direct .onion P2P strictly as a future opt-in live-session mode alongside our existing BLE/Wi-Fi Direct/LAN mesh.",
+      p2pNoteLink: "Read full Phase 3 findings in Docs",
     },
     pairModal: {
       badge: "5-Minute Quick Pair Invite",
@@ -392,9 +719,55 @@ export const COPY = {
       downloadBtn: "Download Signed APK",
       dismiss: "Continue to Site",
     },
+    relayModal: {
+      badge: "One-Tap Relay Import · Zero-Knowledge",
+      title: "Import a Private GhostKey Relay",
+      subtitle:
+        "This relay address was parsed strictly inside your browser from the URL #fragment — zero bytes were sent to any web server.",
+      primaryLabel: "Primary Relay Endpoint",
+      backupLabel: "Backup Failover Relay",
+      nameLabel: "Relay Label",
+      transportOnion: "Tor v3 (.onion)",
+      transportHttps: "HTTPS Clearnet",
+      transportLoopback: "Local Loopback",
+      openApp: "Open in GhostKey",
+      copyUrl: "Copy Relay URL",
+      copyDeepLink: "Copy Deep Link",
+      copied: "Copied!",
+      downloadBtn: "Download GhostKey APK",
+      dismiss: "Dismiss",
+      qrCaption: "Scan with GhostKey (Settings → Relay → Import Relay)",
+      trustNoticeTitle: "Zero-Trust Relay Notice: What this relay can & cannot see",
+      trustNoticeBody:
+        "A relay NEVER sees plaintext messages, PGP keys, or contacts (all encrypted & signed end-to-end on your device). It CAN observe random dropId identifiers, padded bucket sizes (512B/16KB), and send/poll timing. Always verify Safety Numbers (30 digits) with contacts and inspect buildSha256 provenance.",
+    },
+    relayPage: {
+      tag: "One-Tap Relay Import · #relay=...",
+      title: "Import a Self-Hosted or Ghost Relay Endpoint",
+      sub: "Paste an owly.software/#relay=... link, ghostkey://relay?... URI, or raw v3 .onion address to inspect it locally, generate a scannable QR code, and launch GhostKey in one tap.",
+      toolTitle: "Client-Side Relay Link Inspector & QR Builder",
+      toolDesc:
+        "Validates Tor v3 .onion (56-char base32), HTTPS clearnet hosts, and local loopback addresses (127.0.0.1 / localhost), plus optional backup failover & label.",
+      primaryPlaceholder: "http://<56-char>.onion or https://relay.example.org or owly.software/#relay=...",
+      backupPlaceholder: "Optional backup relay URL (e.g. http://...onion)",
+      labelPlaceholder: "Optional label (e.g. My Home Relay)",
+      sampleBtn: "Try .onion Example",
+      invalidUrl:
+        "Invalid or unsafe relay URL. Only Tor v3 (56-char .onion), HTTPS clearnet hosts, or loopback addresses are permitted; clearnet http://, userinfo (@), javascript:/data: schemes, path traversal, and URLs > 512 chars are rejected.",
+      copyWebLinkBtn: "Copy owly.software/#relay= Link",
+      splitTitle: "Why owly.software never sees your private relay address",
+      splitUrlServer: "Sent to static host to load the page only",
+      splitUrlClient: "Stays strictly in your browser (#fragment) — never transmitted",
+      rulesTitle: "Strict Security Rules (Matched to RelayImportParser.kt)",
+      rules: [
+        "Allows only Tor v3 .onion (56 base32 chars), https:// clearnet hosts, or 127.0.0.1 / localhost loopback.",
+        "Rejects clearnet http://, embedded userinfo (user:pass@), control/CRLF/bidi characters, and query/fragment injection.",
+        "Rejects javascript:, file:, data: schemes, .. traversal, and endpoint URLs exceeding 512 characters.",
+      ],
+    },
     securityPage: {
       tag: "Security Architecture & Threat Model",
-      title: "Four pillars of untraceable communication",
+      title: "Four pillars — plus full Poisoned Relay defense",
       sub: "Every layer assumes the network is actively surveilled and the relay infrastructure itself could be compromised.",
       pillars: [
         {
@@ -409,16 +782,16 @@ export const COPY = {
           title: "2. Cryptographic Integrity & Peer Verification",
           points: [
             "Mandatory Sign-then-Encrypt using Ed25519 + X25519 with strict SEIPD/MDC verification.",
-            "30-digit Safety Code comparison over a trusted channel to defeat MITM substitution.",
+            "30-digit Safety Code comparison + Key-Change Alerts when any sender fingerprint shifts.",
             "Message Requests gate quarantines unknown senders until explicitly accepted.",
           ],
         },
         {
-          title: "3. Blind RAM-Only Relay & Padding",
+          title: "3. Blind RAM-Only Relay & Anti-Tamper Hardening",
           points: [
             "Mailboxes use random 32-byte hex Drop-IDs; the server stores only SHA-256(readToken) in RAM.",
-            "Explicit ACK-based deletion destroys delivered ciphertexts immediately (or upon TTL expiry).",
-            "Fixed 512 B / 16 KB bucket padding with cryptographically random filler blurs payload sizes.",
+            "ACK-based deletion, monotonic seq Anti-Replay, and signed E2EE delivery receipts.",
+            "Fixed 512 B / 16 KB bucket padding plus optional backup/split relay failover routing.",
           ],
         },
         {
@@ -430,6 +803,39 @@ export const COPY = {
           ],
         },
       ],
+      poisonedSection: {
+        tag: "Phase 1 Hardening · Zero-Trust Relay",
+        title: "Poisoned / Untrusted Relay Threat Model",
+        sub: "Even without breaking OpenPGP, a malicious or compromised relay retains 5 dangerous capabilities. Here is how GhostKey closes each vector:",
+        headers: ["Attack Vector on a Poisoned Relay", "Why It Matters", "Implemented GhostKey Mitigation"],
+        rows: [
+          [
+            "1. Web Console Supply-Chain MITM (server/public/)",
+            "A poisoned relay could serve modified JavaScript to capture keys, skip signature checks, or exfiltrate browser plaintext.",
+            "Standalone SRI-pinned web bundle (npm run build:web-bundle -> dist-web/sri-manifest.json with SHA-384), relays default to API-only (GK_SERVE_WEB_UI=0), and explicit warnings against 3rd-party relay web UIs.",
+          ],
+          [
+            "2. First-Contact / Key-Swap MITM",
+            "During initial Quick Pair or contact introduction, an unverified key exchange could be intercepted if fingerprint checks are skipped.",
+            "Mandatory/high-visibility 30-digit Safety Numbers and QR verification before marking trusted, paired with instant Key-Change Alerts if a sender fingerprint ever shifts.",
+          ],
+          [
+            "3. Selective Drop, Delay, Reorder & Replay",
+            "A modified relay can silently drop messages/ACKs, withhold group rotations, or replay previously captured ciphertexts.",
+            "Client AntiReplayTracker enforcing persistent/session msgId deduplication and monotonic seq counters inside encrypted envelopes, plus signed E2EE delivery receipts (TYPE_RECEIPT) so senders detect silent drops.",
+          ],
+          [
+            "4. Traffic & dropId Timing Correlation",
+            "Without plaintext, relays still see dropId identifiers, bucket sizes, and send/subscribe timing patterns.",
+            "Fixed 512 B / 16 KiB bucket padding plus backupServerBaseUrl & splitRoutingEnabled multi-relay failover so no single relay holds all traffic patterns or censorship power.",
+          ],
+          [
+            "5. Unverified Server Code",
+            "Users need a clear way to tell whether a third-party .onion relay runs unmodified GhostKey server code.",
+            "Deterministic buildSha256 exposed at /api/v2/relay-info (matched against server/relay-checksums.json) alongside clear in-app relay trust disclosures.",
+          ],
+        ],
+      },
       meshTitle: "Off-Grid Mesh Networking",
       meshSub: "When internet access is down or blocked, GhostKey switches seamlessly to local encrypted hops:",
       meshNodes: [
@@ -442,15 +848,16 @@ export const COPY = {
       auditRows: [
         ["Tor Transport", "Implemented", "Tor v3 via embedded Arti Rust engine (no Orbot/VPN)."],
         ["Core Cryptography", "Hardened", "Ed25519 + X25519 + AES-256-GCM with SEIPD/MDC checks."],
+        ["Zero-Trust Relay Hardening", "Implemented", "Anti-Replay (seq), E2EE receipts, SRI web bundle, backup/split failover, buildSha256."],
         ["Forward Secrecy", "Partial (Notice)", "OpenPGP asymmetric subkeys; no per-message Double Ratchet."],
-        ["Relay Metadata", "Notice", "Relay cannot read payloads, but sees timing and drop activity."],
+        ["Relay Metadata", "Notice", "Relay cannot read payloads, but sees timing and drop activity (mitigate via Self-Hosting or Ghost Relay)."],
       ],
     },
     downloadPage: {
       tag: "Official Downloads & Verification",
-      title: "Get GhostKey for Android",
-      sub: "Native Kotlin + Jetpack Compose app with embedded Arti Rust Tor. Every release is built, tested, and signed automatically in CI.",
-      latestCardTitle: "Latest GitHub Release",
+      title: "Get GhostKey & Ghost Relay for Android",
+      sub: "Native Kotlin + Jetpack Compose apps with embedded Arti Rust Tor. Every release is built, tested, and signed automatically in CI.",
+      latestCardTitle: "GhostKey Messenger (com.ghostkey.app)",
       loadingRelease: "Fetching latest release from GitHub...",
       fallbackNote: "Could not reach GitHub API automatically — use the direct Releases page below.",
       versionLabel: "Version",
@@ -461,13 +868,34 @@ export const COPY = {
       fdroidTitle: "F-Droid Inclusion & Reproducible Builds",
       fdroidBadge: "Inclusion Metadata Ready",
       fdroidDesc:
-        "F-Droid build metadata (metadata/com.ghostkey.app.yml) and bilingual Fastlane store listings are maintained in the repository for review. Until listed in the official F-Droid catalog, install the RSA-4096 signed APK from GitHub Releases so updates preserve your data seamlessly.",
-      fdroidBtn: "View F-Droid Metadata on GitHub",
+        "F-Droid recipes (metadata/com.ghostkey.app.yml and metadata/com.ghostkey.relay.yml) plus bilingual Fastlane listings compile Arti Rust completely offline with NDK r27c and scandelete prebuilt .so verification. Until live in F-Droid, install the RSA-4096 signed APKs from GitHub Releases.",
+      fdroidBtn: "GhostKey F-Droid Metadata",
+      fdroidRelayBtn: "Ghost Relay F-Droid Metadata",
+      ghostRelayCard: {
+        badge: "Companion App · Zero VPS",
+        title: "Ghost Relay — Private .onion Relay (com.ghostkey.relay)",
+        desc: "A minimal single-screen Android app that turns any spare Android 8.0+ phone (or temporarily your own handset) into a RAM-only Tor v3 blind dead-drop relay (64 MiB default / 128 MiB high-memory profile) with zero PGP libs, zero chat screens, and 100% Wire Protocol v2 parity.",
+        highlights: [
+          "Spare Device ('3rd Phone') Mode: specialUse Foreground Service + WakeLock/WifiLock for 24/7 async pickup.",
+          "One-tap Start/Stop, scannable QR, plus Copy / Send to GhostKey / Share actions.",
+          "Deterministic buildSha256 on /api/v2/relay-info for verifiable code provenance.",
+        ],
+        downloadBtn: "Get Ghost Relay on Releases",
+        guideBtn: "Read Setup Guide",
+      },
+      webBundleCard: {
+        badge: "Phase 1 · Verifiable Web Client",
+        title: "SRI-Pinned Standalone Web Bundle & buildSha256",
+        desc: "Avoid Web Console supply-chain MITM on third-party relays: build the standalone static bundle locally with SHA-384 Subresource Integrity hashes (server/dist-web/sri-manifest.json) and verify relay source checksums via server/relay-checksums.json.",
+        commands: `cd server
+npm run build:web-bundle
+npm run checksums`,
+      },
       verifyTitle: "Build From Source & Verification",
       verifySteps: [
         "1. Every GitHub Release APK is signed with a stable release keystore for seamless in-place upgrades.",
-        "2. Building from source compiles Arti Rust (aarch64-linux-android) with Android NDK r27c into libarti_mobile.so.",
-        "3. Full source code (Android, Rust, Relay Server, and Website) is auditable under the MIT License.",
+        "2. Building from source compiles Arti Rust (aarch64-linux-android) with Android NDK r27c into libarti_mobile.so (and libarti_relay.so via --features onion-service).",
+        "3. Full source code (Android, Ghost Relay, Rust, Relay Server, Deploy Templates, and Website) is auditable under the MIT License.",
       ],
     },
     pairPage: {
@@ -492,15 +920,91 @@ export const COPY = {
       ],
     },
     docsPage: {
-      tag: "Documentation & FAQ",
-      title: "Quick Start & Frequently Asked Questions",
-      sub: "Everything you need to start communicating privately in under two minutes.",
+      tag: "Documentation & Quick Start",
+      title: "Guides, One-Click Self-Hosting, Ghost Relay & FAQ",
+      sub: "Everything you need to start messaging privately, deploy your own Tor v3 relay in one click, or run Ghost Relay with zero VPS.",
       quickStartTitle: "Quick Start Guide",
       quickStartSteps: [
         { title: "Create Your Identity", desc: "Generates Ed25519/X25519 keys on-device. Choose hardware-backed encrypted storage or Ephemeral RAM-Only mode." },
-        { title: "Connect via Embedded Tor", desc: "The built-in Arti Rust engine bootstraps automatically with no external VPN or Orbot needed." },
+        { title: "Connect via Tor or Import Your Relay", desc: "Embedded Arti Rust bootstraps automatically — or scan a self-hosted QR / open a #relay=... link in one tap." },
         { title: "Pair & Verify Safety Code", desc: "Exchange keys via 5-minute Quick Pair or in-person QR, then verify the 30-digit Safety Code." },
-        { title: "Communicate Freely", desc: "Send E2EE messages, Opus voice notes, encrypted media, signed polls, or set disappearing TTL timers." },
+        { title: "Communicate Freely", desc: "Send E2EE messages, Opus voice notes, media, and polls protected by Anti-Replay seq and signed E2EE receipts." },
+      ],
+      selfHostTitle: "One-Click Self-Hosted Relay Setup",
+      selfHostSub:
+        "Runs the Wire Protocol v2 Node.js relay (bound strictly to 127.0.0.1:8765) behind a Tor v3 Hidden Service with PoW DoS defenses and API-only mode (GK_SERVE_WEB_UI=0). Only the hidden_service/ identity key persists; all mailboxes stay strictly in RAM.",
+      selfHostTabs: [
+        {
+          id: "docker",
+          label: "Docker Compose / Pi",
+          summary: "Fastest path on Linux, macOS, Windows, or Raspberry Pi (ARM64/ARMv7). Once Tor bootstraps (~15–45s), the container prints your .onion URL, Build SHA256, and scannable terminal QR.",
+          code: `git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
+cd GHOSTKEY
+docker compose up -d --build
+docker logs ghostkey-relay`,
+        },
+        {
+          id: "homelab",
+          label: "Umbrel / Start9 / CasaOS",
+          summary: "Pre-wired homelab app-store manifests under deploy/ in the repository:",
+          code: `# UmbrelOS
+# Copy deploy/umbrel/ into your Umbrel apps directory as ghostkey-relay
+# deploy/umbrel/exports.sh exposes APP_GHOSTKEY_RELAY_ONION_URL & DEEP_LINK
+
+# Start9 (StartOS)
+cd deploy/start9 && start-sdk pack   # Sideload .s9pk in StartOS -> System
+
+# CasaOS
+# App Store -> Custom Install -> Import deploy/casaos/docker-compose.yml`,
+        },
+        {
+          id: "cloud",
+          label: "Cloud-Init & Terraform",
+          summary: "One-click VPS provisioning (Hetzner, DigitalOcean, Vultr, AWS) with UFW denying all inbound ports except SSH:",
+          code: `# Cloud-Init: Paste deploy/cloud-init/ghostkey-relay.yaml into VPS User Data
+ssh root@<VPS_IP> 'docker logs ghostkey-relay'
+
+# Or Terraform one-click preset (Hetzner Cloud):
+cd deploy/terraform
+terraform init
+terraform apply -var="hcloud_token=$HCLOUD_TOKEN" \\
+  -var="ssh_public_key=$(cat ~/.ssh/id_ed25519.pub)" \\
+  -var='ssh_allowed_cidrs=["YOUR.PUBLIC.IP/32"]'
+$(terraform output -raw qr_logs_command)`,
+        },
+      ],
+      selfHostScanTitle: "Scanning the Startup Terminal QR into GhostKey",
+      selfHostScanSteps: [
+        "1. Run docker logs ghostkey-relay on your host or SSH session to print the terminal QR (ghostkey://relay?url=...) and Build SHA256.",
+        "2. In GhostKey Android, open Settings → Relay → Import Relay (or Scan QR) and point the camera at the terminal.",
+        "3. GhostKey connects over embedded Arti Tor, probes /api/v2/ping and /api/v2/relay-info, and displays buildSha256 so you can verify it against server logs and server/relay-checksums.json.",
+      ],
+      ghostRelayGuideTitle: "Ghost Relay Companion App Guide (Phase 4 — Zero VPS)",
+      ghostRelayGuideSub:
+        "Zero-server asynchronous delivery: run a 100% RAM-only Wire Protocol v2 blind relay behind an embedded Tor v3 Hidden Service on Android (com.ghostkey.relay).",
+      ghostRelayModes: [
+        {
+          title: "Spare Device ('3rd Phone') Mode — Primary 24/7",
+          desc: "Install Ghost Relay on any spare Android 8.0+ phone plugged into AC power and home Wi-Fi. Uses a specialUse Foreground Service, PARTIAL_WAKE_LOCK, WifiLock, and battery exemption guidance with a persistent .onion address for 24/7 async pickup.",
+        },
+        {
+          title: "Same-Device / Ad-Hoc Mode — Secondary",
+          desc: "Run Ghost Relay directly on your primary phone for temporary sessions without extra hardware. Displays a clear Doze/OEM sleep notice and offers 1-tap 'Send to GhostKey' via ACTION_VIEW.",
+        },
+      ],
+      ghostRelayFlowTitle: "Copy / Send / Share Workflow & Zero-Inspection Telemetry",
+      ghostRelayFlowPoints: [
+        "Three direct actions below the generated .onion & QR: Copy (raw .onion or deep link), Send (1-tap ACTION_VIEW to GhostKey), and Share (Android Share Sheet with ghostkey://relay or owly.software/#relay=...).",
+        "Zero-inspection by construction: displays only aggregate Tor state, uptime, active WebSockets, and RAM usage (64 MiB default / 128 MiB high-mem) — zero PGP libraries, zero contact tables, zero dropId logging.",
+        "Instant RAM wipe on Stop: clears all UTF-8 ByteArray queues and zero-fills buffers.",
+      ],
+      p2pStudyTitle: "Phase 3 Feasibility Study: Briar-Style Direct P2P vs. Blind Relay",
+      p2pStudyBody:
+        "We evaluated adding a Briar-style direct client-to-client .onion mode (where every user's phone hosts a persistent hidden service). The architecture gate keeps the Blind Relay + Ghost Relay intact and defers Direct .onion P2P strictly as a future optional opt-in 'Direct Live Session' mode for three concrete reasons:",
+      p2pStudyPoints: [
+        "Android Battery & OS Caps: Hosting 3+ persistent Introduction Point circuits and HSDir refreshes drains mobile batteries, hits Android 15's 6h/24h dataSync FGS limit, and gets killed by Honor/Xiaomi/Samsung background managers.",
+        "Simultaneous-Online Constraint: Pure direct Tor P2P fails whenever the recipient's phone is asleep or offline, whereas Ghost Relay (like Briar Mailbox) plus our existing LocalLanMesh, BleMeshEngine, and WifiDirectEngine handle async & proximity sync cleanly.",
+        "Online-Presence Probing Exposure: Hosting a personal .onion on a user's daily phone lets any peer silently probe HSDir descriptors to track sleep/wake and mobility windows — a risk blind relays completely eliminate.",
       ],
       faqTitle: "Frequently Asked Questions",
       faqs: [
@@ -509,8 +1013,16 @@ export const COPY = {
           a: "No. GhostKey embeds The Tor Project's official Rust engine (Arti) directly inside the Android app with isolated .onion routing.",
         },
         {
-          q: "What happens when someone opens an owly.software/#pair=... link in a regular browser?",
-          a: "If GhostKey is installed, Android App Links open it straight into the app. In a standard browser, owly.software reads the #fragment locally (never sending it to the server) and offers an Open-in-App button plus APK download links.",
+          q: "How does one-tap relay import via owly.software/#relay=... work?",
+          a: "Opening a #relay= link on owly.software or /relay/ parses the endpoint strictly inside your browser (fragments are never sent to web servers), validates it against strict Tor v3 / HTTPS / loopback rules, and gives you a one-tap Open in GhostKey button plus a QR code.",
+        },
+        {
+          q: "How can I verify a third-party relay isn't running modified ('poisoned') code?",
+          a: "Inspect the relay's buildSha256 returned by /api/v2/relay-info against server/relay-checksums.json, verify 30-digit Safety Numbers with every contact, enable backup/split relay failover, or self-host / run Ghost Relay yourself.",
+        },
+        {
+          q: "What is the difference between GhostKey and Ghost Relay?",
+          a: "GhostKey (com.ghostkey.app) is the encrypted messenger holding your OpenPGP keys and chats. Ghost Relay (com.ghostkey.relay) is a lightweight companion app with zero crypto keys or chat UI that turns a spare Android device into your personal RAM-only .onion relay.",
         },
         {
           q: "Does the relay server keep my messages?",
@@ -521,16 +1033,12 @@ export const COPY = {
           a: "Panic Wipe immediately destroys keys, circuits, and temporary media buffers and exits the app. Duress PIN looks like a normal unlock code at the lock screen but silently performs a full wipe.",
         },
         {
-          q: "How does the built-in Zero-Leak PDF & Document Viewer protect my files?",
-          a: "GhostKey renders PDFs via Android's native PdfRenderer and previews plaintext/JSON/PGP keys directly inside the app sandbox—never exporting files to third-party apps—and overwrites ephemeral temp buffers with zeros on close.",
-        },
-        {
           q: "Does GhostKey actually work when the internet is completely down?",
           a: "Yes. GhostKey supports multi-hop BLE Mesh (~100m), Wi-Fi Direct P2P (~200m), and local Wi-Fi LAN mDNS discovery using the exact same End-to-End encryption with zero servers required.",
         },
         {
           q: "Are there ads, trackers, or analytics on owly.software?",
-          a: "Zero ads, zero trackers, and zero analytics cookies. owly.software serves only the product site, downloads, and client-side Quick Pair handoff.",
+          a: "Zero ads, zero trackers, and zero analytics cookies. owly.software serves only the product site, downloads, and client-side #pair= / #relay= handoffs.",
         },
       ],
     },

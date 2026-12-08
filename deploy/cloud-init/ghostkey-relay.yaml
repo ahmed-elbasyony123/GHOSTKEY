@@ -1,0 +1,53 @@
+#cloud-config
+# GhostKey Blind Relay — Hardened Tor v3 Cloud-Init Provisioning
+# - Enables UFW firewall denying all inbound traffic except SSH
+# - Runs GhostKey relay in a read-only, non-root, RAM-only Docker container
+# - Prints the generated .onion URL and scannable QR code on completion
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - docker.io
+  - git
+  - ufw
+
+runcmd:
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow OpenSSH
+  - ufw --force enable
+  - systemctl enable --now docker
+  - |
+    if ! docker compose version >/dev/null 2>&1; then
+      apt-get update -y
+      apt-get install -y docker-compose-v2 || apt-get install -y docker-compose-plugin || apt-get install -y docker-compose
+    fi
+  - |
+    if [ ! -d /opt/ghostkey/.git ]; then
+      git clone --depth 1 https://github.com/ahmed-elbasyony123/GHOSTKEY.git /opt/ghostkey
+    else
+      git -C /opt/ghostkey pull --ff-only
+    fi
+  - |
+    cd /opt/ghostkey
+    if docker compose version >/dev/null 2>&1; then
+      docker compose up -d --build
+    else
+      docker-compose up -d --build
+    fi
+  - |
+    echo "[GhostKey] Waiting for Tor v3 Hidden Service onboarding QR..."
+    for i in $(seq 1 60); do
+      if docker logs ghostkey-relay 2>&1 | grep -q "Deep Link:"; then
+        break
+      fi
+      sleep 2
+    done
+    install -m 0600 /dev/null /var/log/ghostkey-onboarding.log
+    docker logs ghostkey-relay 2>&1 | tee /var/log/ghostkey-onboarding.log
+
+final_message: |
+  GhostKey Blind Relay is provisioned!
+  Run `sudo docker logs ghostkey-relay` over SSH to view your .onion URL and scannable QR code.

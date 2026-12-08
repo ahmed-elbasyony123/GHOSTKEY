@@ -1,9 +1,15 @@
 # Node.js
 node_modules/
 npm-debug.log*
+server/dist-web/
+
+# Tor hidden service keys & runtime state
+server/hidden_service/
+server/tor_data/
 
 # Android & Gradle
 .gradle/
+.kotlin/
 build/
 */build/
 *.apk

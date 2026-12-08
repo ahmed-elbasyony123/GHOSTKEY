@@ -363,4 +363,58 @@ class WireFormatTest {
 
         assertNull(WireFormat.parse("""{"v":2,"type":"text","text":"hi","to":"bad"}""".toByteArray()))
     }
+
+    @Test
+    fun seqAndDeliveryReceipt_roundTripAndValidateFields() {
+        val toDrop = "e".repeat(64)
+        val seqBytes = WireFormat.buildText(
+            text = "ordered payload",
+            senderAlias = "Alice",
+            recipientDropId = toDrop,
+            seq = 42L
+        )
+        val parsedSeq = WireFormat.parse(seqBytes)
+        assertNotNull(parsedSeq)
+        assertEquals(42L, parsedSeq!!.seq)
+        assertEquals("ordered payload", parsedSeq.text)
+
+        val legacyBytes = WireFormat.buildText(text = "no seq")
+        assertNull(WireFormat.parse(legacyBytes)!!.seq)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildText(text = "bad", seq = 0L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildText(text = "overflow", seq = WireFormat.MAX_SAFE_SEQ + 1L)
+        }
+        assertNull(WireFormat.parse("""{"v":2,"type":"text","text":"hi","seq":-4}""".toByteArray()))
+        assertNull(WireFormat.parse("""{"v":2,"type":"text","text":"hi","seq":${WireFormat.MAX_SAFE_SEQ + 1L}}""".toByteArray()))
+
+        val msgId = "0123456789abcdef0123456789abcdef"
+        val receiptRaw = WireFormat.buildDeliveryReceipt(
+            receiptMsgId = msgId,
+            receiptStatus = WireMessage.RECEIPT_STATUS_DELIVERED,
+            recipientDropId = toDrop,
+            seq = 9L
+        )
+        val parsedReceipt = WireFormat.parse(receiptRaw)
+        assertNotNull(parsedReceipt)
+        assertTrue(parsedReceipt!!.isReceipt)
+        assertEquals(msgId, parsedReceipt.receiptMsgId)
+        assertEquals(WireMessage.RECEIPT_STATUS_DELIVERED, parsedReceipt.receiptStatus)
+        assertEquals(toDrop, parsedReceipt.recipientDropId)
+        assertEquals(9L, parsedReceipt.seq)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildDeliveryReceipt(receiptMsgId = "bad/id", receiptStatus = "delivered")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WireFormat.buildDeliveryReceipt(receiptMsgId = msgId, receiptStatus = "unknown")
+        }
+        assertNull(
+            WireFormat.parse(
+                """{"v":2,"type":"receipt","receiptMsgId":"$msgId","receiptStatus":"invalid"}""".toByteArray()
+            )
+        )
+    }
 }

@@ -92,6 +92,7 @@ class WireMessage(
 object WireFormat {
 
     const val VERSION = 2
+    const val MAX_SAFE_SEQ = 9_007_199_254_740_991L
     private const val SMALL_BUCKET = 512
     private const val LARGE_BUCKET = 16 * 1024
     private const val LARGE_THRESHOLD = 64 * 1024
@@ -118,7 +119,7 @@ object WireFormat {
         seq: Long? = null,
         populate: JSONObject.() -> Unit
     ): ByteArray {
-        if (seq != null) require(seq > 0L) { "Sequence number must be positive" }
+        if (seq != null) require(seq in 1L..MAX_SAFE_SEQ) { "Sequence number out of valid range" }
         val obj = JSONObject()
         obj.put("v", VERSION)
         obj.put("type", type)
@@ -431,7 +432,14 @@ object WireFormat {
         return try {
             val obj = JSONObject(String(bytes, Charsets.UTF_8))
             if (obj.optInt("v", -1) != VERSION) return null
-            val ts = if (obj.has("ts") && !obj.isNull("ts")) obj.optLong("ts") else null
+            val ts: Long? = if (obj.has("ts") && !obj.isNull("ts")) {
+                when (val rawTs = obj.opt("ts")) {
+                    is Int -> rawTs.toLong().takeIf { it > 0L } ?: return null
+                    is Long -> rawTs.takeIf { it > 0L } ?: return null
+                    is Number -> rawTs.toLong().takeIf { it > 0L } ?: return null
+                    else -> return null
+                }
+            } else null
             val nonce = optSafeString(obj, "nonce")
             val msgId = optSafeString(obj, "msgId") ?: nonce
             val replyTo = optSafeString(obj, "replyTo")
@@ -444,8 +452,8 @@ object WireFormat {
             val ttlSeconds = if (rawTtl != null && rawTtl > 0) minOf(rawTtl, 30L * 86400L) else null
             val seq: Long? = if (obj.has("seq") && !obj.isNull("seq")) {
                 when (val rawSeq = obj.opt("seq")) {
-                    is Int -> rawSeq.toLong().takeIf { it > 0L } ?: return null
-                    is Long -> rawSeq.takeIf { it > 0L } ?: return null
+                    is Int -> rawSeq.toLong().takeIf { it in 1L..MAX_SAFE_SEQ } ?: return null
+                    is Long -> rawSeq.takeIf { it in 1L..MAX_SAFE_SEQ } ?: return null
                     else -> return null
                 }
             } else null

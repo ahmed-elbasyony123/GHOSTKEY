@@ -29,6 +29,7 @@ data class StoredIdentity(
     val peer: PeerIdentity? = null,
     val userAlias: String = "",
     val relayUrl: String = "",
+    val backupRelayUrl: String = "",
     val myAvatarBase64: String? = null,
     val myAvatarHash: String? = null,
     val contacts: List<Contact> = emptyList(),
@@ -50,14 +51,18 @@ class SecureStore(private val context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "ghostkey_identity_v2"
         private const val FILE_NAME = "identity.v2.enc"
+        private const val SEQ_FILE_NAME = "seq.v2.enc"
+        private const val MAX_SAFE_SEQ = 9_007_199_254_740_991L
         private const val FORMAT_VERSION: Byte = 1
         private const val IV_BYTES = 12
         private const val TAG_BITS = 128
         private val AAD_LOCAL = "ghostkey-identity-v1".toByteArray(Charsets.UTF_8)
         private val AAD_BACKUP = "ghostkey-backup-v1".toByteArray(Charsets.UTF_8)
+        private val AAD_SEQ = "ghostkey-seq-v1".toByteArray(Charsets.UTF_8)
     }
 
     private val atomicFile: AtomicFile get() = AtomicFile(File(context.filesDir, FILE_NAME))
+    private val seqAtomicFile: AtomicFile get() = AtomicFile(File(context.filesDir, SEQ_FILE_NAME))
 
     fun hasIdentity(): Boolean = File(context.filesDir, FILE_NAME).exists()
 
@@ -189,6 +194,7 @@ class SecureStore(private val context: Context) {
             .put("readToken", identity.mine.readToken)
             .put("userAlias", identity.userAlias)
             .put("relayUrl", identity.relayUrl)
+            .put("backupRelayUrl", identity.backupRelayUrl)
 
         if (!identity.myAvatarBase64.isNullOrBlank()) json.put("myAvatarBase64", identity.myAvatarBase64)
         if (!identity.myAvatarHash.isNullOrBlank()) json.put("myAvatarHash", identity.myAvatarHash)
@@ -280,6 +286,7 @@ class SecureStore(private val context: Context) {
             peer = peer,
             userAlias = json.optString("userAlias", ""),
             relayUrl = json.optString("relayUrl", ""),
+            backupRelayUrl = json.optString("backupRelayUrl", ""),
             myAvatarBase64 = json.optString("myAvatarBase64", null)?.ifBlank { null },
             myAvatarHash = json.optString("myAvatarHash", null)?.ifBlank { null },
             contacts = decodeContactsJson(json.optJSONArray("contacts")),
@@ -346,10 +353,75 @@ class SecureStore(private val context: Context) {
         }
     }
 
-    /** Deletes the Keystore key and encrypted identity file. Safe to call when absent. */
+    /** Persists outgoing sequence counters encrypted under AndroidKeyStore (no plaintext scope Drop-IDs on disk). */
+    @Synchronized
+    fun saveOutgoingSeqs(seqs: Map<String, Long>) {
+        val obj = JSONObject()
+        for ((scope, seq) in seqs) {
+            if (scope.isNotBlank() && seq in 1L..MAX_SAFE_SEQ) {
+                obj.put(scope, seq)
+            }
+        }
+        val plain = obj.toString().toByteArray(Charsets.UTF_8)
+        try {
+            val (iv, encrypted) = aesGcmEncrypt(getOrCreateKey(), AAD_SEQ, plain, iv = null)
+            val file = seqAtomicFile
+            val out = file.startWrite()
+            try {
+                out.write(byteArrayOf(FORMAT_VERSION))
+                out.write(iv)
+                out.write(encrypted)
+                file.finishWrite(out)
+            } catch (e: Exception) {
+                file.failWrite(out)
+                throw e
+            }
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    /** Loads Keystore-encrypted outgoing sequence counters; returns empty if absent. */
+    @Synchronized
+    fun loadOutgoingSeqs(): Map<String, Long> {
+        val rawFile = File(context.filesDir, SEQ_FILE_NAME)
+        if (!rawFile.exists()) return emptyMap()
+        val data = seqAtomicFile.readFully()
+        require(data.size > 1 + IV_BYTES + 16 && data[0] == FORMAT_VERSION) { "Unsupported seq file" }
+        val iv = data.copyOfRange(1, 1 + IV_BYTES)
+        val body = data.copyOfRange(1 + IV_BYTES, data.size)
+        val decrypted = try {
+            aesGcmDecrypt(getOrCreateKey(), iv, AAD_SEQ, body)
+        } finally {
+            data.fill(0)
+            body.fill(0)
+        }
+        val jsonStr = String(decrypted, Charsets.UTF_8)
+        decrypted.fill(0)
+        val json = JSONObject(jsonStr)
+        val result = LinkedHashMap<String, Long>(json.length())
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val scope = keys.next()
+            val value = json.optLong(scope, -1L)
+            if (scope.isNotBlank() && value in 1L..MAX_SAFE_SEQ) {
+                result[scope] = value
+            }
+        }
+        return result
+    }
+
+    /** Deletes only the encrypted outgoing sequence counter file. */
+    @Synchronized
+    fun wipeSeqs() {
+        runCatching { seqAtomicFile.delete() }
+    }
+
+    /** Deletes the Keystore key, encrypted identity file, and encrypted seq file. Safe to call when absent. */
     @Synchronized
     fun wipe() {
         runCatching { atomicFile.delete() }
+        runCatching { seqAtomicFile.delete() }
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)

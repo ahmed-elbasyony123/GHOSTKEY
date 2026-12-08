@@ -1113,8 +1113,23 @@ private fun ChatSummaryRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (chat.keyChangedWarning) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(Icons.Default.Warning, contentDescription = strings.keyChangedWarningText, tint = palette.error, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = palette.errorSoft
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = strings.keyChangedWarningText,
+                                    tint = palette.error,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
                     } else if (!chat.isGroup && !chat.isSelfChat && chat.isVerified) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(AppIcons.VerifiedUser, contentDescription = strings.peerVerifiedBadge, tint = palette.connected, modifier = Modifier.size(14.dp))

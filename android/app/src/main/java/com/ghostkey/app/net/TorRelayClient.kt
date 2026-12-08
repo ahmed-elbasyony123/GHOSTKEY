@@ -1,11 +1,14 @@
 package com.ghostkey.app.net
 
+import com.ghostkey.app.crypto.StandalonePgpEngine
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,12 +48,27 @@ enum class RelayStatus {
     AUTH_FAILED
 }
 
+/** Metadata reported by GET /api/v2/relay-info for Zero-Trust relay verification. */
+data class RelayInfo(
+    val protocol: Int,
+    val ramOnly: Boolean,
+    val webUiEnabled: Boolean,
+    val buildSha256: String
+)
+
+/** Result of a non-mutating live handshake check (/api/v2/ping + /api/v2/relay-info). */
+data class RelayProbeResult(
+    val latencyMs: Long,
+    val relayInfo: RelayInfo?
+)
+
 /** A message as stored on the relay: still encrypted, until the app decrypts it. */
 data class EncryptedMessageRecord(
     val id: String,
     val dropId: String,
     val ciphertext: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val sourceRelayUrl: String? = null
 )
 
 class RelayHttpException(val code: Int) : IOException("Relay returned HTTP $code")
@@ -95,19 +113,52 @@ class TorRelayClient(
         }
 
         private fun isOnionUrl(url: String): Boolean {
-            val host = url.toHttpUrlOrNull()?.host
-            return if (host != null) {
-                host.equals("onion", ignoreCase = true) || host.endsWith(".onion", ignoreCase = true)
-            } else {
-                url.contains(".onion", ignoreCase = true)
-            }
+            val host = url.toHttpUrlOrNull()?.host ?: return false
+            return host.equals("onion", ignoreCase = true) || host.endsWith(".onion", ignoreCase = true)
         }
+
+        private fun parseStrictIpv4Bytes(host: String): ByteArray? {
+            val parts = host.split('.')
+            if (parts.size != 4) return null
+            val bytes = ByteArray(4)
+            for (i in 0 until 4) {
+                val part = parts[i]
+                if (part.isEmpty() || !part.all(Char::isDigit)) return null
+                if (part.length > 1 && part.startsWith('0')) return null
+                val value = part.toIntOrNull() ?: return null
+                if (value !in 0..255) return null
+                bytes[i] = value.toByte()
+            }
+            if (bytes[0].toInt() == 0 && bytes[1].toInt() == 0 && bytes[2].toInt() == 0 && bytes[3].toInt() == 0) {
+                return null
+            }
+            return bytes
+        }
+
+        private fun isLoopbackUrl(url: String): Boolean = RelayImportParser.isLoopbackUrl(url)
     }
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @Volatile private var httpClient: OkHttpClient = buildOkHttpClient(useTorProxy || isOnionUrl(serverBaseUrl))
+    @Volatile var backupServerBaseUrl: String = ""
+    @Volatile var splitRoutingEnabled: Boolean = false
+    @Volatile var activeRelayUrl: String = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+        private set
+    @Volatile private var currentWsRelayUrl: String = activeRelayUrl
+
+    private fun needsTorFor(url: String): Boolean {
+        val clean = GhostKeyUtils.sanitizeRelayUrl(url)
+        if (clean.isBlank()) return true
+        if (isLoopbackUrl(clean)) return false
+        return useTorProxy || isOnionUrl(clean)
+    }
+
+    @Volatile private var httpClientTorActive: Boolean =
+        GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl).let { clean ->
+            clean.isBlank() || (!isLoopbackUrl(clean) && (useTorProxy || isOnionUrl(clean)))
+        }
+    @Volatile private var httpClient: OkHttpClient = buildOkHttpClient(httpClientTorActive)
 
     private var currentWebSocket: WebSocket? = null
     private val socketGeneration = AtomicInteger(0)
@@ -158,14 +209,21 @@ class TorRelayClient(
             builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(torSocksHost, torSocksPort)))
         }
 
-        // DNS resolver: Prevent clearnet DNS leaks by never calling Dns.SYSTEM.lookup when Tor is active.
-        // With SOCKS proxy set, OkHttp delegates remote host resolution (including .onion) to Tor via
-        // InetSocketAddress.createUnresolved(host, port), avoiding any routing to clearnet DNS.
+        // DNS resolver: Prevent clearnet DNS leaks by never calling Dns.SYSTEM.lookup or
+        // InetAddress.getByName when Tor is active. Numeric IPv4 literals and loopback names are
+        // constructed directly from raw bytes without touching the OS resolver.
         builder.dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
                 if (torActive) {
-                    if (hostname.matches(Regex("""^(\d{1,3}\.){3}\d{1,3}$""")) || hostname == "localhost" || hostname == "::1") {
-                        return listOf(InetAddress.getByName(hostname))
+                    val lower = hostname.lowercase()
+                    if (lower == "localhost") {
+                        return listOf(InetAddress.getByAddress(hostname, byteArrayOf(127, 0, 0, 1)))
+                    }
+                    if (lower == "::1" || lower == "[::1]") {
+                        return listOf(InetAddress.getByAddress("::1", ByteArray(16).apply { this[15] = 1 }))
+                    }
+                    parseStrictIpv4Bytes(hostname)?.let { ipv4Bytes ->
+                        return listOf(InetAddress.getByAddress(hostname, ipv4Bytes))
                     }
                     throw UnknownHostException("Direct DNS lookup for '$hostname' is blocked when Tor is active to prevent clearnet DNS leaks")
                 }
@@ -193,30 +251,79 @@ class TorRelayClient(
         url: String,
         useTor: Boolean,
         socksHost: String = torSocksHost,
-        socksPort: Int = torSocksPort
+        socksPort: Int = torSocksPort,
+        backupUrl: String = backupServerBaseUrl,
+        splitRouting: Boolean = splitRoutingEnabled
     ) {
         val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(url)
-        val effectiveTor = useTor || isOnionUrl(cleanUrl)
+        val cleanBackup = GhostKeyUtils.sanitizeRelayUrl(backupUrl)
+        val configured = listOf(cleanUrl, cleanBackup).filter { it.isNotBlank() }
+        val allLoopback = configured.isNotEmpty() && configured.all { isLoopbackUrl(it) }
+        val effectiveTor = isOnionUrl(cleanUrl) || isOnionUrl(cleanBackup) || (useTor && !allLoopback)
         if (
             cleanUrl == serverBaseUrl &&
+            cleanBackup == backupServerBaseUrl &&
+            splitRouting == splitRoutingEnabled &&
             effectiveTor == useTorProxy &&
+            effectiveTor == httpClientTorActive &&
             socksHost == torSocksHost &&
             socksPort == torSocksPort
         ) {
             return
         }
+        val primaryOrTorChanged = cleanUrl != serverBaseUrl ||
+            cleanBackup != backupServerBaseUrl ||
+            effectiveTor != useTorProxy ||
+            effectiveTor != httpClientTorActive ||
+            socksHost != torSocksHost ||
+            socksPort != torSocksPort
+
         serverBaseUrl = cleanUrl
+        backupServerBaseUrl = cleanBackup
+        splitRoutingEnabled = splitRouting
+        activeRelayUrl = cleanUrl.ifBlank { cleanBackup }
         useTorProxy = effectiveTor
         torSocksHost = socksHost
         torSocksPort = socksPort
-        val oldClient = httpClient
-        httpClient = buildOkHttpClient(effectiveTor)
-        closeHttpClient(oldClient, shutdownExecutor = false)
+        if (primaryOrTorChanged) {
+            val oldClient = httpClient
+            httpClientTorActive = effectiveTor
+            httpClient = buildOkHttpClient(effectiveTor)
+            closeHttpClient(oldClient, shutdownExecutor = false)
 
-        if (isSubscribed) {
-            authFailed = false
-            reconnectAttempt = 0
-            startWebSocketConnection()
+            if (isSubscribed) {
+                authFailed = false
+                reconnectAttempt = 0
+                startWebSocketConnection()
+            }
+        }
+    }
+
+    private fun candidateRelayUrls(preferActive: Boolean = false): List<String> {
+        val p = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+        val b = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
+        val cur = GhostKeyUtils.sanitizeRelayUrl(activeRelayUrl)
+        val list = ArrayList<String>(2)
+        if (preferActive && cur.isNotBlank()) list.add(cur)
+        if (p.isNotBlank() && p !in list) list.add(p)
+        if (b.isNotBlank() && b !in list) list.add(b)
+        return list
+    }
+
+    private fun clientFor(baseUrl: String): Pair<OkHttpClient, Boolean> {
+        val needsTor = needsTorFor(baseUrl)
+        return if (needsTor == httpClientTorActive) {
+            httpClient to false
+        } else {
+            buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false) to true
+        }
+    }
+
+    private fun rotateActiveRelayOnFailure(failedUrl: String) {
+        val p = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+        val b = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
+        if (p.isNotBlank() && b.isNotBlank() && p != b) {
+            activeRelayUrl = if (failedUrl == p) b else p
         }
     }
 
@@ -228,6 +335,47 @@ class TorRelayClient(
     // HTTP API
     // ---------------------------------------------------------------------------------------
 
+    /**
+     * Live handshake check against a candidate [relayUrl] without mutating [serverBaseUrl] or
+     * [activeRelayUrl]. Runs GET /api/v2/ping (measuring RTT) followed by GET /api/v2/relay-info
+     * on the same client/circuit, automatically routing `.onion` endpoints through Tor SOCKS5.
+     */
+    suspend fun probeRelayEndpoint(relayUrl: String): Result<RelayProbeResult> =
+        withContext(Dispatchers.IO) {
+            val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(relayUrl)
+            if (cleanUrl.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid or insecure relay URL"))
+            }
+            val needsTor = needsTorFor(cleanUrl)
+            val client = buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false)
+            try {
+                val started = System.currentTimeMillis()
+                val pingReq = Request.Builder().url("$cleanUrl/api/v2/ping").get().build()
+                val latencyMs = client.newCall(pingReq).execute().use { response ->
+                    if (!response.isSuccessful) throw RelayHttpException(response.code)
+                    (System.currentTimeMillis() - started).coerceAtLeast(1L)
+                }
+                val info = runCatching {
+                    val infoReq = Request.Builder().url("$cleanUrl/api/v2/relay-info").get().build()
+                    client.newCall(infoReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw RelayHttpException(resp.code)
+                        val json = JSONObject(resp.body?.string() ?: "{}")
+                        RelayInfo(
+                            protocol = json.optInt("protocol", 2),
+                            ramOnly = json.optBoolean("ramOnly", false),
+                            webUiEnabled = json.optBoolean("webUiEnabled", true),
+                            buildSha256 = json.optString("buildSha256", "")
+                        )
+                    }
+                }.getOrNull()
+                Result.success(RelayProbeResult(latencyMs = latencyMs, relayInfo = info))
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                closeHttpClient(client, shutdownExecutor = true)
+            }
+        }
+
     /** GET /api/v2/ping: verifies relay reachability (routing via Tor SOCKS5 when enabled or .onion). */
     suspend fun pingRelay(rawUrl: String = serverBaseUrl): Result<Long> =
         withContext(Dispatchers.IO) {
@@ -235,8 +383,8 @@ class TorRelayClient(
             if (cleanUrl.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("Relay URL is empty"))
             }
-            val needsTor = useTorProxy || isOnionUrl(cleanUrl)
-            val client = if (needsTor == useTorProxy && cleanUrl == serverBaseUrl) {
+            val needsTor = needsTorFor(cleanUrl)
+            val client = if (needsTor == httpClientTorActive && cleanUrl == serverBaseUrl) {
                 httpClient
             } else {
                 buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false)
@@ -258,20 +406,25 @@ class TorRelayClient(
     /** POST /api/v2/rendezvous: creates an ephemeral E2EE pairing slot (default 5 min TTL). */
     suspend fun createRendezvous(slotId: String, sealedBlob: String, ttlSeconds: Int = 300): Result<Long> =
         withContext(Dispatchers.IO) {
-            if (serverBaseUrl.isBlank()) {
+            val cleanBase = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+            if (cleanBase.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Relay URL is not set in Settings"))
             }
+            if (!StandalonePgpEngine.isValidHex32(slotId)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid rendezvous slotId"))
+            }
+            val (client, ephemeral) = clientFor(cleanBase)
             try {
                 val body = JSONObject()
-                    .put("slotId", slotId)
+                    .put("slotId", slotId.lowercase())
                     .put("sealedBlob", sealedBlob)
                     .put("ttlSeconds", ttlSeconds)
                     .toString()
                 val req = Request.Builder()
-                    .url("$serverBaseUrl/api/v2/rendezvous")
+                    .url("$cleanBase/api/v2/rendezvous")
                     .post(body.toRequestBody(jsonType))
                     .build()
-                httpClient.newCall(req).execute().use { resp ->
+                client.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) throw RelayHttpException(resp.code)
                     val expiresAt = runCatching { JSONObject(raw).optLong("expiresAt", System.currentTimeMillis() + ttlSeconds * 1000L) }
@@ -280,21 +433,28 @@ class TorRelayClient(
                 }
             } catch (e: Exception) {
                 Result.failure(e)
+            } finally {
+                if (ephemeral) closeHttpClient(client, shutdownExecutor = true)
             }
         }
 
     /** GET /api/v2/rendezvous/:slotId: atomic burn-after-reading fetch of an encrypted pairing slot. */
     suspend fun claimRendezvous(slotId: String): Result<String> =
         withContext(Dispatchers.IO) {
-            if (serverBaseUrl.isBlank()) {
+            val cleanBase = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+            if (cleanBase.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("Relay URL is not set in Settings"))
             }
+            if (!StandalonePgpEngine.isValidHex32(slotId)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid rendezvous slotId"))
+            }
+            val (client, ephemeral) = clientFor(cleanBase)
             try {
                 val req = Request.Builder()
-                    .url("$serverBaseUrl/api/v2/rendezvous/$slotId")
+                    .url("$cleanBase/api/v2/rendezvous/${slotId.lowercase()}")
                     .get()
                     .build()
-                httpClient.newCall(req).execute().use { resp ->
+                client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw RelayHttpException(resp.code)
                     val raw = resp.body?.string().orEmpty()
                     val sealedBlob = JSONObject(raw).optString("sealedBlob", "")
@@ -303,37 +463,156 @@ class TorRelayClient(
                 }
             } catch (e: Exception) {
                 Result.failure(e)
+            } finally {
+                if (ephemeral) closeHttpClient(client, shutdownExecutor = true)
             }
         }
 
-    /** POST /api/v2/send. Returns the relay's message id. */
-    suspend fun sendMessage(dropId: String, ciphertext: String, ttlSeconds: Int = 3600): Result<String> =
+    /** GET /api/v2/relay-info: fetchesZero-Trust relay metadata (protocol, ramOnly, webUiEnabled, buildSha256). */
+    suspend fun fetchRelayInfo(rawUrl: String? = null): Result<RelayInfo> =
         withContext(Dispatchers.IO) {
-            if (serverBaseUrl.isBlank()) {
-                return@withContext Result.failure(IllegalStateException("Relay URL is not set in Settings"))
+            val explicit = rawUrl?.let { GhostKeyUtils.sanitizeRelayUrl(it) }?.ifBlank { null }
+            val candidates = if (explicit != null) listOf(explicit) else candidateRelayUrls(preferActive = true)
+            if (candidates.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Relay URL is empty"))
             }
+            var lastError: Throwable = IllegalStateException("Relay unreachable")
+            for (target in candidates) {
+                val (client, shouldClose) = clientFor(target)
+                try {
+                    val req = Request.Builder().url("$target/api/v2/relay-info").get().build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) throw RelayHttpException(resp.code)
+                        val json = JSONObject(resp.body?.string() ?: "{}")
+                        val info = RelayInfo(
+                            protocol = json.optInt("protocol", 2),
+                            ramOnly = json.optBoolean("ramOnly", false),
+                            webUiEnabled = json.optBoolean("webUiEnabled", true),
+                            buildSha256 = json.optString("buildSha256", "")
+                        )
+                        return@withContext Result.success(info)
+                    }
+                } catch (e: Exception) {
+                    lastError = e
+                } finally {
+                    if (shouldClose) closeHttpClient(client, shutdownExecutor = true)
+                }
+            }
+            Result.failure(lastError)
+        }
+
+    /** GET /api/v2/inbox/:dropId for polling primary/backup mailboxes. */
+    suspend fun pollInboxOnce(
+        dropId: String,
+        readToken: String,
+        explicitRelayUrl: String? = null
+    ): Result<List<EncryptedMessageRecord>> = withContext(Dispatchers.IO) {
+        val candidates = explicitRelayUrl?.let { listOf(GhostKeyUtils.sanitizeRelayUrl(it)).filter { u -> u.isNotBlank() } }
+            ?: candidateRelayUrls(preferActive = true)
+        if (candidates.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Relay URL is not set"))
+        }
+        var lastError: Throwable = IllegalStateException("Inbox poll failed")
+        for (target in candidates) {
+            val (client, shouldClose) = clientFor(target)
             try {
-                val body = JSONObject()
-                    .put("dropId", dropId)
-                    .put("ciphertext", ciphertext)
-                    .put("ttlSeconds", ttlSeconds)
-                    .toString()
-                    .toRequestBody(jsonType)
-                val request = Request.Builder().url("$serverBaseUrl/api/v2/send").post(body).build()
-                httpClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw RelayHttpException(response.code)
-                    val json = JSONObject(response.body?.string() ?: "{}")
-                    Result.success(json.optString("messageId", ""))
+                val req = Request.Builder()
+                    .url("$target/api/v2/inbox/$dropId")
+                    .header("X-Mailbox-Token", readToken)
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) throw RelayHttpException(resp.code)
+                    val json = JSONObject(resp.body?.string() ?: "{}")
+                    val arr = json.optJSONArray("messages") ?: JSONArray()
+                    val records = List(arr.length()) { idx ->
+                        parseMessage(dropId, arr.getJSONObject(idx), sourceRelayUrl = target)
+                    }
+                    if (explicitRelayUrl == null) activeRelayUrl = target
+                    return@withContext Result.success(records)
                 }
             } catch (e: Exception) {
-                Result.failure(e)
+                lastError = e
+            } finally {
+                if (shouldClose) closeHttpClient(client, shutdownExecutor = true)
             }
+        }
+        Result.failure(lastError)
+    }
+
+    private fun sendOnce(baseUrl: String, dropId: String, ciphertext: String, ttlSeconds: Int): Result<String> {
+        val (client, shouldClose) = clientFor(baseUrl)
+        return try {
+            val body = JSONObject()
+                .put("dropId", dropId)
+                .put("ciphertext", ciphertext)
+                .put("ttlSeconds", ttlSeconds)
+                .toString()
+                .toRequestBody(jsonType)
+            val request = Request.Builder().url("$baseUrl/api/v2/send").post(body).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw RelayHttpException(response.code)
+                val json = JSONObject(response.body?.string() ?: "{}")
+                Result.success(json.optString("messageId", ""))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            if (shouldClose) closeHttpClient(client, shutdownExecutor = true)
+        }
+    }
+
+    /** POST /api/v2/send with primary/backup failover or optional split-routing dual-send. */
+    suspend fun sendMessage(dropId: String, ciphertext: String, ttlSeconds: Int = 3600): Result<String> =
+        withContext(Dispatchers.IO) {
+            val p = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+            val b = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
+            if (p.isBlank() && b.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Relay URL is not set in Settings"))
+            }
+            if (splitRoutingEnabled && p.isNotBlank() && b.isNotBlank() && p != b) {
+                return@withContext coroutineScope {
+                    val primaryDef = async(Dispatchers.IO) { sendOnce(p, dropId, ciphertext, ttlSeconds) }
+                    val backupDef = async(Dispatchers.IO) { sendOnce(b, dropId, ciphertext, ttlSeconds) }
+                    val r1 = primaryDef.await()
+                    val r2 = backupDef.await()
+                    if (r1.isSuccess) {
+                        r1
+                    } else if (r2.isSuccess) {
+                        activeRelayUrl = b
+                        r2
+                    } else {
+                        r1
+                    }
+                }
+            }
+
+            val candidates = candidateRelayUrls(preferActive = true)
+            var firstFailure: Result<String>? = null
+            for (target in candidates) {
+                val res = sendOnce(target, dropId, ciphertext, ttlSeconds)
+                if (res.isSuccess) {
+                    activeRelayUrl = target
+                    return@withContext res
+                }
+                if (firstFailure == null) firstFailure = res
+                val code = (res.exceptionOrNull() as? RelayHttpException)?.code
+                if (code == 413) return@withContext res
+            }
+            firstFailure ?: Result.failure(IllegalStateException("Relay URL is not set in Settings"))
         }
 
     /** POST /api/v2/ack: tells the relay these messages were received and may be deleted. */
-    suspend fun ackMessages(dropId: String, readToken: String, messageIds: List<String>): Result<Int> =
+    suspend fun ackMessages(
+        dropId: String,
+        readToken: String,
+        messageIds: List<String>,
+        baseUrl: String = activeRelayUrl.ifBlank { serverBaseUrl }
+    ): Result<Int> =
         withContext(Dispatchers.IO) {
             if (messageIds.isEmpty()) return@withContext Result.success(0)
+            val cleanBase = GhostKeyUtils.sanitizeRelayUrl(baseUrl).ifBlank { serverBaseUrl }
+            val (client, shouldClose) = clientFor(cleanBase)
             try {
                 var totalRemoved = 0
                 for (chunk in messageIds.chunked(1000)) {
@@ -345,11 +624,11 @@ class TorRelayClient(
                         .toString()
                         .toRequestBody(jsonType)
                     val request = Request.Builder()
-                        .url("$serverBaseUrl/api/v2/ack")
+                        .url("$cleanBase/api/v2/ack")
                         .header("X-Mailbox-Token", readToken)
                         .post(body)
                         .build()
-                    httpClient.newCall(request).execute().use { response: Response ->
+                    client.newCall(request).execute().use { response: Response ->
                         if (!response.isSuccessful) throw RelayHttpException(response.code)
                         val json = JSONObject(response.body?.string() ?: "{}")
                         totalRemoved += json.optInt("removed", 0)
@@ -358,15 +637,18 @@ class TorRelayClient(
                 Result.success(totalRemoved)
             } catch (e: Exception) {
                 Result.failure(e)
+            } finally {
+                if (shouldClose) closeHttpClient(client, shutdownExecutor = true)
             }
         }
 
-    private fun parseMessage(dropId: String, obj: JSONObject): EncryptedMessageRecord =
+    private fun parseMessage(dropId: String, obj: JSONObject, sourceRelayUrl: String? = null): EncryptedMessageRecord =
         EncryptedMessageRecord(
             id = obj.getString("id"),
             dropId = dropId,
             ciphertext = obj.getString("ciphertext"),
-            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+            sourceRelayUrl = sourceRelayUrl
         )
 
     // ---------------------------------------------------------------------------------------
@@ -398,7 +680,7 @@ class TorRelayClient(
 
     /** Immediately reset reconnect backoff and open or probe the live socket on resume/network recovery. */
     fun reconnectNow() {
-        if (!isSubscribed || authFailed || serverBaseUrl.isBlank()) return
+        if (!isSubscribed || authFailed || candidateRelayUrls(preferActive = true).isEmpty()) return
         if (!subscriptionConfirmed) {
             reconnectAttempt = 0
             reconnectJob?.cancel()
@@ -455,14 +737,16 @@ class TorRelayClient(
      * lost the relay simply delivers the message again, which the caller de-duplicates.
      * Chunks ACKs into batches of at most 1000 IDs to respect server limits.
      */
-    fun ack(messageIds: List<String>, dropId: String? = null) {
+    fun ack(messageIds: List<String>, dropId: String? = null, sourceRelayUrl: String? = null) {
         val targetDropId = dropId ?: activeDropId ?: return
         val token = activeSubscriptions[targetDropId] ?: activeReadToken ?: return
         if (messageIds.isEmpty()) return
+        val cleanSource = sourceRelayUrl?.let { GhostKeyUtils.sanitizeRelayUrl(it) }?.ifBlank { null }
+        val useLiveWs = cleanSource == null || cleanSource == currentWsRelayUrl
         val chunks = messageIds.chunked(1000)
         val ws = currentWebSocket
         for (chunk in chunks) {
-            if (ws != null && subscriptionConfirmed) {
+            if (useLiveWs && ws != null && subscriptionConfirmed) {
                 val ids = JSONArray()
                 chunk.forEach { ids.put(it) }
                 val sent = ws.send(
@@ -470,7 +754,7 @@ class TorRelayClient(
                 )
                 if (sent) continue
             }
-            scope.launch { ackMessages(targetDropId, token, chunk) }
+            scope.launch { ackMessages(targetDropId, token, chunk, cleanSource ?: activeRelayUrl.ifBlank { serverBaseUrl }) }
         }
     }
 
@@ -519,10 +803,10 @@ class TorRelayClient(
 
     private fun isCurrent(generation: Int) = generation == socketGeneration.get()
 
-    private fun buildWsUrl(): String {
+    private fun buildWsUrl(baseUrl: String): String {
         val base = when {
-            serverBaseUrl.startsWith("https://") -> "wss://" + serverBaseUrl.removePrefix("https://")
-            else -> "ws://" + serverBaseUrl.removePrefix("http://")
+            baseUrl.startsWith("https://") -> "wss://" + baseUrl.removePrefix("https://")
+            else -> "ws://" + baseUrl.removePrefix("http://")
         }
         return "$base/api/v2/live"
     }
@@ -530,19 +814,30 @@ class TorRelayClient(
     private fun startWebSocketConnection() {
         closeSocketOnly()                              // NOT disconnectWebSocket(): keep isSubscribed
         val dropId = activeDropId ?: return
-        if (activeReadToken == null || serverBaseUrl.isBlank()) {
+        val targetBaseUrl = candidateRelayUrls(preferActive = true).firstOrNull()
+        if (activeReadToken == null || targetBaseUrl.isNullOrBlank()) {
             emit(RelayStatus.DISCONNECTED)
             return
         }
+        currentWsRelayUrl = targetBaseUrl
+        activeRelayUrl = targetBaseUrl
 
         val request = try {
-            Request.Builder().url(buildWsUrl()).build()
+            Request.Builder().url(buildWsUrl(targetBaseUrl)).build()
         } catch (e: Exception) {
+            rotateActiveRelayOnFailure(targetBaseUrl)
             emit(RelayStatus.DISCONNECTED)
             return
         }
 
-        emit(if (useTorProxy) RelayStatus.BUILDING_CIRCUIT else RelayStatus.DISCONNECTED)
+        val effectiveTorForSocket = needsTorFor(targetBaseUrl)
+        if (effectiveTorForSocket != httpClientTorActive) {
+            val oldClient = httpClient
+            httpClientTorActive = effectiveTorForSocket
+            httpClient = buildOkHttpClient(effectiveTorForSocket)
+            closeHttpClient(oldClient, shutdownExecutor = false)
+        }
+        emit(if (effectiveTorForSocket) RelayStatus.BUILDING_CIRCUIT else RelayStatus.DISCONNECTED)
 
         val generation = socketGeneration.incrementAndGet()
         handshakeWatchdogJob?.cancel()
@@ -557,6 +852,7 @@ class TorRelayClient(
                 val hung = currentWebSocket
                 currentWebSocket = null
                 try { hung?.cancel() } catch (_: Exception) {}
+                rotateActiveRelayOnFailure(targetBaseUrl)
                 emit(RelayStatus.TIMED_OUT)
                 scheduleReconnect()
             }
@@ -564,13 +860,15 @@ class TorRelayClient(
         currentWebSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                val snapshotSubs: List<Pair<String, String>>
                 synchronized(subscriptionLock) {
                     if (!isCurrent(generation)) return
                     socketOpen = true
                     handshakeWatchdogJob?.cancel()
                     handshakeWatchdogJob = null
                     reconnectAttempt = 0                   // success resets the backoff
-                    for ((dId, rToken) in activeSubscriptions) {
+                    snapshotSubs = activeSubscriptions.entries.map { it.key to it.value }
+                    for ((dId, rToken) in snapshotSubs) {
                         webSocket.send(
                             JSONObject()
                                 .put("type", "SUBSCRIBE")
@@ -578,6 +876,18 @@ class TorRelayClient(
                                 .put("readToken", rToken)
                                 .toString()
                         )
+                    }
+                }
+                val otherRelays = candidateRelayUrls(preferActive = false).filter { it != targetBaseUrl }
+                if (otherRelays.isNotEmpty()) {
+                    scope.launch {
+                        for (altUrl in otherRelays) {
+                            for ((dId, rToken) in snapshotSubs) {
+                                pollInboxOnce(dId, rToken, explicitRelayUrl = altUrl).onSuccess { records ->
+                                    records.forEach { rec -> messageListener?.invoke(rec) }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -605,7 +915,7 @@ class TorRelayClient(
                         "MESSAGE" -> {
                             val msgDropId = json.optString("dropId", dropId)
                             val obj = json.optJSONObject("message") ?: return
-                            messageListener?.invoke(parseMessage(msgDropId, obj))
+                            messageListener?.invoke(parseMessage(msgDropId, obj, sourceRelayUrl = targetBaseUrl))
                         }
                         else -> { /* ACKED, PONG, ERROR: nothing to do */ }
                     }
@@ -623,6 +933,7 @@ class TorRelayClient(
                 socketOpen = false
                 subscriptionConfirmed = false
                 lastConnectionError = "WebSocket closed ($code ${reason.ifBlank { "no reason" }})"
+                rotateActiveRelayOnFailure(targetBaseUrl)
                 emit(RelayStatus.DISCONNECTED)
                 scheduleReconnect()
             }
@@ -634,6 +945,7 @@ class TorRelayClient(
                 val httpDetail = response?.let { " HTTP ${it.code}" }.orEmpty()
                 lastConnectionError = "${t.javaClass.simpleName}$httpDetail: ${t.message ?: "unknown error"}"
                 android.util.Log.w("GhostKey-Relay", "WebSocket failure: $lastConnectionError")
+                rotateActiveRelayOnFailure(targetBaseUrl)
                 emit(classifyFailure(t))
                 scheduleReconnect()
             }

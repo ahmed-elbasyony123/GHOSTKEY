@@ -5,6 +5,7 @@ import { SiteProvider } from "@/components/providers/SiteProvider";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { QuickPairHashHandler } from "@/components/pair/QuickPairHashHandler";
+import { RelayImportHashHandler } from "@/components/relay/RelayImportHashHandler";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -86,6 +87,7 @@ export default function RootLayout({
         <SiteProvider>
           <Navbar />
           <QuickPairHashHandler />
+          <RelayImportHashHandler />
           <main className="flex-1">{children}</main>
           <Footer />
         </SiteProvider>

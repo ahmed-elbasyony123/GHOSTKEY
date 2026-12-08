@@ -394,6 +394,70 @@ class AppStrings(values: Map<String, String>) {
     val invalidKeyError: String get() = values.getValue("invalidKeyError")
     val groupNameRequiredError: String get() = values.getValue("groupNameRequiredError")
     val qrDecodeError: String get() = values.getValue("qrDecodeError")
+
+    // Phase 1 Relay Threat Hardening
+    val unverifiedContactBannerText: String get() = values.getValue("unverifiedContactBannerText")
+    val verifySafetyNumberBtn: String get() = values.getValue("verifySafetyNumberBtn")
+    val transportDeliveredE2ee: String get() = values.getValue("transportDeliveredE2ee")
+    val e2eeReceiptsTitle: String get() = values.getValue("e2eeReceiptsTitle")
+    val e2eeReceiptsSubtitle: String get() = values.getValue("e2eeReceiptsSubtitle")
+    val backupRelayUrlLabel: String get() = values.getValue("backupRelayUrlLabel")
+    val backupRelayPlaceholder: String get() = values.getValue("backupRelayPlaceholder")
+    val splitRoutingTitle: String get() = values.getValue("splitRoutingTitle")
+    val splitRoutingSubtitle: String get() = values.getValue("splitRoutingSubtitle")
+    val relayTrustSectionTitle: String get() = values.getValue("relayTrustSectionTitle")
+    val relayTrustSubtitle: String get() = values.getValue("relayTrustSubtitle")
+    val activeRelayLabel: String get() = values.getValue("activeRelayLabel")
+    val backupRelayDisplayLabel: String get() = values.getValue("backupRelayDisplayLabel")
+    val relayBuildHashLabel: String get() = values.getValue("relayBuildHashLabel")
+    val relayRamOnlyLabel: String get() = values.getValue("relayRamOnlyLabel")
+    val relayRamOnlyYes: String get() = values.getValue("relayRamOnlyYes")
+    val relayWebUiServingLabel: String get() = values.getValue("relayWebUiServingLabel")
+    val relayWebUiDisabledValue: String get() = values.getValue("relayWebUiDisabledValue")
+    val relayWebUiEnabledValue: String get() = values.getValue("relayWebUiEnabledValue")
+    val relayCanObserveTitle: String get() = values.getValue("relayCanObserveTitle")
+    val relayCanObserveItems: String get() = values.getValue("relayCanObserveItems")
+    val relayCannotObserveTitle: String get() = values.getValue("relayCannotObserveTitle")
+    val relayCannotObserveItems: String get() = values.getValue("relayCannotObserveItems")
+    val refreshBtn: String get() = values.getValue("refreshBtn")
+    val noneConfiguredValue: String get() = values.getValue("noneConfiguredValue")
+    val unavailableValue: String get() = values.getValue("unavailableValue")
+
+    // Phase 2B Instant Relay Onboarding (QR / Deep-Link Import + Live Handshake)
+    val importRelayBtn: String get() = values.getValue("importRelayBtn")
+    val importRelayTitle: String get() = values.getValue("importRelayTitle")
+    val importRelaySubtitle: String get() = values.getValue("importRelaySubtitle")
+    val importRelayTabScan: String get() = values.getValue("importRelayTabScan")
+    val importRelayTabPaste: String get() = values.getValue("importRelayTabPaste")
+    val importRelayInputPlaceholder: String get() = values.getValue("importRelayInputPlaceholder")
+    val importRelayInspectBtn: String get() = values.getValue("importRelayInspectBtn")
+    val importRelayInvalidError: String get() = values.getValue("importRelayInvalidError")
+    val importRelayOnionBadge: String get() = values.getValue("importRelayOnionBadge")
+    val importRelayHttpsBadge: String get() = values.getValue("importRelayHttpsBadge")
+    val importRelayLocalBadge: String get() = values.getValue("importRelayLocalBadge")
+    val importRelayBackupBadge: String get() = values.getValue("importRelayBackupBadge")
+    val importRelayHandshakeTitle: String get() = values.getValue("importRelayHandshakeTitle")
+    val importRelayProbing: String get() = values.getValue("importRelayProbing")
+    val importRelayTorBootstrapHint: String get() = values.getValue("importRelayTorBootstrapHint")
+    val importRelayRetestBtn: String get() = values.getValue("importRelayRetestBtn")
+    val importRelayConnectBtn: String get() = values.getValue("importRelayConnectBtn")
+    val importRelaySaveBackupBtn: String get() = values.getValue("importRelaySaveBackupBtn")
+    val importRelayChangeBtn: String get() = values.getValue("importRelayChangeBtn")
+    val importRelayConnectedNotice: String get() = values.getValue("importRelayConnectedNotice")
+    val importRelayBackupSavedNotice: String get() = values.getValue("importRelayBackupSavedNotice")
+    val shareRelayLinkBtn: String get() = values.getValue("shareRelayLinkBtn")
+    val shareRelayQrTitle: String get() = values.getValue("shareRelayQrTitle")
+    val shareRelayQrSubtitle: String get() = values.getValue("shareRelayQrSubtitle")
+
+    // Ghost Relay Companion (Zero-Server Phone Mode)
+    val ghostRelayTitle: String get() = values.getValue("ghostRelayTitle")
+    val ghostRelayInstalledSubtitle: String get() = values.getValue("ghostRelayInstalledSubtitle")
+    val ghostRelayGuideSubtitle: String get() = values.getValue("ghostRelayGuideSubtitle")
+    val ghostRelaySheetTitle: String get() = values.getValue("ghostRelaySheetTitle")
+    val ghostRelaySheetSubtitle: String get() = values.getValue("ghostRelaySheetSubtitle")
+    val ghostRelaySheetBody: String get() = values.getValue("ghostRelaySheetBody")
+    val ghostRelaySheetSteps: String get() = values.getValue("ghostRelaySheetSteps")
+    val ghostRelayOpenBtn: String get() = values.getValue("ghostRelayOpenBtn")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -771,7 +835,68 @@ val EnStrings = AppStrings(mapOf(
     "openPgpProtocolTag" to "GhostKey · OpenPGP",
     "invalidKeyError" to "Paste a valid OpenPGP public key or contact card",
     "groupNameRequiredError" to "Enter a group name",
-    "qrDecodeError" to "No valid GhostKey QR found"
+    "qrDecodeError" to "No valid GhostKey QR found",
+
+    "unverifiedContactBannerText" to "Safety Number not verified yet. Compare codes out-of-band before trusting this key.",
+    "verifySafetyNumberBtn" to "Verify Safety Number",
+    "transportDeliveredE2ee" to "Delivered (Verified E2EE Receipt)",
+    "e2eeReceiptsTitle" to "E2EE Delivery Receipts",
+    "e2eeReceiptsSubtitle" to "Send and verify signed end-to-end delivery receipts for accepted contacts",
+    "backupRelayUrlLabel" to "Backup Relay URL (optional)",
+    "backupRelayPlaceholder" to "http://backup...onion:8765",
+    "splitRoutingTitle" to "Split-Routing Failover (Dual Send)",
+    "splitRoutingSubtitle" to "Send outgoing ciphertexts to both primary and backup relays simultaneously",
+    "relayTrustSectionTitle" to "Relay Trust & Zero-Trust Disclosure",
+    "relayTrustSubtitle" to "Inspect active endpoints, server build SHA-256 hash, and relay visibility limits",
+    "activeRelayLabel" to "Active Relay",
+    "backupRelayDisplayLabel" to "Backup Relay",
+    "relayBuildHashLabel" to "Reported Build SHA-256",
+    "relayRamOnlyLabel" to "RAM-Only Mailboxes",
+    "relayRamOnlyYes" to "Yes (Zero Disk)",
+    "relayWebUiServingLabel" to "Relay Web UI Serving",
+    "relayWebUiDisabledValue" to "Disabled (API-only)",
+    "relayWebUiEnabledValue" to "Enabled (Relay-served)",
+    "relayCanObserveTitle" to "What a relay CAN observe",
+    "relayCanObserveItems" to "• Blind Drop-IDs and 5-minute rendezvous slot IDs\n• Padded ciphertext sizes and Tor/HTTP timing\n• Number of buffered encrypted blobs awaiting ACK",
+    "relayCannotObserveTitle" to "What a relay CANNOT observe",
+    "relayCannotObserveItems" to "• Plaintext messages, media, polls, or reactions\n• Ed25519 sender identity or signatures (inside PGP)\n• Private keys, mailbox readTokens, or group keys",
+    "refreshBtn" to "Refresh",
+    "noneConfiguredValue" to "None configured",
+    "unavailableValue" to "Unavailable",
+
+    "importRelayBtn" to "Import Relay (QR / Link)",
+    "importRelayTitle" to "Import Relay",
+    "importRelaySubtitle" to "Scan a self-hosted relay QR code or paste a ghostkey://relay or .onion link",
+    "importRelayTabScan" to "Scan QR",
+    "importRelayTabPaste" to "Paste Link",
+    "importRelayInputPlaceholder" to "ghostkey://relay?url=... or http://...onion",
+    "importRelayInspectBtn" to "Inspect & Test Relay",
+    "importRelayInvalidError" to "Invalid or insecure relay link. Use a valid v3 .onion address, HTTPS relay, or ghostkey://relay link.",
+    "importRelayOnionBadge" to "Tor v3 .onion",
+    "importRelayHttpsBadge" to "HTTPS Relay",
+    "importRelayLocalBadge" to "Localhost",
+    "importRelayBackupBadge" to "Backup Included",
+    "importRelayHandshakeTitle" to "Live Handshake Check",
+    "importRelayProbing" to "Running live handshake check...",
+    "importRelayTorBootstrapHint" to "Bootstrapping Tor circuit for .onion verification...",
+    "importRelayRetestBtn" to "Re-test",
+    "importRelayConnectBtn" to "Connect & Switch Relay",
+    "importRelaySaveBackupBtn" to "Save as Backup Relay",
+    "importRelayChangeBtn" to "Scan / Paste Another",
+    "importRelayConnectedNotice" to "Relay updated — connecting now",
+    "importRelayBackupSavedNotice" to "Backup relay saved",
+    "shareRelayLinkBtn" to "Copy Relay Deep Link",
+    "shareRelayQrTitle" to "Share Relay Config",
+    "shareRelayQrSubtitle" to "Let contacts import your relay in one tap via QR or ghostkey://relay link",
+
+    "ghostRelayTitle" to "Ghost Relay (Zero-Server Phone Mode)",
+    "ghostRelayInstalledSubtitle" to "Ghost Relay installed — tap to open companion relay app",
+    "ghostRelayGuideSubtitle" to "Turn a spare Android phone into a private RAM-only Tor v3 relay",
+    "ghostRelaySheetTitle" to "Zero-Server Phone Mode",
+    "ghostRelaySheetSubtitle" to "Host your own blind Tor v3 relay on a spare Android phone — no VPS or cloud required",
+    "ghostRelaySheetBody" to "Ghost Relay (com.ghostkey.relay) runs a 100% RAM-only, zero-inspection dead-drop mailbox on any spare Android phone plugged into Wi-Fi and a charger.",
+    "ghostRelaySheetSteps" to "1. Install Ghost Relay on a spare phone (or this phone for ad-hoc testing).\n2. Start the relay to generate a private Tor v3 .onion address and QR code.\n3. Tap Send to GhostKey or scan its QR using Import Relay below.",
+    "ghostRelayOpenBtn" to "Open Ghost Relay"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -1149,5 +1274,66 @@ val ArStrings = AppStrings(mapOf(
     "openPgpProtocolTag" to "GhostKey · OpenPGP",
     "invalidKeyError" to "الصق مفتاح OpenPGP عام صالحاً أو بطاقة اتصال",
     "groupNameRequiredError" to "أدخل اسم المجموعة",
-    "qrDecodeError" to "لم يتم العثور على رمز QR صالح لـ GhostKey"
+    "qrDecodeError" to "لم يتم العثور على رمز QR صالح لـ GhostKey",
+
+    "unverifiedContactBannerText" to "لم يتم التحقق من رقم الأمان بعد. قارن الرمز عبر قناة موثوقة قبل الاعتماد.",
+    "verifySafetyNumberBtn" to "التحقق من رقم الأمان",
+    "transportDeliveredE2ee" to "تم الاستلام (إيصال مشفر وموقّع)",
+    "e2eeReceiptsTitle" to "إيصالات الاستلام المشفرة (E2EE)",
+    "e2eeReceiptsSubtitle" to "إرسال والتحقق من إيصالات الاستلام الموقعة لجهات الاتصال المقبولة",
+    "backupRelayUrlLabel" to "عنوان Relay احتياطي (اختياري)",
+    "backupRelayPlaceholder" to "http://backup...onion:8765",
+    "splitRoutingTitle" to "توجيه مزدوج احتياطي (Split Routing)",
+    "splitRoutingSubtitle" to "إرسال الرسائل المشفرة إلى الخادم الأساسي والاحتياطي معاً",
+    "relayTrustSectionTitle" to "ثقة الـ Relay والإفصاح (Zero-Trust)",
+    "relayTrustSubtitle" to "فحص الخادم النشط وبصمة البناء SHA-256 وما يراه الـ Relay",
+    "activeRelayLabel" to "الـ Relay النشط",
+    "backupRelayDisplayLabel" to "الـ Relay الاحتياطي",
+    "relayBuildHashLabel" to "بصمة بناء الخادم SHA-256",
+    "relayRamOnlyLabel" to "تخزين RAM فقط",
+    "relayRamOnlyYes" to "نعم (بدون تخزين قرصي)",
+    "relayWebUiServingLabel" to "خدمة واجهة الويب",
+    "relayWebUiDisabledValue" to "معطّلة (API فقط)",
+    "relayWebUiEnabledValue" to "مفعّلة من الخادم",
+    "relayCanObserveTitle" to "ما يمكن للـ Relay ملاحظته",
+    "relayCanObserveItems" to "• معرّفات Drop-IDs وفتحات الربط المؤقتة\n• أحجام الحزم المشفرة وتوقيت الإرسال والسحب\n• عدد الحزم المعلقة بانتظار تأكيد ACK",
+    "relayCannotObserveTitle" to "ما لا يمكن للـ Relay رؤيته",
+    "relayCannotObserveItems" to "• محتوى الرسائل أو الملفات أو الاستطلاعات\n• هوية المرسل وتواقيع Ed25519 (داخل PGP)\n• المفاتيح الخاصة أو رموز القراءة أو مفاتيح المجموعات",
+    "refreshBtn" to "تحديث",
+    "noneConfiguredValue" to "غير مُعيّن",
+    "unavailableValue" to "غير متاح",
+
+    "importRelayBtn" to "استيراد خادم Relay (QR / رابط)",
+    "importRelayTitle" to "استيراد خادم Relay",
+    "importRelaySubtitle" to "امسح رمز QR لخادمك أو الصق رابط ghostkey://relay أو عنوان .onion",
+    "importRelayTabScan" to "مسح QR",
+    "importRelayTabPaste" to "لصق رابط",
+    "importRelayInputPlaceholder" to "ghostkey://relay?url=... أو http://...onion",
+    "importRelayInspectBtn" to "فحص واختبار الخادم",
+    "importRelayInvalidError" to "رابط خادم غير صالح أو غير آمن. استخدم عنوان .onion v3 صالحاً أو HTTPS أو رابط ghostkey://relay.",
+    "importRelayOnionBadge" to "شبكة Tor v3 .onion",
+    "importRelayHttpsBadge" to "خادم HTTPS",
+    "importRelayLocalBadge" to "محلي (Localhost)",
+    "importRelayBackupBadge" to "مع خادم احتياطي",
+    "importRelayHandshakeTitle" to "فحص الاتصال المباشر",
+    "importRelayProbing" to "جاري فحص الاتصال بالخادم...",
+    "importRelayTorBootstrapHint" to "جاري تشغيل دائرة Tor للتحقق من عنوان .onion...",
+    "importRelayRetestBtn" to "إعادة الفحص",
+    "importRelayConnectBtn" to "اتصال وتبديل الخادم",
+    "importRelaySaveBackupBtn" to "حفظ كخادم احتياطي",
+    "importRelayChangeBtn" to "مسح / لصق رابط آخر",
+    "importRelayConnectedNotice" to "تم تحديث الخادم — جاري الاتصال",
+    "importRelayBackupSavedNotice" to "تم حفظ الخادم الاحتياطي",
+    "shareRelayLinkBtn" to "نسخ رابط مشاركة الخادم",
+    "shareRelayQrTitle" to "مشاركة إعدادات الخادم",
+    "shareRelayQrSubtitle" to "اسمح للآخرين باستيراد خادمك بضغطة واحدة عبر QR أو رابط ghostkey://relay",
+
+    "ghostRelayTitle" to "مُرحّل جوست (تشغيل بدون خادم عبر هاتف)",
+    "ghostRelayInstalledSubtitle" to "مُرحّل جوست مثبّت — اضغط لفتح التطبيق المرافق",
+    "ghostRelayGuideSubtitle" to "حوّل أي هاتف أندرويد احتياطي إلى خادم Tor v3 خاص بالذاكرة فقط",
+    "ghostRelaySheetTitle" to "وضع الهاتف بدون خادم (Zero-Server)",
+    "ghostRelaySheetSubtitle" to "استضف مُرحّلك الخاص عبر Tor v3 على هاتف احتياطي — بدون VPS أو سحابة",
+    "ghostRelaySheetBody" to "يعمل تطبيق مُرحّل جوست (com.ghostkey.relay) كصندوق بريد أعمى 100% بالذاكرة العشوائية فقط على أي هاتف احتياطي متصل بالشاحن والواي فاي.",
+    "ghostRelaySheetSteps" to "١. ثبّت تطبيق Ghost Relay على هاتف احتياطي (أو على نفس الهاتف للتجربة المؤقتة).\n٢. شغّل المُرحّل لتوليد عنوان Tor v3 .onion خاص ورمز QR.\n٣. اضغط «إرسال» داخل مُرحّل جوست أو امسح رمز QR عبر «استيراد خادم Relay».",
+    "ghostRelayOpenBtn" to "فتح مُرحّل جوست"
 ))

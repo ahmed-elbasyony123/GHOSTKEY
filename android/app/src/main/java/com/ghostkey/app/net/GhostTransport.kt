@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 data class TransportSnapshot(
     val relayStatus: RelayStatus = RelayStatus.DISCONNECTED,
     val relayErrorDetail: String? = null,
+    val activeRelayUrl: String = "",
     val artiState: ArtiTorState = ArtiTorState.Idle,
     val lanPeerCount: Int = 0,
     val bleMesh: BleMeshStatus = BleMeshStatus(),
@@ -81,7 +82,8 @@ class GhostTransport(
                 delay(3_000L)
                 _snapshot.value = _snapshot.value.copy(
                     lanPeerCount = localLanMesh.activePeersCount,
-                    relayErrorDetail = torClient.lastConnectionError
+                    relayErrorDetail = torClient.lastConnectionError,
+                    activeRelayUrl = torClient.activeRelayUrl
                 )
             }
         }
@@ -90,7 +92,8 @@ class GhostTransport(
     fun onRelayStatusChanged(status: RelayStatus) {
         _snapshot.value = _snapshot.value.copy(
             relayStatus = status,
-            relayErrorDetail = torClient.lastConnectionError
+            relayErrorDetail = torClient.lastConnectionError,
+            activeRelayUrl = torClient.activeRelayUrl
         )
     }
 

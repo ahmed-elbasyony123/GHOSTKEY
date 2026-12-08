@@ -5,12 +5,16 @@ import android.util.Log
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.data.GroupChat
 import com.ghostkey.app.data.IdentityRepository
+import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.net.URI
 
 internal data class TorNetworkParams(
     val relayServerUrl: String,
+    val backupRelayUrl: String = "",
+    val splitRoutingEnabled: Boolean = false,
     val useTorSocks: Boolean,
     val keys: PgpKeyPairArmored?,
     val groups: List<GroupChat>,
@@ -39,8 +43,25 @@ internal class TorConnectionCoordinator(
     private var artiRetryCount: Int = 0
     private var latestArtiState: ArtiTorState = ArtiTorState.Idle
 
-    fun requiresTor(useTor: Boolean, relayUrl: String): Boolean =
-        useTor || relayUrl.contains(".onion", ignoreCase = true)
+    private fun isOnionHost(rawUrl: String): Boolean {
+        val clean = GhostKeyUtils.sanitizeRelayUrl(rawUrl)
+        if (clean.isBlank()) return false
+        val host = runCatching { URI(clean).host?.lowercase() }.getOrNull() ?: return false
+        return host == "onion" || host.endsWith(".onion")
+    }
+
+    fun requiresTor(useTor: Boolean, relayUrl: String, backupRelayUrl: String = ""): Boolean {
+        val cleanPrimary = relayUrl.trim()
+        val cleanBackup = backupRelayUrl.trim()
+        if (isOnionHost(cleanPrimary) || isOnionHost(cleanBackup)) {
+            return true
+        }
+        val configured = listOf(cleanPrimary, cleanBackup).filter { it.isNotEmpty() }
+        if (configured.isNotEmpty() && configured.all { RelayImportParser.isLoopbackUrl(it) }) {
+            return false
+        }
+        return useTor
+    }
 
     fun start() {
         applyNetworkConfig()
@@ -82,6 +103,10 @@ internal class TorConnectionCoordinator(
                     scope.launch {
                         transport.torClient.pingRelay(params.relayServerUrl)
                     }
+                } else if (params.backupRelayUrl.isNotBlank()) {
+                    scope.launch {
+                        transport.torClient.pingRelay(params.backupRelayUrl)
+                    }
                 }
             }
             is ArtiTorState.Error -> {
@@ -89,7 +114,7 @@ internal class TorConnectionCoordinator(
                 onRelayState(RelayStatus.BUILDING_CIRCUIT, state.message)
                 delay(1_500)
                 val params = getParams()
-                if (artiRetryCount < 2 && requiresTor(params.useTorSocks, params.relayServerUrl)) {
+                if (artiRetryCount < 2 && requiresTor(params.useTorSocks, params.relayServerUrl, params.backupRelayUrl)) {
                     artiRetryCount++
                     ArtiTorManager.start(appContext)
                 } else {
@@ -105,13 +130,15 @@ internal class TorConnectionCoordinator(
         transport.torClient.updateConfig(
             url = params.relayServerUrl,
             useTor = params.useTorSocks,
-            socksPort = socksPort
+            socksPort = socksPort,
+            backupUrl = params.backupRelayUrl,
+            splitRouting = params.splitRoutingEnabled
         )
     }
 
-    fun ensureTorEngineRunning() {
+    fun ensureTorEngineRunning(forceTor: Boolean = false) {
         val params = getParams()
-        val needed = requiresTor(params.useTorSocks, params.relayServerUrl)
+        val needed = forceTor || requiresTor(params.useTorSocks, params.relayServerUrl, params.backupRelayUrl)
         if (ArtiTorManager.isAvailable) {
             if (needed && (latestArtiState is ArtiTorState.Idle || latestArtiState is ArtiTorState.Error)) {
                 artiRetryCount = 0
@@ -124,8 +151,15 @@ internal class TorConnectionCoordinator(
         }
     }
 
-    fun isNetworkConfigChanged(cleanUrl: String, effectiveTor: Boolean): Boolean =
+    fun isNetworkConfigChanged(
+        cleanUrl: String,
+        effectiveTor: Boolean,
+        cleanBackupUrl: String = transport.torClient.backupServerBaseUrl,
+        splitRouting: Boolean = transport.torClient.splitRoutingEnabled
+    ): Boolean =
         cleanUrl != transport.torClient.serverBaseUrl ||
+            cleanBackupUrl != transport.torClient.backupServerBaseUrl ||
+            splitRouting != transport.torClient.splitRoutingEnabled ||
             effectiveTor != transport.torClient.useTorProxy ||
             socksPort != transport.torClient.torSocksPort
 
@@ -140,7 +174,7 @@ internal class TorConnectionCoordinator(
         enableWifiDirect: Boolean
     ) {
         val params = getParams()
-        val needTor = requiresTor(params.useTorSocks, params.relayServerUrl)
+        val needTor = requiresTor(params.useTorSocks, params.relayServerUrl, params.backupRelayUrl)
         val liveArti = ArtiTorManager.state.value
         if (needTor && ArtiTorManager.isAvailable && liveArti !is ArtiTorState.Connected) {
             onRelayState(RelayStatus.BUILDING_CIRCUIT, null)
@@ -160,8 +194,8 @@ internal class TorConnectionCoordinator(
         ensureTorEngineRunning()
         val params = getParams()
         val keys = params.keys ?: return
-        if (params.relayServerUrl.isBlank()) return
-        val needTor = requiresTor(params.useTorSocks, params.relayServerUrl)
+        if (params.relayServerUrl.isBlank() && params.backupRelayUrl.isBlank()) return
+        val needTor = requiresTor(params.useTorSocks, params.relayServerUrl, params.backupRelayUrl)
         val liveArti = ArtiTorManager.state.value
         if (!needTor || !ArtiTorManager.isAvailable || liveArti is ArtiTorState.Connected) {
             if (liveArti is ArtiTorState.Connected && socksPort != liveArti.socksPort) {

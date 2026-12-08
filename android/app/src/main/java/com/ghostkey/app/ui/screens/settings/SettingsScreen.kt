@@ -1,8 +1,10 @@
 package com.ghostkey.app.ui.screens.settings
 
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,10 +41,13 @@ import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.net.ArtiTorManager
+import com.ghostkey.app.net.RelayImportParser
+import com.ghostkey.app.net.RelayInfo
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.net.mesh.MeshPermissions
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.*
+import com.ghostkey.app.ui.dialogs.ShareRelayQrDialog
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
@@ -71,6 +76,12 @@ fun SettingsScreen(
     allowUnverifiedMessages: Boolean = false,
     scrambleKeypad: Boolean = false,
     biometricUnlockEnabled: Boolean = true,
+    backupRelayUrl: String = "",
+    splitRoutingEnabled: Boolean = false,
+    e2eeReceiptsEnabled: Boolean = true,
+    activeRelayUrl: String = "",
+    relayInfo: RelayInfo? = null,
+    relayInfoLoading: Boolean = false,
     language: AppLanguage,
     themeMode: AppThemeMode,
     relayStatus: RelayStatus,
@@ -81,6 +92,11 @@ fun SettingsScreen(
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
     onToggleScrambleKeypad: (Boolean) -> Unit = {},
     onToggleBiometricUnlock: (Boolean) -> Unit = {},
+    onBackupRelayUrlChange: (String) -> Unit = {},
+    onToggleSplitRouting: (Boolean) -> Unit = {},
+    onToggleE2eeReceipts: (Boolean) -> Unit = {},
+    onRefreshRelayInfo: () -> Unit = {},
+    onOpenImportRelay: () -> Unit = {},
     onOpenSecurityDiagnostics: () -> Unit = {},
     onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onSaveSettings: (
@@ -114,6 +130,7 @@ fun SettingsScreen(
     var ephemeralMode by remember { mutableStateOf(initialEphemeralMode) }
     var lockEnabled by remember { mutableStateOf(initialLockEnabled) }
     var alias by remember { mutableStateOf(userAlias) }
+    var backupUrl by remember { mutableStateOf(backupRelayUrl) }
 
     var syncedInitialRelay by remember { mutableStateOf(initialRelayUrl) }
     LaunchedEffect(initialRelayUrl) {
@@ -122,6 +139,7 @@ fun SettingsScreen(
             relayUrl = initialRelayUrl
         }
     }
+    LaunchedEffect(backupRelayUrl) { backupUrl = backupRelayUrl }
     LaunchedEffect(userAlias) { alias = userAlias }
     LaunchedEffect(initialEphemeralMode) { ephemeralMode = initialEphemeralMode }
     LaunchedEffect(initialUseTorSocks) { useTorSocks = initialUseTorSocks }
@@ -133,6 +151,14 @@ fun SettingsScreen(
     var showExportBackupSheet by remember { mutableStateOf(false) }
     var showImportBackupSheet by remember { mutableStateOf(false) }
     var showStealthSheet by remember { mutableStateOf(false) }
+    var showRelayTrustSheet by remember { mutableStateOf(false) }
+    var showShareRelayQrSheet by remember { mutableStateOf(false) }
+    var showGhostRelaySheet by remember { mutableStateOf(false) }
+
+    val ghostRelayLaunchIntent = remember(context) {
+        context.packageManager.getLaunchIntentForPackage("com.ghostkey.relay")
+            ?: context.packageManager.getLaunchIntentForPackage("com.ghostkey.relay.debug")
+    }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -263,6 +289,34 @@ fun SettingsScreen(
             title = strings.networkSection
         ) {
             Spacer(modifier = Modifier.height(4.dp))
+            FilledTonalButton(
+                onClick = {
+                    haptics.tap()
+                    onOpenImportRelay()
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = palette.accentSoft,
+                    contentColor = palette.accent
+                ),
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.QrCodeScanner,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.importRelayBtn,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = relayUrl,
                 onValueChange = {
@@ -306,6 +360,50 @@ fun SettingsScreen(
             )
 
             Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = backupUrl,
+                onValueChange = {
+                    val clean = it.trim()
+                    backupUrl = clean
+                    if (clean.contains(".onion", ignoreCase = true)) useTorSocks = true
+                    onBackupRelayUrlChange(clean)
+                },
+                label = { Text(strings.backupRelayUrlLabel, maxLines = 1) },
+                placeholder = { Text(strings.backupRelayPlaceholder, color = palette.textTertiary) },
+                singleLine = true,
+                textStyle = LocalTextStyle.current.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    textDirection = TextDirection.Ltr
+                ),
+                trailingIcon = {
+                    if (backupUrl.isNotEmpty()) {
+                        IconButton(onClick = {
+                            haptics.tick()
+                            backupUrl = ""
+                            onBackupRelayUrlChange("")
+                        }) {
+                            Icon(Icons.Default.Clear, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            val pasted = GhostKeyUtils.readClipboardText(context)?.trim().orEmpty()
+                            if (pasted.isNotBlank()) {
+                                haptics.confirm()
+                                backupUrl = pasted
+                                if (pasted.contains(".onion", ignoreCase = true)) useTorSocks = true
+                                onBackupRelayUrlChange(pasted)
+                            }
+                        }) {
+                            Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
             SettingsToggleRow(
                 icon = AppIcons.Public,
                 title = strings.routeViaTorTitle,
@@ -316,6 +414,67 @@ fun SettingsScreen(
                     commitSettings(showFeedback = false)
                 },
                 iconTint = palette.accent
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = ExtraIcons.Tune,
+                title = strings.splitRoutingTitle,
+                subtitle = strings.splitRoutingSubtitle,
+                checked = splitRoutingEnabled,
+                onCheckedChange = onToggleSplitRouting,
+                iconTint = palette.accent
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = AppIcons.VerifiedUser,
+                title = strings.e2eeReceiptsTitle,
+                subtitle = strings.e2eeReceiptsSubtitle,
+                checked = e2eeReceiptsEnabled,
+                onCheckedChange = onToggleE2eeReceipts,
+                iconTint = palette.connected
+            )
+            SettingsDivider()
+            SettingsActionRow(
+                icon = AppIcons.Shield,
+                title = strings.relayTrustSectionTitle,
+                subtitle = strings.relayTrustSubtitle,
+                onClick = {
+                    showRelayTrustSheet = true
+                    onRefreshRelayInfo()
+                },
+                iconTint = palette.accent
+            )
+            if (RelayImportParser.parse(relayUrl) != null) {
+                SettingsDivider()
+                SettingsActionRow(
+                    icon = AppIcons.QrCode,
+                    title = strings.shareRelayQrTitle,
+                    subtitle = strings.shareRelayQrSubtitle,
+                    onClick = { showShareRelayQrSheet = true },
+                    iconTint = palette.connected
+                )
+            }
+            SettingsDivider()
+            SettingsActionRow(
+                icon = AppIcons.Public,
+                title = strings.ghostRelayTitle,
+                subtitle = if (ghostRelayLaunchIntent != null) {
+                    strings.ghostRelayInstalledSubtitle
+                } else {
+                    strings.ghostRelayGuideSubtitle
+                },
+                onClick = {
+                    if (ghostRelayLaunchIntent != null) {
+                        val launched = runCatching {
+                            ghostRelayLaunchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(ghostRelayLaunchIntent)
+                        }.isSuccess
+                        if (!launched) showGhostRelaySheet = true
+                    } else {
+                        showGhostRelaySheet = true
+                    }
+                },
+                iconTint = if (ghostRelayLaunchIntent != null) palette.connected else palette.accent
             )
             Spacer(modifier = Modifier.height(10.dp))
             PrimaryActionButton(
@@ -578,6 +737,47 @@ fun SettingsScreen(
         )
     }
 
+    if (showRelayTrustSheet) {
+        RelayTrustDisclosureSheet(
+            activeRelayUrl = activeRelayUrl.ifBlank { relayUrl },
+            backupRelayUrl = backupRelayUrl,
+            relayInfo = relayInfo,
+            relayInfoLoading = relayInfoLoading,
+            onRefresh = onRefreshRelayInfo,
+            onDismiss = { showRelayTrustSheet = false }
+        )
+    }
+
+    if (showShareRelayQrSheet) {
+        ShareRelayQrDialog(
+            primaryUrl = relayUrl,
+            backupUrl = backupUrl,
+            onCopyText = onCopyText,
+            onDismiss = { showShareRelayQrSheet = false }
+        )
+    }
+
+    if (showGhostRelaySheet) {
+        GhostRelayCompanionSheet(
+            launchIntent = ghostRelayLaunchIntent,
+            onLaunchCompanion = {
+                val intent = ghostRelayLaunchIntent
+                if (intent != null) {
+                    runCatching {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }
+                }
+                showGhostRelaySheet = false
+            },
+            onOpenImportRelay = {
+                showGhostRelaySheet = false
+                onOpenImportRelay()
+            },
+            onDismiss = { showGhostRelaySheet = false }
+        )
+    }
+
     if (showAppPinSheet) {
         KeypadPinSetupSheet(
             title = strings.appPinTitle,
@@ -625,6 +825,203 @@ fun SettingsScreen(
             onRestored = { onShowToast(strings.identityRestoredNotice, false) },
             onDismiss = { showImportBackupSheet = false }
         )
+    }
+}
+
+@Composable
+private fun RelayTrustDisclosureSheet(
+    activeRelayUrl: String,
+    backupRelayUrl: String,
+    relayInfo: RelayInfo?,
+    relayInfoLoading: Boolean,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.relayTrustSectionTitle,
+        subtitle = strings.relayTrustSubtitle,
+        headerIcon = AppIcons.Shield,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(strings.activeRelayLabel, color = palette.textSecondary, fontSize = 11.sp)
+                Text(
+                    text = activeRelayUrl.ifBlank { strings.noneConfiguredValue },
+                    color = palette.textPrimary,
+                    style = LocalTextStyle.current.copy(
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textDirection = if (activeRelayUrl.isNotBlank()) TextDirection.Ltr else TextDirection.Content
+                    )
+                )
+                Text(strings.backupRelayDisplayLabel, color = palette.textSecondary, fontSize = 11.sp)
+                Text(
+                    text = backupRelayUrl.ifBlank { strings.noneConfiguredValue },
+                    color = palette.textPrimary,
+                    style = LocalTextStyle.current.copy(
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textDirection = if (backupRelayUrl.isNotBlank()) TextDirection.Ltr else TextDirection.Content
+                    )
+                )
+                Text(strings.relayBuildHashLabel, color = palette.textSecondary, fontSize = 11.sp)
+                val hasBuildHash = !relayInfoLoading && !relayInfo?.buildSha256.isNullOrBlank()
+                Text(
+                    text = when {
+                        relayInfoLoading -> strings.testingConnection
+                        !relayInfo?.buildSha256.isNullOrBlank() -> relayInfo!!.buildSha256
+                        else -> strings.unavailableValue
+                    },
+                    color = if (hasBuildHash) palette.connected else palette.textSecondary,
+                    style = LocalTextStyle.current.copy(
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        textDirection = if (hasBuildHash) TextDirection.Ltr else TextDirection.Content
+                    )
+                )
+                if (relayInfo != null) {
+                    Text(
+                        text = "${strings.relayRamOnlyLabel}: ${if (relayInfo.ramOnly) strings.relayRamOnlyYes else strings.notSetValue}",
+                        color = palette.connected,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = "${strings.relayWebUiServingLabel}: ${if (relayInfo.webUiEnabled) strings.relayWebUiEnabledValue else strings.relayWebUiDisabledValue}",
+                        color = if (relayInfo.webUiEnabled) palette.connecting else palette.connected,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.connectingSoft)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(strings.relayCanObserveTitle, color = palette.connecting, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(strings.relayCanObserveItems, color = palette.textPrimary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.connectedSoft)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(strings.relayCannotObserveTitle, color = palette.connected, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(strings.relayCannotObserveItems, color = palette.textPrimary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+
+            OutlinedButton(
+                onClick = onRefresh,
+                enabled = !relayInfoLoading && (activeRelayUrl.isNotBlank() || backupRelayUrl.isNotBlank()),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.refreshBtn)
+            }
+
+            PrimaryActionButton(
+                text = strings.closeBtn,
+                onClick = onDismiss
+            )
+        }
+    }
+}
+
+@Composable
+private fun GhostRelayCompanionSheet(
+    launchIntent: Intent?,
+    onLaunchCompanion: () -> Unit,
+    onOpenImportRelay: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.ghostRelaySheetTitle,
+        subtitle = strings.ghostRelaySheetSubtitle,
+        headerIcon = AppIcons.Public,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OwlyMascot(mood = OwlyMood.CURIOUS, size = 68.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = strings.ghostRelaySheetBody,
+                    color = palette.textPrimary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+                Text(
+                    text = strings.ghostRelaySheetSteps,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+
+            if (launchIntent != null) {
+                PrimaryActionButton(
+                    text = strings.ghostRelayOpenBtn,
+                    containerColor = palette.connected,
+                    contentColor = palette.onConnected,
+                    onClick = {
+                        haptics.confirm()
+                        onLaunchCompanion()
+                    }
+                )
+            }
+
+            PrimaryActionButton(
+                text = strings.importRelayBtn,
+                onClick = {
+                    haptics.tap()
+                    onOpenImportRelay()
+                }
+            )
+
+            TextButton(onClick = onDismiss) {
+                Text(strings.closeBtn, color = palette.textSecondary)
+            }
+        }
     }
 }
 

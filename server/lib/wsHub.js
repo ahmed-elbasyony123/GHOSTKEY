@@ -15,7 +15,11 @@ function createWsHub(server, store) {
             const origin = info.origin;
             if (!origin) return callback(true);
             try {
-                const originHost = new URL(origin).host.toLowerCase();
+                const parsedOrigin = new URL(origin);
+                if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
+                    return callback(false, 403, 'Forbidden Origin');
+                }
+                const originHost = parsedOrigin.host.toLowerCase();
                 const reqHost = String(info.req.headers.host || '').trim().toLowerCase();
                 if (reqHost && originHost === reqHost) {
                     return callback(true);
@@ -83,7 +87,6 @@ function createWsHub(server, store) {
         ws.on('pong', () => { ws.isAlive = true; });
 
         ws.on('message', (raw, isBinary) => {
-            if (isBinary) return;
             const now = Date.now();
             if ((now - ws.msgWinStart) >= 60000) {
                 ws.msgWinStart = now;
@@ -96,6 +99,16 @@ function createWsHub(server, store) {
                     return;
                 }
                 return wsSend(ws, { type: 'RATE_LIMITED', error: 'WebSocket rate limit exceeded' });
+            }
+
+            if (isBinary) {
+                ws.close(1003, 'Binary frames unsupported');
+                return;
+            }
+            const frameCap = ws.subs.size === 0 ? 8192 : Math.min(cfg.WS_MAX_PAYLOAD, 256 * 1024);
+            if (raw.length > frameCap) {
+                ws.close(1009, 'Message too big');
+                return;
             }
 
             let data;

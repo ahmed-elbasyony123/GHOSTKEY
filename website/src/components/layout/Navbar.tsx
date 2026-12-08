@@ -31,6 +31,7 @@ export function Navbar() {
     { href: "/", label: t.nav.home },
     { href: "/security/", label: t.nav.security },
     { href: "/pair/", label: t.nav.pair },
+    { href: "/relay/", label: t.nav.relay },
     { href: "/download/", label: t.nav.download },
     { href: "/docs/", label: t.nav.docs },
   ];

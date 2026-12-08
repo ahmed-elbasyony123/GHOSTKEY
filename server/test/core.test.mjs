@@ -326,3 +326,66 @@ test('rendezvous seal/open, link extraction, and signed contact_request round-tr
     assert.throws(() => core.buildReaction(msgId, '<script>'));
     assert.equal(core.parseWire(JSON.stringify({ v: 2, type: 'reaction', targetMsgId: msgId, emoji: '<b>' })), null);
 });
+
+test('wire v2 seq, delivery receipt round-trip, and AntiReplayTracker replay/gap detection', () => {
+    const seqBytes = core.buildText('sequenced hello', { seq: 7, senderAlias: 'Alice' });
+    const parsedSeq = core.parseWire(seqBytes);
+    assert.equal(parsedSeq.seq, 7);
+    assert.equal(parsedSeq.text, 'sequenced hello');
+
+    const legacyBytes = core.buildText('no seq legacy');
+    assert.equal(core.parseWire(legacyBytes).seq, null);
+    assert.throws(() => core.buildText('bad seq', { seq: 0 }));
+    assert.throws(() => core.buildText('bad seq', { seq: -3 }));
+    assert.equal(core.parseWire(JSON.stringify({ v: 2, type: 'text', text: 'x', seq: -1 })), null);
+
+    const targetId = core.randomHex16();
+    const peerDrop = 'd'.repeat(64);
+    const receiptBytes = core.buildDeliveryReceipt(targetId, 'delivered', { to: peerDrop, seq: 11 });
+    const parsedReceipt = core.parseWire(receiptBytes);
+    assert.equal(parsedReceipt.type, 'receipt');
+    assert.equal(parsedReceipt.receiptMsgId, targetId);
+    assert.equal(parsedReceipt.receiptStatus, 'delivered');
+    assert.equal(parsedReceipt.to, peerDrop);
+    assert.equal(parsedReceipt.seq, 11);
+
+    assert.throws(() => core.buildDeliveryReceipt('bad/id!', 'delivered'));
+    assert.throws(() => core.buildDeliveryReceipt(targetId, 'bogus'));
+    assert.equal(core.parseWire(JSON.stringify({ v: 2, type: 'receipt', receiptMsgId: targetId, receiptStatus: 'read_invalid' })), null);
+
+    const tracker = core.createAntiReplayTracker({ maxSeenIds: 3 });
+    const first = tracker.record('direct:alice', 'alice', 'm1', 1);
+    assert.deepEqual(first, { accepted: true, isReplay: false, gapCount: 0, isOutOfOrder: false, highestSeq: 1 });
+
+    const replay = tracker.record('direct:alice', 'alice', 'm1', 1);
+    assert.equal(replay.accepted, false);
+    assert.equal(replay.isReplay, true);
+
+    // Delayed unseen Tor packet (seq=2) after seq=5 must still be accepted, flagging gap/reorder anomalies accurately
+    const jumped = tracker.record('direct:alice', 'alice', 'm5', 5);
+    assert.equal(jumped.accepted, true);
+    assert.equal(jumped.gapCount, 3);
+    assert.equal(jumped.isOutOfOrder, false);
+
+    const delayed = tracker.record('direct:alice', 'alice', 'm2', 2);
+    assert.equal(delayed.accepted, true);
+    assert.equal(delayed.isOutOfOrder, true);
+    assert.equal(delayed.gapCount, 0);
+
+    // LRU cap = 3: insert m6 -> m1 (oldest untouched? Wait: replay touched m1 before m5 & m2; adding m6 evicts oldest)
+    tracker.record('direct:alice', 'alice', 'm6', 6);
+    assert.equal(tracker.seenCount('direct:alice'), 3);
+    // Different scope/sender maintains independent state
+    const bobMsg = tracker.record('direct:bob', 'bob', 'm5', 1);
+    assert.equal(bobMsg.accepted, true);
+    assert.equal(bobMsg.gapCount, 0);
+    tracker.clear();
+    assert.equal(tracker.seenCount('direct:alice'), 0);
+
+    // Saturate totalGaps cleanly without overflow
+    const ovTracker = core.createAntiReplayTracker({ maxSeenIds: 16 });
+    ovTracker.record('direct:alice', 'alice', 'x1', 1);
+    const bigJump = ovTracker.record('direct:alice', 'alice', 'x2', Number.MAX_SAFE_INTEGER);
+    assert.equal(bigJump.accepted, true);
+    assert.ok(ovTracker.totalGaps('direct:alice', 'alice') <= Number.MAX_SAFE_INTEGER);
+});

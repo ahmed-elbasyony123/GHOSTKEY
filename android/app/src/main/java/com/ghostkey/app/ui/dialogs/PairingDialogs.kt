@@ -55,6 +55,8 @@ import com.ghostkey.app.MainActivity
 import com.ghostkey.app.crypto.ContactCard
 import com.ghostkey.app.crypto.InPersonPairing
 import com.ghostkey.app.data.Contact
+import com.ghostkey.app.net.ImportedRelayConfig
+import com.ghostkey.app.net.RelayImportParser
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.GhostModalSheet
 import com.ghostkey.app.ui.components.OwlyMascot
@@ -194,7 +196,8 @@ fun PairContactDialog(
     myFingerprint: String,
     myPublicKeyArmored: String,
     onDismiss: () -> Unit,
-    onContactVerified: (Contact) -> Unit
+    onContactVerified: (Contact) -> Unit,
+    onRelayConfigScanned: ((ImportedRelayConfig) -> Unit)? = null
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -263,8 +266,15 @@ fun PairContactDialog(
                     customAlias = card.alias
                     errorText = null
                 } else {
-                    haptics.reject()
-                    errorText = strings.connectionFailedPrefix
+                    val relayConfig = onRelayConfigScanned?.let { RelayImportParser.parse(text) }
+                    if (relayConfig != null) {
+                        haptics.confirm()
+                        errorText = null
+                        onRelayConfigScanned(relayConfig)
+                    } else {
+                        haptics.reject()
+                        errorText = strings.qrDecodeError
+                    }
                 }
             } else {
                 haptics.reject()
@@ -378,6 +388,16 @@ fun PairContactDialog(
                                                                     parsedCard = card
                                                                     customAlias = card.alias
                                                                     errorText = null
+                                                                }
+                                                            }
+                                                        } else if (card == null && onRelayConfigScanned != null) {
+                                                            val relayConfig = RelayImportParser.parse(scanned)
+                                                            if (relayConfig != null && scannedOnce.compareAndSet(false, true)) {
+                                                                ContextCompat.getMainExecutor(ctx).execute {
+                                                                    if (!disposedFlag.get()) {
+                                                                        haptics.confirm()
+                                                                        onRelayConfigScanned(relayConfig)
+                                                                    }
                                                                 }
                                                             }
                                                         }

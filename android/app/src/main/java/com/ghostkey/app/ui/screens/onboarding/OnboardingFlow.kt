@@ -43,9 +43,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.AppLanguage
+import com.ghostkey.app.RelayProbeState
 import com.ghostkey.app.RelayTestState
+import com.ghostkey.app.net.ArtiTorState
+import com.ghostkey.app.net.ImportedRelayConfig
 import com.ghostkey.app.ui.components.OwlyMascot
 import com.ghostkey.app.ui.components.OwlyMood
+import com.ghostkey.app.ui.dialogs.ImportRelayDialog
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.pressBounce
@@ -64,9 +68,20 @@ import com.ghostkey.app.ui.theme.GhostTheme
 fun OnboardingFlow(
     language: AppLanguage,
     onToggleLanguage: (AppLanguage) -> Unit,
+    initialRelayUrl: String = "",
     relayTestState: RelayTestState,
     onTestRelay: (String) -> Unit,
     onResetRelayTest: () -> Unit,
+    showImportRelayDialog: Boolean = false,
+    pendingRelayImport: ImportedRelayConfig? = null,
+    relayProbeState: RelayProbeState = RelayProbeState.Idle,
+    artiState: ArtiTorState = ArtiTorState.Idle,
+    onOpenImportRelay: () -> Unit = {},
+    onDismissImportRelay: () -> Unit = {},
+    onStageRelayImport: (ImportedRelayConfig) -> Unit = {},
+    onClearStagedRelay: () -> Unit = {},
+    onProbeRelay: (String) -> Unit = {},
+    onConfirmRelayImport: (ImportedRelayConfig, Boolean) -> Unit = { _, _ -> },
     isGeneratingKey: Boolean,
     onCompleteOnboarding: (alias: String, relayUrl: String, appPin: String?, ephemeralMode: Boolean) -> Unit
 ) {
@@ -77,8 +92,14 @@ fun OnboardingFlow(
 
     var step by remember { mutableIntStateOf(0) }
     var alias by remember { mutableStateOf("") }
-    var relayUrl by remember { mutableStateOf("") }
+    var relayUrl by remember { mutableStateOf(initialRelayUrl) }
     var ephemeralMode by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialRelayUrl) {
+        if (initialRelayUrl.isNotBlank() && initialRelayUrl != relayUrl) {
+            relayUrl = initialRelayUrl
+        }
+    }
 
     // Shared PinSetup state hoisted so the persistent Owly stage reacts live
     var pinFirst by remember { mutableStateOf<String?>(null) }
@@ -373,6 +394,7 @@ fun OnboardingFlow(
                                     onEphemeralChange = { ephemeralMode = it },
                                     relayTestState = relayTestState,
                                     onTestRelay = { onTestRelay(relayUrl) },
+                                    onOpenImportRelay = onOpenImportRelay,
                                     onContinue = {
                                         if (ephemeralMode) {
                                             onCompleteOnboarding(alias, relayUrl, null, true)
@@ -406,6 +428,26 @@ fun OnboardingFlow(
                 }
             }
         }
+    }
+
+    if (showImportRelayDialog) {
+        ImportRelayDialog(
+            pendingConfig = pendingRelayImport,
+            probeState = relayProbeState,
+            artiState = artiState,
+            showSaveAsBackup = relayUrl.isNotBlank(),
+            onRelayParsed = onStageRelayImport,
+            onClearStaged = onClearStagedRelay,
+            onProbeRelay = onProbeRelay,
+            onConfirmImport = { config, asBackup ->
+                if (!asBackup) {
+                    relayUrl = config.primaryUrl
+                    if (step == 0) step = 1
+                }
+                onConfirmRelayImport(config, asBackup)
+            },
+            onDismiss = onDismissImportRelay
+        )
     }
 }
 

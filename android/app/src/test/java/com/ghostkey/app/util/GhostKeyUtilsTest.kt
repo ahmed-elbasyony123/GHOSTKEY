@@ -35,6 +35,15 @@ class GhostKeyUtilsTest {
         assertEquals("http://127.0.0.1:8080", GhostKeyUtils.sanitizeRelayUrl("http://127.0.0.1:8080/"))
         assertEquals("https://relay.example.com", GhostKeyUtils.sanitizeRelayUrl("relay.example.com/"))
         assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://clearnet.example.com"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://127.0.0.1.attacker.com"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://localhost.evil.com"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://user:pass@127.0.0.1:8080"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://user@relay.example.com"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://127.0.0.1#@evil.com"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://relay.example.com/?q=1"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://10.0.2.2:8765"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://0.0.0.0:8443"))
+        assertEquals("http://[::1]:8765", GhostKeyUtils.sanitizeRelayUrl("[::1]:8765/"))
         assertEquals(4, GhostKeyUtils.calculateInSampleSize(4000, 3000, 1024))
     }
 

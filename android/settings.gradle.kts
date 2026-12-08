@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "GhostKey"
-include(":app")
+include(":app", ":ghost-relay")

@@ -1,0 +1,25 @@
+version: "3.7"
+
+services:
+  server:
+    build: ../../server
+    image: ghcr.io/ahmed-elbasyony123/ghostkey-relay:2.2.0
+    restart: on-failure
+    # Zero clearnet ports exposed; traffic enters solely via Tor v3 Hidden Service.
+    environment:
+      HOST: "127.0.0.1"
+      PORT: "8765"
+      GK_SERVE_WEB_UI: "0"
+      GK_ONION_HOSTNAME_FILE: "/var/lib/tor/hidden_service/hostname"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/lib/tor/data
+    volumes:
+      # Persist ONLY Tor hidden service keys/hostname; all mailboxes remain in RAM.
+      - ${APP_DATA_DIR}/hidden_service:/var/lib/tor/hidden_service
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m

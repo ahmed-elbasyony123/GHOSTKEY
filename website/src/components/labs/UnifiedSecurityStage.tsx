@@ -2,16 +2,17 @@
 
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Eye, Lock, Radio } from "lucide-react";
+import { Eye, Lock, Radio, ShieldAlert } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 import {
   OwlyNightVisionXRay,
   PanicWipeAndShieldLabs,
+  PoisonedRelayDefenseLab,
   TorPacketFlightLab,
 } from "@/components/labs/SecurityLabs";
 
-type LabTab = "flight" | "xray" | "vault";
+type LabTab = "flight" | "xray" | "vault" | "relay";
 
 export function UnifiedSecurityStage() {
   const { lang, owlyMood } = useSite();
@@ -19,6 +20,7 @@ export function UnifiedSecurityStage() {
 
   const tabs: Array<{ id: LabTab; labelAr: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: "flight", labelAr: "مسار Tor والرسالة", labelEn: "Tor Packet Flight", icon: Radio },
+    { id: "relay", labelAr: "صد الخادم المسموم", labelEn: "Zero-Trust Relay Guard", icon: ShieldAlert },
     { id: "xray", labelAr: "عدسة الرؤية الليلية", labelEn: "Night-Vision X-Ray", icon: Eye },
     { id: "vault", labelAr: "درع الشاشة و Panic Wipe", labelEn: "Shield & Panic Wipe", icon: Lock },
   ];
@@ -84,6 +86,7 @@ export function UnifiedSecurityStage() {
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         >
           {tab === "flight" && <TorPacketFlightLab />}
+          {tab === "relay" && <PoisonedRelayDefenseLab />}
           {tab === "xray" && <OwlyNightVisionXRay />}
           {tab === "vault" && <PanicWipeAndShieldLabs />}
         </motion.div>

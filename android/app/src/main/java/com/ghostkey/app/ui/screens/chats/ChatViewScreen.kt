@@ -771,6 +771,48 @@ fun ChatViewScreen(
                 }
 
                 AnimatedVisibility(
+                    visible = !isGroup && !isSelfChat && !isVerified && !keyChangedWarning && !isMessageRequest && !isOutgoingRequestPending,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+                ) {
+                    Surface(
+                        color = palette.connectingSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                AppIcons.Shield,
+                                contentDescription = null,
+                                tint = palette.connecting,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.unverifiedContactBannerText,
+                                color = palette.textPrimary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
+                                Text(
+                                    text = strings.verifySafetyNumberBtn,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
                     visible = isMessageRequest,
                     enter = expandVertically(tween(220)) + fadeIn(tween(200)),
                     exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
@@ -1826,6 +1868,7 @@ private fun MessageDetailsSheet(
     }
     val sigColor = if (message.signatureStatus == SignatureStatus.VERIFIED) palette.connected else palette.textSecondary
     val transportLabel = when (message.deliveryState) {
+        DeliveryState.DELIVERED_E2EE -> strings.transportDeliveredE2ee
         DeliveryState.DELIVERED_LAN -> strings.transportLanMesh
         DeliveryState.RELAYED_BLE_MESH -> strings.transportBleMesh
         DeliveryState.QUEUED -> strings.transportQueued

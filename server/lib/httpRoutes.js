@@ -3,13 +3,14 @@
 const fs = require('fs');
 const path = require('path');
 const cfg = require('./config');
+const { getBuildInfo } = require('./buildInfo');
 
 const BASE_HEADERS = {
     'Cache-Control': 'no-store, no-cache, must-revalidate, private',
     'Pragma': 'no-cache',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none';",
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http: https: ws: wss:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none';",
     'Referrer-Policy': 'no-referrer'
 };
 
@@ -65,15 +66,21 @@ function replyAuthFailure(res, result) {
 function createHttpHandler(store, wsHub) {
     let activeJsonReads = 0;
     let activeBodyBytes = 0;
+    const buildInfo = getBuildInfo();
 
     function readJsonBody(req, res) {
         return new Promise((resolve) => {
             const ct = req.headers['content-type'];
-            if (!ct || !ct.toLowerCase().includes('application/json')) {
+            if (typeof ct !== 'string' || !ct.toLowerCase().includes('application/json')) {
                 sendJson(res, 415, { error: 'Unsupported media type; application/json expected' });
                 return resolve(null);
             }
-            const declared = Number(req.headers['content-length']);
+            const rawCl = req.headers['content-length'];
+            if (rawCl !== undefined && !/^\d{1,15}$/.test(String(rawCl).trim())) {
+                sendJson(res, 400, { error: 'Invalid Content-Length' });
+                return resolve(null);
+            }
+            const declared = rawCl !== undefined ? Number(rawCl) : NaN;
             if (Number.isFinite(declared) && declared > cfg.MAX_BODY_BYTES) {
                 rejectTooLarge(req, res);
                 return resolve(null);
@@ -152,12 +159,21 @@ function createHttpHandler(store, wsHub) {
     }
 
     async function handleApi(req, res, pathname) {
-        if (req.headers['sec-fetch-site'] === 'cross-site') {
+        if (String(req.headers['sec-fetch-site'] || '').trim().toLowerCase() === 'cross-site') {
             return sendJson(res, 403, { error: 'Cross-site requests forbidden' });
         }
 
         if (req.method === 'GET' && pathname === '/api/v2/ping') {
             return sendJson(res, 200, { status: 'ok', timestamp: Date.now() });
+        }
+
+        if (req.method === 'GET' && pathname === '/api/v2/relay-info') {
+            return sendJson(res, 200, {
+                protocol: 2,
+                ramOnly: true,
+                webUiEnabled: cfg.SERVE_WEB_UI,
+                buildSha256: buildInfo.buildSha256
+            });
         }
 
         if (req.method === 'POST' && pathname === '/api/v2/register') {
@@ -311,6 +327,7 @@ function createHttpHandler(store, wsHub) {
         let pathname;
         try { pathname = new URL(req.url, 'http://localhost').pathname; } catch (_) { return sendJson(res, 400, { error: 'Bad request' }); }
         if (pathname.startsWith('/api/')) return handleApi(req, res, pathname);
+        if (!cfg.SERVE_WEB_UI) return sendJson(res, 404, { error: 'Web UI disabled on this relay' });
         if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res, pathname);
         return sendJson(res, 404, { error: 'Endpoint not found' });
     };

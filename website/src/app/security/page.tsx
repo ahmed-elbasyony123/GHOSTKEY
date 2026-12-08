@@ -67,6 +67,45 @@ export default function SecurityPage() {
           <MeshRadar />
         </RevealBlock>
 
+        {/* Poisoned / Untrusted Relay Threat Model (Phase 1 Zero-Trust Mitigations) */}
+        <RevealBlock className="rounded-3xl bg-surface border border-border p-6 sm:p-8 space-y-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-bg border border-border text-xs font-bold text-owly-gold">
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>{t.securityPage.poisonedSection.tag}</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-text">
+              {t.securityPage.poisonedSection.title}
+            </h2>
+            <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-3xl">
+              {t.securityPage.poisonedSection.sub}
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-start border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-border text-muted">
+                  {t.securityPage.poisonedSection.headers.map((h) => (
+                    <th key={h} className="py-3 px-4 text-start font-bold">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {t.securityPage.poisonedSection.rows.map((row) => (
+                  <tr key={row[0]} className="border-b border-border/60 last:border-b-0 align-top">
+                    <td className="py-3.5 px-4 font-bold text-text min-w-[210px]">{row[0]}</td>
+                    <td className="py-3.5 px-4 text-muted min-w-[220px] leading-relaxed">{row[1]}</td>
+                    <td className="py-3.5 px-4 text-text/90 min-w-[260px] leading-relaxed">{row[2]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </RevealBlock>
+
         {/* Transparent Comparison Matrix */}
         <RevealBlock>
           <ComparisonMatrix />

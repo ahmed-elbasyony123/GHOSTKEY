@@ -1,0 +1,26 @@
+manifestVersion: 1
+id: ghostkey-relay
+category: networking
+name: GhostKey Blind Relay
+version: "2.2.0"
+tagline: Private RAM-only Tor v3 relay for GhostKey E2EE messaging
+description: >-
+  Run your own self-hosted GhostKey Wire Protocol v2 blind relay over a Tor v3
+  Onion Service. All encrypted mailboxes, rendezvous slots, and WebSocket queues
+  reside strictly in volatile RAM with zero clearnet ports exposed. Only the Tor
+  hidden service private key is persisted across restarts so your .onion address
+  stays stable. On startup, the relay prints a scannable terminal QR code and
+  ghostkey://relay deep link in container logs for one-tap GhostKey Android
+  onboarding.
+developer: GhostKey
+website: https://www.owly.software
+dependencies: []
+repo: https://github.com/ahmed-elbasyony123/GHOSTKEY
+support: https://github.com/ahmed-elbasyony123/GHOSTKEY/issues
+port: 8765
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: GhostKey
+submission: https://github.com/ahmed-elbasyony123/GHOSTKEY
