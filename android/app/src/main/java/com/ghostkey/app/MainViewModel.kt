@@ -834,7 +834,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         var changed = false
         _uiState.update { st ->
             val current = st.contacts.find { it.dropId == sender.dropId } ?: return@update st
-            if (!current.outgoingRequestPending || current.fingerprint != sender.fingerprint) return@update st
+            if (!current.outgoingRequestPending || !current.fingerprint.equals(sender.fingerprint, ignoreCase = true)) {
+                return@update st
+            }
             val updated = when (policy) {
                 "allow" -> current.copy(remoteAllowsUnverifiedMessages = true)
                 "deny" -> current.copy(remoteAllowsUnverifiedMessages = false)
@@ -1139,6 +1141,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     navScreen = AppNavScreen.CHAT_VIEW
                 )
             }
+            return
+        }
+        val pendingReq = st.contactRequests.find {
+            it.dropId == contact.dropId && it.fingerprint.equals(contact.fingerprint, ignoreCase = true)
+        }
+        if (pendingReq != null) {
+            acceptContactRequest(
+                dropId = pendingReq.dropId,
+                aliasOverride = contact.alias,
+                isVerifiedOverride = contact.isVerified
+            )
             return
         }
         var isNew = false
@@ -1581,23 +1594,42 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun acceptContactRequest(dropId: String) {
+    fun acceptContactRequest(
+        dropId: String,
+        aliasOverride: String? = null,
+        isVerifiedOverride: Boolean = false
+    ) {
         val st = _uiState.value
         val req = st.contactRequests.find { it.dropId == dropId } ?: return
         sendContactPolicy(req, "accepted")
         _uiState.update { it.copy(contactRequests = it.contactRequests.filterNot { r -> r.dropId == dropId }) }
         val contact = Contact(
             id = req.dropId,
-            alias = req.alias,
+            alias = aliasOverride?.trim()?.takeIf { it.isNotEmpty() } ?: req.alias,
             dropId = req.dropId,
             publicKeyArmored = req.publicKeyArmored,
             fingerprint = req.fingerprint,
+            isVerified = isVerifiedOverride,
             avatarBase64 = req.avatarBase64,
             avatarHash = req.avatarHash,
             outgoingRequestPending = false,
             remoteAllowsUnverifiedMessages = false
         )
         addOrOpenContact(contact)
+        _uiState.update { cur ->
+            val currentContact = cur.contacts.find { it.dropId == dropId } ?: return@update cur
+            val cleared = currentContact.copy(
+                outgoingRequestPending = false,
+                remoteAllowsUnverifiedMessages = false,
+                isVerified = currentContact.isVerified || isVerifiedOverride
+            )
+            cur.copy(
+                contacts = cur.contacts.map { if (it.dropId == dropId) cleared else it },
+                activeChatContact = cur.activeChatContact?.takeIf { it.dropId == dropId }?.let { cleared }
+                    ?: cur.activeChatContact
+            )
+        }
+        persistIdentityAsync()
     }
 
     fun declineContactRequest(dropId: String) {
@@ -1770,29 +1802,48 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    /**
+     * Unified mutual pairing completion for both Quick Pair and In-Person QR Pairing:
+     * - If the peer already sent us a Contact Request, accepts it directly (clearing `contactRequests`
+     *   and sending `"accepted"` back while preserving `isVerified` and custom alias).
+     * - Otherwise sends our Contact Request (setting `outgoingRequestPending` unless already connected)
+     *   and opens the chat immediately.
+     * @return `true` if connected immediately (pending request accepted or already connected).
+     */
+    fun pairVerifiedContact(contact: Contact): Boolean {
+        val st = _uiState.value
+        val pendingReq = st.contactRequests.find {
+            it.dropId == contact.dropId && it.fingerprint.equals(contact.fingerprint, ignoreCase = true)
+        }
+        if (pendingReq != null) {
+            acceptContactRequest(
+                dropId = pendingReq.dropId,
+                aliasOverride = contact.alias,
+                isVerifiedOverride = contact.isVerified
+            )
+            return true
+        }
+        val alreadyAccepted = st.contacts.any {
+            it.dropId == contact.dropId &&
+                !it.outgoingRequestPending &&
+                it.fingerprint.equals(contact.fingerprint, ignoreCase = true)
+        }
+        sendContactRequestTo(contact)
+        addOrOpenContact(contact)
+        return alreadyAccepted
+    }
+
     fun confirmRendezvousPreview(accepted: Boolean, customAlias: String) {
         val preview = _uiState.value.quickPairState.previewContact
         _uiState.update { it.copy(quickPairState = QuickPairUiState()) }
         if (!accepted || preview == null) return
         val resolved = preview.copy(alias = customAlias.trim().ifBlank { preview.alias })
-        val pendingReq = _uiState.value.contactRequests.find {
-            it.dropId == resolved.dropId && it.fingerprint == resolved.fingerprint
-        }
-        if (pendingReq != null) {
-            acceptContactRequest(pendingReq.dropId)
-            toast("Connected with ${resolved.alias}", Toast.LENGTH_SHORT)
-        } else {
-            val alreadyAccepted = _uiState.value.contacts.any {
-                it.dropId == resolved.dropId && !it.outgoingRequestPending
-            }
-            sendContactRequestTo(resolved)
-            addOrOpenContact(resolved)
-            toast(
-                if (alreadyAccepted) "Connected with ${resolved.alias}"
-                else "Pairing request sent to ${resolved.alias}",
-                Toast.LENGTH_SHORT
-            )
-        }
+        val connectedImmediately = pairVerifiedContact(resolved)
+        toast(
+            if (connectedImmediately) "Connected with ${resolved.alias}"
+            else "Pairing request sent to ${resolved.alias}",
+            Toast.LENGTH_SHORT
+        )
     }
 
     fun handleIncomingPairLink(uriString: String) {

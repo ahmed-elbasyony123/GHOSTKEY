@@ -1,11 +1,14 @@
 package com.ghostkey.app.ui.screens.chats
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.Xml
+import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,26 +60,58 @@ import java.nio.charset.StandardCharsets
 
 internal sealed interface InAppDocument {
     val filename: String
+    val mimeType: String
     val bytes: ByteArray
 
-    data class Pdf(override val filename: String, override val bytes: ByteArray) : InAppDocument
-    data class TextDoc(override val filename: String, override val bytes: ByteArray) : InAppDocument
+    data class Pdf(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
+    data class TextDoc(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
+    data class Pptx(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
+    data class Docx(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
+    data class BinaryFile(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
 }
 
 internal fun resolveInAppDocument(filename: String, mimeType: String, bytes: ByteArray?): InAppDocument? {
     if (bytes == null || bytes.isEmpty()) return null
     val lowerName = filename.lowercase()
     val lowerMime = mimeType.lowercase()
+    val effectiveMime = mimeType.ifBlank { guessMimeFromName(lowerName) }
+
     if (lowerMime == "application/pdf" || lowerName.endsWith(".pdf") ||
         (bytes.size >= 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte())
     ) {
-        return InAppDocument.Pdf(filename, bytes)
+        return InAppDocument.Pdf(filename, "application/pdf", bytes)
+    }
+    if (lowerName.endsWith(".pptx") || lowerMime.contains("presentationml")) {
+        return InAppDocument.Pptx(
+            filename,
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            bytes
+        )
+    }
+    if (lowerName.endsWith(".docx") || lowerMime.contains("wordprocessingml")) {
+        return InAppDocument.Docx(
+            filename,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            bytes
+        )
     }
     val textExtensions = listOf(".txt", ".md", ".json", ".log", ".csv", ".xml", ".asc", ".pgp", ".key", ".kt", ".java", ".py", ".js", ".ts", ".html", ".css", ".yaml", ".yml", ".ini")
     if (lowerMime.startsWith("text/") || lowerMime == "application/json" || textExtensions.any { lowerName.endsWith(it) }) {
-        return InAppDocument.TextDoc(filename, bytes)
+        return InAppDocument.TextDoc(filename, effectiveMime, bytes)
     }
-    return null
+    return InAppDocument.BinaryFile(filename, effectiveMime, bytes)
+}
+
+private fun guessMimeFromName(lowerName: String): String = when {
+    lowerName.endsWith(".ppt") -> "application/vnd.ms-powerpoint"
+    lowerName.endsWith(".pptx") -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    lowerName.endsWith(".doc") -> "application/msword"
+    lowerName.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    lowerName.endsWith(".xls") -> "application/vnd.ms-excel"
+    lowerName.endsWith(".xlsx") -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    lowerName.endsWith(".zip") -> "application/zip"
+    lowerName.endsWith(".pdf") -> "application/pdf"
+    else -> "*/*"
 }
 
 /**
@@ -94,6 +129,7 @@ internal fun InAppDocumentViewerOverlay(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
+    val isRtl = GhostTheme.isRtl
 
     BackHandler(enabled = true) {
         haptics.tap()
@@ -132,7 +168,13 @@ internal fun InAppDocumentViewerOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (document is InAppDocument.Pdf) "PDF · RAM Sandbox" else "Zero-Leak Preview",
+                    text = when (document) {
+                        is InAppDocument.Pdf -> "PDF · RAM Sandbox"
+                        is InAppDocument.Pptx -> "PowerPoint · Zero-Leak Slides"
+                        is InAppDocument.Docx -> "Word · Zero-Leak Preview"
+                        is InAppDocument.TextDoc -> "Zero-Leak Preview"
+                        is InAppDocument.BinaryFile -> "${(document.bytes.size / 1024).coerceAtLeast(1)} KB"
+                    },
                     color = palette.connected,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
@@ -159,6 +201,27 @@ internal fun InAppDocumentViewerOverlay(
             )
             is InAppDocument.TextDoc -> ZeroLeakTextBody(
                 bytes = document.bytes,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+            is InAppDocument.Pptx -> ZeroLeakPptxBody(
+                bytes = document.bytes,
+                isRtl = isRtl,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+            is InAppDocument.Docx -> ZeroLeakDocxBody(
+                bytes = document.bytes,
+                isRtl = isRtl,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+            is InAppDocument.BinaryFile -> ZeroLeakUnsupportedFileBody(
+                document = document,
+                isRtl = isRtl,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -415,5 +478,157 @@ private fun ZeroLeakTextBody(
             fontFamily = FontFamily.Monospace,
             style = androidx.compose.ui.text.TextStyle(textDirection = TextDirection.Content)
         )
+    }
+}
+
+private fun parseDocxParagraphs(bytes: ByteArray): List<String> {
+    ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+        var entry = zis.nextEntry
+        while (entry != null) {
+            if (entry.name.equals("word/document.xml", ignoreCase = true)) {
+                return extractXmlParagraphs(zis.readBytes(), paraTag = "p", textTag = "t")
+            }
+            zis.closeEntry()
+            entry = zis.nextEntry
+        }
+    }
+    return emptyList()
+}
+
+private fun extractXmlParagraphs(xmlBytes: ByteArray, paraTag: String, textTag: String): List<String> {
+    val result = mutableListOf<String>()
+    val currentPara = StringBuilder()
+    var inText = false
+    runCatching {
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    val local = parser.name
+                    if (local == paraTag) currentPara.setLength(0)
+                    else if (local == textTag) inText = true
+                }
+                XmlPullParser.TEXT -> {
+                    if (inText) currentPara.append(parser.text)
+                }
+                XmlPullParser.END_TAG -> {
+                    val local = parser.name
+                    if (local == textTag) {
+                        inText = false
+                    } else if (local == paraTag) {
+                        val line = currentPara.toString().trim()
+                        if (line.isNotEmpty()) result.add(line)
+                        currentPara.setLength(0)
+                    }
+                }
+            }
+            event = parser.next()
+        }
+    }
+    return result
+}
+
+@Composable
+private fun ZeroLeakDocxBody(
+    bytes: ByteArray,
+    isRtl: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    var loading by remember(bytes) { mutableStateOf(true) }
+    var paragraphs by remember(bytes) { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(bytes) {
+        loading = true
+        paragraphs = withContext(Dispatchers.IO) {
+            runCatching { parseDocxParagraphs(bytes) }.getOrDefault(emptyList())
+        }
+        loading = false
+    }
+
+    if (loading) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = palette.accent)
+        }
+        return
+    }
+
+    if (paragraphs.isEmpty()) {
+        Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (isRtl) "تعذّرت قراءة محتوى المستند داخلياً." else "Could not parse document text in-app.",
+                color = palette.textSecondary,
+                fontSize = 13.5.sp
+            )
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(count = paragraphs.size) { idx ->
+            Text(
+                text = paragraphs[idx],
+                color = palette.textPrimary,
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+                style = androidx.compose.ui.text.TextStyle(textDirection = TextDirection.Content)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ZeroLeakUnsupportedFileBody(
+    document: InAppDocument.BinaryFile,
+    isRtl: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = GhostTheme.colors
+    Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = palette.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(0.75.dp, palette.divider, RoundedCornerShape(20.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.AttachFile,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(44.dp)
+                )
+                Text(
+                    text = document.filename,
+                    color = palette.textPrimary,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${(document.bytes.size / 1024).coerceAtLeast(1)} KB · ${document.mimeType}",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp
+                )
+                Text(
+                    text = if (isRtl) "هذا النوع غير مدعوم للعرض الداخلي حالياً — وحفاظاً على الخصوصية (Zero-Leak) لا يتم تصدير الملفات لتطبيقات خارجية." else "This format is not supported for in-app preview yet — to enforce Zero-Leak privacy, GhostKey never exports files to external apps.",
+                    color = palette.textTertiary,
+                    fontSize = 12.sp
+                )
+            }
+        }
     }
 }
