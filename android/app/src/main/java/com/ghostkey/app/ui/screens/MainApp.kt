@@ -58,6 +58,13 @@ internal fun MainApp(
     var showSafetyCodeDialog by remember { mutableStateOf(false) }
     var showNewIdentityConfirm by remember { mutableStateOf(false) }
     var showOfflineShareDialog by remember { mutableStateOf(false) }
+    var isSettingsSubPage by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.navScreen) {
+        if (state.navScreen != AppNavScreen.SETTINGS) {
+            isSettingsSubPage = false
+        }
+    }
 
     val unreadChatsCount = remember(summaries) {
         summaries.filterNot { it.isArchived || it.isMuted }.sumOf { it.unreadCount }
@@ -267,7 +274,8 @@ internal fun MainApp(
                         onImportBackup = viewModel::importEncryptedBackup,
                         onToggleBleMesh = viewModel::setOfflineBleMeshEnabled,
                         onToggleWifiDirect = viewModel::setOfflineWifiDirectEnabled,
-                        onOpenOfflineShare = { showOfflineShareDialog = true }
+                        onOpenOfflineShare = { showOfflineShareDialog = true },
+                        onSubPageActiveChange = { isSettingsSubPage = it }
                     )
                 }
                 AppNavScreen.PROFILE -> {
@@ -308,7 +316,8 @@ internal fun MainApp(
         }
 
         AnimatedVisibility(
-            visible = state.navScreen != AppNavScreen.CHAT_VIEW,
+            visible = state.navScreen != AppNavScreen.CHAT_VIEW &&
+                !(state.navScreen == AppNavScreen.SETTINGS && isSettingsSubPage),
             enter = slideInVertically(tween(260)) { it } + fadeIn(tween(220)),
             exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(150)),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -440,8 +449,7 @@ internal fun MainApp(
             onDismiss = { viewModel.setShowPairContactDialog(false) },
             onContactVerified = { contact ->
                 viewModel.setShowPairContactDialog(false)
-                viewModel.sendContactRequestTo(contact)
-                viewModel.addOrOpenContact(contact)
+                viewModel.pairVerifiedContact(contact)
                 toastState.show("${strings.peerDetectedTitle}: ${contact.alias}")
             },
             onRelayConfigScanned = { config ->

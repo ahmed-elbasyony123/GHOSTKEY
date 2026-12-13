@@ -47,5 +47,13 @@ class AppStringsTest {
         assertTrue(ArStrings.ghostRelayTitle.isNotBlank())
         assertTrue(EnStrings.ghostRelaySheetSteps.isNotBlank())
         assertTrue(ArStrings.ghostRelaySheetSteps.isNotBlank())
+        assertTrue(EnStrings.settingsCategoryCore.isNotBlank())
+        assertTrue(ArStrings.settingsCategoryCore.isNotBlank())
+        assertTrue(EnStrings.settingsCategoryPreferences.isNotBlank())
+        assertTrue(ArStrings.settingsCategoryPreferences.isNotBlank())
+        assertTrue(EnStrings.settingsAppearanceBgTitle.isNotBlank())
+        assertTrue(ArStrings.settingsAppearanceBgTitle.isNotBlank())
+        assertTrue(EnStrings.settingsDangerZoneGroup.isNotBlank())
+        assertTrue(ArStrings.settingsDangerZoneGroup.isNotBlank())
     }
 }

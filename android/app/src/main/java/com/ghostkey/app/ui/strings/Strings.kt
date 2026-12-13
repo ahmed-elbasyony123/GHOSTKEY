@@ -230,6 +230,11 @@ class AppStrings(values: Map<String, String>) {
     val fileBrowserSystemSubtitle: String get() = values.getValue("fileBrowserSystemSubtitle")
     val fileBrowserRecentFiles: String get() = values.getValue("fileBrowserRecentFiles")
     val fileBrowserNoFiles: String get() = values.getValue("fileBrowserNoFiles")
+    val allowAllFilesBtn: String get() = values.getValue("allowAllFilesBtn")
+    val allowAllFilesRationale: String get() = values.getValue("allowAllFilesRationale")
+    val allowAudioAccessBtn: String get() = values.getValue("allowAudioAccessBtn")
+    val allowAudioRationale: String get() = values.getValue("allowAudioRationale")
+    val searchFilesPlaceholder: String get() = values.getValue("searchFilesPlaceholder")
     val mediaViewerClose: String get() = values.getValue("mediaViewerClose")
     val mediaViewerPlay: String get() = values.getValue("mediaViewerPlay")
     val mediaViewerPause: String get() = values.getValue("mediaViewerPause")
@@ -458,6 +463,23 @@ class AppStrings(values: Map<String, String>) {
     val ghostRelaySheetBody: String get() = values.getValue("ghostRelaySheetBody")
     val ghostRelaySheetSteps: String get() = values.getValue("ghostRelaySheetSteps")
     val ghostRelayOpenBtn: String get() = values.getValue("ghostRelayOpenBtn")
+
+    // Settings Hub & Sub-Pages
+    val settingsCategoryCore: String get() = values.getValue("settingsCategoryCore")
+    val settingsCategoryPreferences: String get() = values.getValue("settingsCategoryPreferences")
+    val settingsNetworkEndpointsGroup: String get() = values.getValue("settingsNetworkEndpointsGroup")
+    val settingsRoutingGroup: String get() = values.getValue("settingsRoutingGroup")
+    val settingsRelayToolsGroup: String get() = values.getValue("settingsRelayToolsGroup")
+    val settingsAppLockGroup: String get() = values.getValue("settingsAppLockGroup")
+    val settingsMessagingPrivacyGroup: String get() = values.getValue("settingsMessagingPrivacyGroup")
+    val settingsAntiForensicsGroup: String get() = values.getValue("settingsAntiForensicsGroup")
+    val settingsDangerZoneGroup: String get() = values.getValue("settingsDangerZoneGroup")
+    val settingsAppearanceBgTitle: String get() = values.getValue("settingsAppearanceBgTitle")
+    val settingsSummaryProtected: String get() = values.getValue("settingsSummaryProtected")
+    val settingsSummaryRamOnly: String get() = values.getValue("settingsSummaryRamOnly")
+    val settingsSummaryPinSet: String get() = values.getValue("settingsSummaryPinSet")
+    val settingsSummaryActive: String get() = values.getValue("settingsSummaryActive")
+    val settingsSummaryNotConfigured: String get() = values.getValue("settingsSummaryNotConfigured")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -674,6 +696,11 @@ val EnStrings = AppStrings(mapOf(
     "fileBrowserSystemSubtitle" to "Open Android document picker",
     "fileBrowserRecentFiles" to "Recent Files",
     "fileBrowserNoFiles" to "No files found in this folder.",
+    "allowAllFilesBtn" to "Allow File Access",
+    "allowAllFilesRationale" to "Allow file access to list Docs & Archives directly here (Android restricts them by default).",
+    "allowAudioAccessBtn" to "Allow Audio Access",
+    "allowAudioRationale" to "Allow audio permission to list MP3, M4A, WAV & voice files on your device.",
+    "searchFilesPlaceholder" to "Search files by name...",
     "mediaViewerClose" to "Close media preview",
     "mediaViewerPlay" to "Play video",
     "mediaViewerPause" to "Pause video",
@@ -896,7 +923,23 @@ val EnStrings = AppStrings(mapOf(
     "ghostRelaySheetSubtitle" to "Host your own blind Tor v3 relay on a spare Android phone — no VPS or cloud required",
     "ghostRelaySheetBody" to "Ghost Relay (com.ghostkey.relay) runs a 100% RAM-only, zero-inspection dead-drop mailbox on any spare Android phone plugged into Wi-Fi and a charger.",
     "ghostRelaySheetSteps" to "1. Install Ghost Relay on a spare phone (or this phone for ad-hoc testing).\n2. Start the relay to generate a private Tor v3 .onion address and QR code.\n3. Tap Send to GhostKey or scan its QR using Import Relay below.",
-    "ghostRelayOpenBtn" to "Open Ghost Relay"
+    "ghostRelayOpenBtn" to "Open Ghost Relay",
+
+    "settingsCategoryCore" to "Connection & Protection",
+    "settingsCategoryPreferences" to "Identity & Preferences",
+    "settingsNetworkEndpointsGroup" to "Relay Endpoints",
+    "settingsRoutingGroup" to "Tor & Routing",
+    "settingsRelayToolsGroup" to "Trust, Sharing & Companion",
+    "settingsAppLockGroup" to "App Lock & PIN",
+    "settingsMessagingPrivacyGroup" to "Messaging Privacy",
+    "settingsAntiForensicsGroup" to "Anti-Forensics & Stealth",
+    "settingsDangerZoneGroup" to "Danger Zone",
+    "settingsAppearanceBgTitle" to "Appearance & Background",
+    "settingsSummaryProtected" to "Protected",
+    "settingsSummaryRamOnly" to "RAM-Only",
+    "settingsSummaryPinSet" to "PIN",
+    "settingsSummaryActive" to "Active",
+    "settingsSummaryNotConfigured" to "Not configured"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -1113,6 +1156,11 @@ val ArStrings = AppStrings(mapOf(
     "fileBrowserSystemSubtitle" to "فتح منتقي مستندات أندرويد",
     "fileBrowserRecentFiles" to "الملفات الأخيرة",
     "fileBrowserNoFiles" to "لا توجد ملفات في هذا المجلد.",
+    "allowAllFilesBtn" to "السماح بالوصول للملفات",
+    "allowAllFilesRationale" to "اسمح بالوصول للملفات لعرض المستندات والملفات المضغوطة هنا مباشرة (أندرويد يخفيها افتراضياً).",
+    "allowAudioAccessBtn" to "السماح بالوصول للصوتيات",
+    "allowAudioRationale" to "اسمح بصلاحية الصوتيات لعرض ملفات MP3 وM4A وWAV الموجودة على جهازك.",
+    "searchFilesPlaceholder" to "بحث عن ملف بالاسم...",
     "mediaViewerClose" to "إغلاق معاينة الوسائط",
     "mediaViewerPlay" to "تشغيل الفيديو",
     "mediaViewerPause" to "إيقاف الفيديو مؤقتاً",
@@ -1335,5 +1383,21 @@ val ArStrings = AppStrings(mapOf(
     "ghostRelaySheetSubtitle" to "استضف مُرحّلك الخاص عبر Tor v3 على هاتف احتياطي — بدون VPS أو سحابة",
     "ghostRelaySheetBody" to "يعمل تطبيق مُرحّل جوست (com.ghostkey.relay) كصندوق بريد أعمى 100% بالذاكرة العشوائية فقط على أي هاتف احتياطي متصل بالشاحن والواي فاي.",
     "ghostRelaySheetSteps" to "١. ثبّت تطبيق Ghost Relay على هاتف احتياطي (أو على نفس الهاتف للتجربة المؤقتة).\n٢. شغّل المُرحّل لتوليد عنوان Tor v3 .onion خاص ورمز QR.\n٣. اضغط «إرسال» داخل مُرحّل جوست أو امسح رمز QR عبر «استيراد خادم Relay».",
-    "ghostRelayOpenBtn" to "فتح مُرحّل جوست"
+    "ghostRelayOpenBtn" to "فتح مُرحّل جوست",
+
+    "settingsCategoryCore" to "الاتصال والحماية",
+    "settingsCategoryPreferences" to "الهوية والتفضيلات",
+    "settingsNetworkEndpointsGroup" to "عناوين الخادم (Relay)",
+    "settingsRoutingGroup" to "شبكة Tor والتوجيه",
+    "settingsRelayToolsGroup" to "الثقة والمشاركة والتطبيق المرافق",
+    "settingsAppLockGroup" to "قفل التطبيق ورمز المرور",
+    "settingsMessagingPrivacyGroup" to "خصوصية المراسلة",
+    "settingsAntiForensicsGroup" to "مكافحة التتبع والتخفي",
+    "settingsDangerZoneGroup" to "منطقة الخطر",
+    "settingsAppearanceBgTitle" to "المظهر والتشغيل بالخلفية",
+    "settingsSummaryProtected" to "محمي",
+    "settingsSummaryRamOnly" to "RAM فقط",
+    "settingsSummaryPinSet" to "رمز PIN",
+    "settingsSummaryActive" to "نشط",
+    "settingsSummaryNotConfigured" to "غير مُعدّ"
 ))
