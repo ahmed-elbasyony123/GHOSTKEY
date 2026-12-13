@@ -37,6 +37,17 @@ class RelayStringsTest {
             assertTrue(bundle.telemetrySectionTitle.isNotBlank())
             assertTrue(bundle.zeroInspectionBadgeTitle.isNotBlank())
             assertTrue(bundle.zeroInspectionBadgeBody.isNotBlank())
+            assertTrue(bundle.uiModeSimple.isNotBlank())
+            assertTrue(bundle.uiModePro.isNotBlank())
+            assertTrue(bundle.batteryGateTitle.isNotBlank())
+            assertTrue(bundle.batteryGateBody.isNotBlank())
+            assertTrue(bundle.batteryGateAllowButton.isNotBlank())
+            assertTrue(bundle.scheduleButton.isNotBlank())
+            assertTrue(bundle.scheduleDialogTitle.isNotBlank())
+            assertTrue(bundle.scheduleSaveButton.isNotBlank())
+            assertTrue(bundle.scheduleCancelButton.isNotBlank())
+            assertEquals(7, bundle.scheduleDayShortLabels.size)
+            assertTrue(bundle.scheduleDayShortLabels.all { it.isNotBlank() })
         }
     }
 

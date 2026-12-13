@@ -20,6 +20,13 @@ object RelayPreferences {
     private const val KEY_AUTO_START_BOOT = "auto_start_on_boot"
     private const val KEY_DARK_THEME = "dark_theme"
     private const val KEY_LANG = "language_code"
+    private const val KEY_UI_MODE = "ui_mode"
+    private const val KEY_SCHED_ENABLED = "schedule_enabled"
+    private const val KEY_SCHED_START_HOUR = "schedule_start_hour"
+    private const val KEY_SCHED_START_MIN = "schedule_start_minute"
+    private const val KEY_SCHED_END_HOUR = "schedule_end_hour"
+    private const val KEY_SCHED_END_MIN = "schedule_end_minute"
+    private const val KEY_SCHED_DAYS_MASK = "schedule_days_mask"
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -68,7 +75,43 @@ object RelayPreferences {
 
     fun setAutoStartOnBootEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_START_BOOT, enabled).apply()
-        BootCompletedReceiver.setEnabled(context, enabled)
+        BootCompletedReceiver.syncEnabledState(context)
+    }
+
+    fun getUiMode(context: Context): RelayUiMode {
+        val raw = prefs(context).getString(KEY_UI_MODE, null)
+        return runCatching { raw?.let { RelayUiMode.valueOf(it) } }.getOrNull()
+            ?: RelayUiMode.SIMPLE
+    }
+
+    fun setUiMode(context: Context, uiMode: RelayUiMode) {
+        prefs(context).edit().putString(KEY_UI_MODE, uiMode.name).apply()
+    }
+
+    fun getSchedule(context: Context): RelayScheduleConfig {
+        val p = prefs(context)
+        return RelayScheduleConfig(
+            enabled = p.getBoolean(KEY_SCHED_ENABLED, false),
+            startHour = p.getInt(KEY_SCHED_START_HOUR, 22),
+            startMinute = p.getInt(KEY_SCHED_START_MIN, 0),
+            endHour = p.getInt(KEY_SCHED_END_HOUR, 7),
+            endMinute = p.getInt(KEY_SCHED_END_MIN, 0),
+            daysMask = p.getInt(KEY_SCHED_DAYS_MASK, RelayScheduleConfig.ALL_DAYS_MASK)
+        ).sanitized()
+    }
+
+    fun setSchedule(context: Context, schedule: RelayScheduleConfig) {
+        val clean = schedule.sanitized()
+        prefs(context).edit()
+            .putBoolean(KEY_SCHED_ENABLED, clean.enabled)
+            .putInt(KEY_SCHED_START_HOUR, clean.startHour)
+            .putInt(KEY_SCHED_START_MIN, clean.startMinute)
+            .putInt(KEY_SCHED_END_HOUR, clean.endHour)
+            .putInt(KEY_SCHED_END_MIN, clean.endMinute)
+            .putInt(KEY_SCHED_DAYS_MASK, clean.daysMask)
+            .apply()
+        BootCompletedReceiver.syncEnabledState(context)
+        RelayScheduler.sync(context)
     }
 
     fun isDarkTheme(context: Context): Boolean =

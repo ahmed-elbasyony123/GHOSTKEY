@@ -17,23 +17,54 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
+        val appCtx = context.applicationContext
+        val schedule = RelayPreferences.getSchedule(appCtx).sanitized()
+
+        if (action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED) {
+            if (schedule.enabled) {
+                RelayScheduler.sync(appCtx)
+            }
+            return
+        }
+
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
             return
         }
-        if (!RelayPreferences.isAutoStartOnBootEnabled(context)) return
-        val mode = RelayPreferences.getMode(context)
+
+        if (schedule.enabled) {
+            RelayScheduler.sync(appCtx)
+            if (schedule.isWithinActiveWindow(System.currentTimeMillis())) {
+                RelayForegroundService.startRelay(
+                    context = appCtx,
+                    mode = RelayPreferences.getMode(appCtx),
+                    backendType = RelayPreferences.getBackendType(appCtx),
+                    persistentIdentity = RelayPreferences.isPersistentIdentity(appCtx),
+                    orbotOnionHost = RelayPreferences.getOrbotOnionHost(appCtx)
+                )
+                return
+            }
+        }
+
+        if (!RelayPreferences.isAutoStartOnBootEnabled(appCtx)) return
+        val mode = RelayPreferences.getMode(appCtx)
         if (mode != OnionServiceMode.SPARE_DEVICE) return
 
         RelayForegroundService.startRelay(
-            context = context,
+            context = appCtx,
             mode = mode,
-            backendType = RelayPreferences.getBackendType(context),
-            persistentIdentity = RelayPreferences.isPersistentIdentity(context),
-            orbotOnionHost = RelayPreferences.getOrbotOnionHost(context)
+            backendType = RelayPreferences.getBackendType(appCtx),
+            persistentIdentity = RelayPreferences.isPersistentIdentity(appCtx),
+            orbotOnionHost = RelayPreferences.getOrbotOnionHost(appCtx)
         )
     }
 
     companion object {
+        fun syncEnabledState(context: Context) {
+            val shouldEnable = RelayPreferences.isAutoStartOnBootEnabled(context) ||
+                RelayPreferences.getSchedule(context).enabled
+            setEnabled(context, shouldEnable)
+        }
+
         fun setEnabled(context: Context, enabled: Boolean) {
             val component = ComponentName(context.applicationContext, BootCompletedReceiver::class.java)
             val newState = if (enabled) {

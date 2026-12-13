@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -66,13 +67,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.relay.R
+import com.ghostkey.relay.service.RelayScheduleConfig
 import com.ghostkey.relay.service.RelayServiceSnapshot
+import com.ghostkey.relay.service.RelayUiMode
 import com.ghostkey.relay.tor.ArtiRelayNative
 import com.ghostkey.relay.tor.OnionServiceMode
 import com.ghostkey.relay.tor.OnionServiceState
@@ -85,6 +89,8 @@ import java.util.Locale
 @Composable
 fun RelayScreen(
     snapshot: RelayServiceSnapshot,
+    uiMode: RelayUiMode,
+    scheduleConfig: RelayScheduleConfig,
     selectedMode: OnionServiceMode,
     selectedBackend: TransportBackendType,
     orbotOnionInput: String,
@@ -92,6 +98,8 @@ fun RelayScreen(
     isBatteryExempt: Boolean,
     isDarkTheme: Boolean,
     languageCode: String,
+    onSelectUiMode: (RelayUiMode) -> Unit,
+    onSaveSchedule: (RelayScheduleConfig) -> Unit,
     onSelectMode: (OnionServiceMode) -> Unit,
     onSelectBackend: (TransportBackendType) -> Unit,
     onOrbotOnionInputChange: (String) -> Unit,
@@ -139,16 +147,22 @@ fun RelayScreen(
                 modifier = Modifier.fillMaxSize(),
                 color = palette.background
             ) {
-                val scrollState = rememberScrollState()
                 val activeUrl = snapshot.activeUrl
                 val transportState = snapshot.transportState
                 val isBootstrapping = transportState is OnionServiceState.Bootstrapping
                 val isRunning = snapshot.isRunning || isBootstrapping
                 val orbotValid = OrbotLoopbackBridgeBackend.normalizeV3OnionHost(orbotOnionInput) != null
+                val canStart = selectedBackend != TransportBackendType.ORBOT_TOR_BRIDGE || orbotValid
+
+                var showScheduleDialog by remember { mutableStateOf(false) }
+                var batteryGateSkipped by remember { mutableStateOf(false) }
+                LaunchedEffect(isBatteryExempt) {
+                    if (isBatteryExempt) batteryGateSkipped = false
+                }
 
                 var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(activeUrl) {
-                    qrBitmap = if (!activeUrl.isNullOrBlank()) {
+                LaunchedEffect(activeUrl, uiMode) {
+                    qrBitmap = if (uiMode == RelayUiMode.PRO && !activeUrl.isNullOrBlank()) {
                         withContext(Dispatchers.Default) {
                             RelayQrGenerator.generateRelayQrBitmap(activeUrl, sizePx = 512)
                         }
@@ -157,88 +171,507 @@ fun RelayScreen(
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .systemBarsPadding()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // Header: Owly Emblem + Title + Language & Theme Pills
-                    HeaderBar(
-                        strings = strings,
-                        palette = palette,
-                        isDarkTheme = isDarkTheme,
-                        onToggleLanguage = onToggleLanguage,
-                        onToggleTheme = onToggleTheme
-                    )
-
-                    // Primary Start / Stop Card + Live Status Indicator
-                    ControlCard(
-                        strings = strings,
-                        palette = palette,
-                        snapshot = snapshot,
-                        isRunning = isRunning,
-                        canStart = selectedBackend != TransportBackendType.ORBOT_TOR_BRIDGE || orbotValid,
-                        onStartRelay = onStartRelay,
-                        onStopRelay = onStopRelay
-                    )
-
-                    // Mode Selector Pills (Spare Device vs Same-Device / Ad-Hoc)
-                    ModeSelectorCard(
-                        strings = strings,
-                        palette = palette,
-                        selectedMode = selectedMode,
-                        isRunning = isRunning,
-                        isBatteryExempt = isBatteryExempt,
-                        autoStartOnBoot = autoStartOnBoot,
-                        onSelectMode = onSelectMode,
-                        onRequestBatteryExemption = onRequestBatteryExemption,
-                        onToggleAutoStartOnBoot = onToggleAutoStartOnBoot
-                    )
-
-                    // Transport Backend Selector
-                    TransportSelectorCard(
-                        strings = strings,
-                        palette = palette,
-                        selectedBackend = selectedBackend,
-                        isRunning = isRunning,
-                        orbotOnionInput = orbotOnionInput,
-                        orbotValid = orbotValid,
-                        onSelectBackend = onSelectBackend,
-                        onOrbotOnionInputChange = onOrbotOnionInputChange
-                    )
-
-                    // Active Relay Address + QR Code + Copy / Send / Share
-                    if (!activeUrl.isNullOrBlank()) {
-                        ActiveRelayAddressCard(
+                if (uiMode == RelayUiMode.SIMPLE) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .systemBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        HeaderBar(
                             strings = strings,
                             palette = palette,
-                            activeUrl = activeUrl,
-                            qrBitmap = qrBitmap,
-                            isTorEncrypted = (transportState as? OnionServiceState.Running)?.isTorEncrypted == true,
-                            canRotateOnion = snapshot.backendType == TransportBackendType.EMBEDDED_ARTI,
-                            onCopyAddress = { onCopyAddress(activeUrl) },
-                            onSendToGhostKey = { onSendToGhostKey(activeUrl) },
-                            onShareAddress = { onShareAddress(activeUrl) },
-                            onRotateOnion = onRotateOnion
+                            isDarkTheme = isDarkTheme,
+                            onToggleLanguage = onToggleLanguage,
+                            onToggleTheme = onToggleTheme
                         )
-                    }
 
-                    // Live Operational Telemetry Grid (Aggregate Only)
-                    TelemetryCard(
+                        UiModeSwitcher(
+                            strings = strings,
+                            palette = palette,
+                            uiMode = uiMode,
+                            onSelectUiMode = onSelectUiMode
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!isBatteryExempt && !batteryGateSkipped) {
+                                SimpleBatteryGateCard(
+                                    strings = strings,
+                                    palette = palette,
+                                    onGrantPermission = onRequestBatteryExemption,
+                                    onSkip = { batteryGateSkipped = true }
+                                )
+                            } else {
+                                SimpleControlsView(
+                                    strings = strings,
+                                    palette = palette,
+                                    snapshot = snapshot,
+                                    scheduleConfig = scheduleConfig,
+                                    isRunning = isRunning,
+                                    canStart = canStart,
+                                    onStartRelay = onStartRelay,
+                                    onStopRelay = onStopRelay,
+                                    onOpenSchedule = { showScheduleDialog = true }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    val scrollState = rememberScrollState()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .systemBarsPadding()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Header: Owly Emblem + Title + Language & Theme Pills
+                        HeaderBar(
+                            strings = strings,
+                            palette = palette,
+                            isDarkTheme = isDarkTheme,
+                            onToggleLanguage = onToggleLanguage,
+                            onToggleTheme = onToggleTheme
+                        )
+
+                        // Simple / Pro Mode Switcher
+                        UiModeSwitcher(
+                            strings = strings,
+                            palette = palette,
+                            uiMode = uiMode,
+                            onSelectUiMode = onSelectUiMode
+                        )
+
+                        // Primary Start / Stop Card + Live Status Indicator
+                        ControlCard(
+                            strings = strings,
+                            palette = palette,
+                            snapshot = snapshot,
+                            isRunning = isRunning,
+                            canStart = canStart,
+                            onStartRelay = onStartRelay,
+                            onStopRelay = onStopRelay
+                        )
+
+                        // Pro Schedule Summary Card
+                        ProScheduleCard(
+                            strings = strings,
+                            palette = palette,
+                            scheduleConfig = scheduleConfig,
+                            onOpenSchedule = { showScheduleDialog = true }
+                        )
+
+                        // Mode Selector Pills (Spare Device vs Same-Device / Ad-Hoc)
+                        ModeSelectorCard(
+                            strings = strings,
+                            palette = palette,
+                            selectedMode = selectedMode,
+                            isRunning = isRunning,
+                            isBatteryExempt = isBatteryExempt,
+                            autoStartOnBoot = autoStartOnBoot,
+                            onSelectMode = onSelectMode,
+                            onRequestBatteryExemption = onRequestBatteryExemption,
+                            onToggleAutoStartOnBoot = onToggleAutoStartOnBoot
+                        )
+
+                        // Transport Backend Selector
+                        TransportSelectorCard(
+                            strings = strings,
+                            palette = palette,
+                            selectedBackend = selectedBackend,
+                            isRunning = isRunning,
+                            orbotOnionInput = orbotOnionInput,
+                            orbotValid = orbotValid,
+                            onSelectBackend = onSelectBackend,
+                            onOrbotOnionInputChange = onOrbotOnionInputChange
+                        )
+
+                        // Active Relay Address + QR Code + Copy / Send / Share
+                        if (!activeUrl.isNullOrBlank()) {
+                            ActiveRelayAddressCard(
+                                strings = strings,
+                                palette = palette,
+                                activeUrl = activeUrl,
+                                qrBitmap = qrBitmap,
+                                isTorEncrypted = (transportState as? OnionServiceState.Running)?.isTorEncrypted == true,
+                                canRotateOnion = snapshot.backendType == TransportBackendType.EMBEDDED_ARTI,
+                                onCopyAddress = { onCopyAddress(activeUrl) },
+                                onSendToGhostKey = { onSendToGhostKey(activeUrl) },
+                                onShareAddress = { onShareAddress(activeUrl) },
+                                onRotateOnion = onRotateOnion
+                            )
+                        }
+
+                        // Live Operational Telemetry Grid (Aggregate Only)
+                        TelemetryCard(
+                            strings = strings,
+                            palette = palette,
+                            snapshot = snapshot,
+                            onCopyBuildHash = { onCopyBuildHash(snapshot.telemetry.buildSha256) }
+                        )
+
+                        // Zero-Inspection Blind Relay Lock Badge
+                        ZeroInspectionBadge(strings = strings, palette = palette)
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+
+                if (showScheduleDialog) {
+                    RelayScheduleDialog(
+                        initialConfig = scheduleConfig,
                         strings = strings,
                         palette = palette,
-                        snapshot = snapshot,
-                        onCopyBuildHash = { onCopyBuildHash(snapshot.telemetry.buildSha256) }
+                        onSave = { updated ->
+                            showScheduleDialog = false
+                            onSaveSchedule(updated)
+                        },
+                        onDismiss = { showScheduleDialog = false }
                     )
-
-                    // Zero-Inspection Blind Relay Lock Badge
-                    ZeroInspectionBadge(strings = strings, palette = palette)
-
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiModeSwitcher(
+    strings: RelayStrings,
+    palette: RelayPalette,
+    uiMode: RelayUiMode,
+    onSelectUiMode: (RelayUiMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.divider, RoundedCornerShape(14.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        UiModePill(
+            label = strings.uiModeSimple,
+            selected = uiMode == RelayUiMode.SIMPLE,
+            palette = palette,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelectUiMode(RelayUiMode.SIMPLE) }
+        )
+        UiModePill(
+            label = strings.uiModePro,
+            selected = uiMode == RelayUiMode.PRO,
+            palette = palette,
+            modifier = Modifier.weight(1f),
+            onClick = { onSelectUiMode(RelayUiMode.PRO) }
+        )
+    }
+}
+
+@Composable
+private fun UiModePill(
+    label: String,
+    selected: Boolean,
+    palette: RelayPalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) palette.accentSoft else Color.Transparent)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) palette.accent.copy(alpha = 0.55f) else Color.Transparent,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) palette.accent else palette.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SimpleBatteryGateCard(
+    strings: RelayStrings,
+    palette: RelayPalette,
+    onGrantPermission: () -> Unit,
+    onSkip: () -> Unit
+) {
+    CardContainer(palette = palette) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.warningSoft)
+                    .border(1.dp, palette.warning.copy(alpha = 0.4f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = palette.warning,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+
+            Text(
+                text = strings.batteryGateTitle,
+                color = palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = strings.batteryGateBody,
+                color = palette.textSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Button(
+                onClick = onGrantPermission,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accent,
+                    contentColor = palette.accentText
+                )
+            ) {
+                Text(
+                    text = strings.batteryGateAllowButton,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            TextButton(onClick = onSkip) {
+                Text(
+                    text = strings.batteryGateSkipButton,
+                    color = palette.textTertiary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimpleControlsView(
+    strings: RelayStrings,
+    palette: RelayPalette,
+    snapshot: RelayServiceSnapshot,
+    scheduleConfig: RelayScheduleConfig,
+    isRunning: Boolean,
+    canStart: Boolean,
+    onStartRelay: () -> Unit,
+    onStopRelay: () -> Unit,
+    onOpenSchedule: () -> Unit
+) {
+    val state = snapshot.transportState
+    val (statusLabel, statusColor, statusBg) = when (state) {
+        OnionServiceState.Stopped -> Triple(strings.statusStopped, palette.textTertiary, palette.surfaceVariant)
+        is OnionServiceState.Bootstrapping -> Triple(
+            "${strings.statusBootstrapping} (${state.progressPercent}%)",
+            palette.warning,
+            palette.warningSoft
+        )
+        is OnionServiceState.Running -> if (state.isTorEncrypted) {
+            Triple(strings.statusOnionLive, palette.connected, palette.connectedSoft)
+        } else {
+            Triple(strings.statusLoopbackLive, palette.warning, palette.warningSoft)
+        }
+        is OnionServiceState.Error -> Triple(strings.statusError, palette.error, palette.errorSoft)
+    }
+
+    CardContainer(palette = palette) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Compact live status badge
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(statusBg)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(statusColor)
+                )
+                Text(
+                    text = statusLabel,
+                    color = statusColor,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (state is OnionServiceState.Bootstrapping) {
+                LinearProgressIndicator(
+                    progress = { (state.progressPercent.coerceIn(0, 100)) / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = palette.accent,
+                    trackColor = palette.surfaceVariant
+                )
+            }
+
+            if (state is OnionServiceState.Error) {
+                Text(
+                    text = state.message,
+                    color = palette.error,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            // Primary Action 1: Start / Stop Relay
+            Button(
+                onClick = { if (isRunning) onStopRelay() else onStartRelay() },
+                enabled = isRunning || canStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isRunning) palette.error else palette.accent,
+                    contentColor = if (isRunning) Color.White else palette.accentText
+                )
+            ) {
+                Icon(
+                    imageVector = if (isRunning) Icons.Filled.Close else Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isRunning) strings.stopRelayButton else strings.startRelayButton,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // Primary Action 2: Schedule
+            OutlinedButton(
+                onClick = onOpenSchedule,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (scheduleConfig.enabled) palette.accent else palette.divider
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (scheduleConfig.enabled) palette.accentSoft else palette.surfaceVariant,
+                    contentColor = if (scheduleConfig.enabled) palette.accent else palette.textPrimary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DateRange,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (scheduleConfig.enabled) {
+                        "${strings.scheduleButton} · ${scheduleConfig.formatWindow()}"
+                    } else {
+                        strings.scheduleButton
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProScheduleCard(
+    strings: RelayStrings,
+    palette: RelayPalette,
+    scheduleConfig: RelayScheduleConfig,
+    onOpenSchedule: () -> Unit
+) {
+    CardContainer(palette = palette) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                SectionLabel(text = strings.scheduleSectionTitle, palette = palette)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = formatScheduleSummary(scheduleConfig, strings),
+                    color = if (scheduleConfig.enabled) palette.connected else palette.textSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenSchedule,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (scheduleConfig.enabled) palette.accent else palette.divider),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DateRange,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = strings.scheduleButton,
+                    color = palette.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }

@@ -30,6 +30,9 @@ import androidx.core.content.ContextCompat
 import com.ghostkey.relay.BuildConfig
 import com.ghostkey.relay.service.RelayForegroundService
 import com.ghostkey.relay.service.RelayPreferences
+import com.ghostkey.relay.service.RelayScheduleConfig
+import com.ghostkey.relay.service.RelayScheduler
+import com.ghostkey.relay.service.RelayUiMode
 import com.ghostkey.relay.tor.OnionServiceMode
 import com.ghostkey.relay.tor.TransportBackendType
 
@@ -41,6 +44,8 @@ import com.ghostkey.relay.tor.TransportBackendType
  */
 class RelayActivity : ComponentActivity() {
 
+    private var uiMode by mutableStateOf(RelayUiMode.SIMPLE)
+    private var scheduleConfig by mutableStateOf(RelayScheduleConfig())
     private var selectedMode by mutableStateOf(OnionServiceMode.SPARE_DEVICE)
     private var selectedBackend by mutableStateOf(TransportBackendType.LOOPBACK_LOCAL)
     private var orbotOnionInput by mutableStateOf("")
@@ -68,6 +73,8 @@ class RelayActivity : ComponentActivity() {
         window.decorView.filterTouchesWhenObscured = true
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
 
+        uiMode = RelayPreferences.getUiMode(this)
+        scheduleConfig = RelayPreferences.getSchedule(this)
         selectedMode = RelayPreferences.getMode(this)
         selectedBackend = RelayPreferences.getBackendType(this)
         orbotOnionInput = RelayPreferences.getOrbotOnionHost(this)
@@ -76,11 +83,17 @@ class RelayActivity : ComponentActivity() {
         languageCode = RelayPreferences.getLanguageCode(this)
         isBatteryExempt = queryBatteryOptimizationExempt()
 
+        if (scheduleConfig.enabled) {
+            RelayScheduler.sync(this)
+        }
+
         setContent {
             val snapshot by RelayForegroundService.state.collectAsState()
 
             RelayScreen(
                 snapshot = snapshot,
+                uiMode = uiMode,
+                scheduleConfig = scheduleConfig,
                 selectedMode = selectedMode,
                 selectedBackend = selectedBackend,
                 orbotOnionInput = orbotOnionInput,
@@ -88,6 +101,27 @@ class RelayActivity : ComponentActivity() {
                 isBatteryExempt = isBatteryExempt,
                 isDarkTheme = isDarkTheme,
                 languageCode = languageCode,
+                onSelectUiMode = { mode ->
+                    uiMode = mode
+                    RelayPreferences.setUiMode(this, mode)
+                },
+                onSaveSchedule = { updated ->
+                    val sanitized = updated.sanitized()
+                    scheduleConfig = sanitized
+                    RelayPreferences.setSchedule(this, sanitized)
+                    val strings = relayStringsFor(languageCode)
+                    Toast.makeText(
+                        this,
+                        if (sanitized.enabled) strings.scheduleSavedToast else strings.scheduleDisabledToast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (sanitized.enabled &&
+                        sanitized.isWithinActiveWindow(System.currentTimeMillis()) &&
+                        !RelayForegroundService.state.value.isRunning
+                    ) {
+                        requestStartRelay()
+                    }
+                },
                 onSelectMode = { mode ->
                     selectedMode = mode
                     RelayPreferences.setMode(this, mode)
