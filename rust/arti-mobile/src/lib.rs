@@ -238,8 +238,14 @@ async fn handle_socks5_client(
                 .write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0])
                 .await?;
 
-            // 4. Bidirectional Proxy
-            let _ = tokio::io::copy_bidirectional(&mut client, &mut tor_stream).await;
+            // 4. Bidirectional Proxy (32 KiB buffers reduce syscall churn on Tor circuits)
+            let _ = tokio::io::copy_bidirectional_with_sizes(
+                &mut client,
+                &mut tor_stream,
+                32 * 1024,
+                32 * 1024,
+            )
+            .await;
             Ok(())
         }
         Err(e) => {
@@ -524,7 +530,7 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_startNative(
         let handle = std::thread::spawn(move || {
             let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let rt = match tokio::runtime::Builder::new_multi_thread()
-                    .worker_threads(2)
+                    .worker_threads(3)
                     .enable_all()
                     .build()
                 {

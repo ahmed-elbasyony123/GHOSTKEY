@@ -1,12 +1,15 @@
 package com.ghostkey.app.net
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.util.Log
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.data.GroupChat
 import com.ghostkey.app.data.IdentityRepository
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.net.URI
@@ -42,6 +45,10 @@ internal class TorConnectionCoordinator(
     private var orbotWatcher: OrbotPortWatcher? = null
     private var artiRetryCount: Int = 0
     private var latestArtiState: ArtiTorState = ArtiTorState.Idle
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetworkHandle: Long? = null
+    @Volatile private var networkLost: Boolean = false
+    private var networkRecoveryJob: Job? = null
 
     private fun isOnionHost(rawUrl: String): Boolean {
         val clean = GhostKeyUtils.sanitizeRelayUrl(rawUrl)
@@ -65,6 +72,7 @@ internal class TorConnectionCoordinator(
 
     fun start() {
         applyNetworkConfig()
+        registerNetworkCallback()
         if (ArtiTorManager.isAvailable) {
             scope.launch {
                 ArtiTorManager.state.collect { state ->
@@ -276,7 +284,55 @@ internal class TorConnectionCoordinator(
         orbotWatcher = null
     }
 
+    private fun registerNetworkCallback() {
+        if (connectivityCallback != null) return
+        val cm = runCatching {
+            appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        }.getOrNull() ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val handle = runCatching { network.networkHandle }.getOrNull()
+                if (!networkLost && lastNetworkHandle == null) {
+                    lastNetworkHandle = handle
+                    return
+                }
+                if (!networkLost && handle != null && handle == lastNetworkHandle) {
+                    return
+                }
+                lastNetworkHandle = handle
+                networkLost = false
+                networkRecoveryJob?.cancel()
+                networkRecoveryJob = scope.launch {
+                    delay(300L)
+                    NetworkDiagnostics.record("TorCoord", "Network changed/restored; accelerating reconnect")
+                    ensureConnectedOnResume()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                val handle = runCatching { network.networkHandle }.getOrNull()
+                if (lastNetworkHandle == null || handle == null || handle == lastNetworkHandle) {
+                    networkLost = true
+                    NetworkDiagnostics.record("TorCoord", "Active network lost")
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            connectivityCallback = callback
+        }
+    }
+
     fun stop() {
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
+        connectivityCallback?.let { cb ->
+            runCatching {
+                val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        connectivityCallback = null
         ArtiTorManager.stop()
         stopOrbotWatcher()
     }

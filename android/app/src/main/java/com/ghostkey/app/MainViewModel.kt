@@ -276,10 +276,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 }
             },
             onRelayConnected = {
-                viewModelScope.launch {
-                    messagingService.flushOutbox()
-                    refreshRelayInfo()
-                }
+                viewModelScope.launch { messagingService.flushOutbox() }
+                refreshRelayInfo()
             }
         )
 

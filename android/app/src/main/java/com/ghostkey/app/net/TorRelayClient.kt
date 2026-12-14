@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -150,6 +151,7 @@ class TorRelayClient(
     @Volatile private var socketOpen = false
     @Volatile private var subscriptionConfirmed = false
     @Volatile private var reconnectAttempt = 0
+    @Volatile private var consecutiveRelayFailures = 0
     private var reconnectJob: Job? = null
     private var handshakeWatchdogJob: Job? = null
     private var probeWatchdogJob: Job? = null
@@ -259,6 +261,7 @@ class TorRelayClient(
             if (isSubscribed) {
                 authFailed = false
                 reconnectAttempt = 0
+                consecutiveRelayFailures = 0
                 startWebSocketConnection()
             }
         }
@@ -290,10 +293,14 @@ class TorRelayClient(
         return p.isNotBlank() && b.isNotBlank() && p != b
     }
 
-    private fun rotateActiveRelayOnFailure(failedUrl: String) {
+    private fun rotateActiveRelayOnFailure(failedUrl: String, forceImmediate: Boolean = false) {
         val p = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
         val b = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
         if (p.isNotBlank() && b.isNotBlank() && p != b) {
+            if (!forceImmediate && failedUrl == p && ++consecutiveRelayFailures < 2) {
+                return
+            }
+            consecutiveRelayFailures = 0
             val next = if (failedUrl == p) b else p
             activeRelayUrl = next
             NetworkDiagnostics.record(
@@ -659,6 +666,7 @@ class TorRelayClient(
         this.isSubscribed = true
         this.authFailed = false
         this.reconnectAttempt = 0
+        this.consecutiveRelayFailures = 0
         startWebSocketConnection()
     }
 
@@ -686,13 +694,7 @@ class TorRelayClient(
             val secondaryRelays = candidateRelayUrls(preferActive = false).filter { it != currentWsRelayUrl }
             if (snapshotSubs.isNotEmpty() && secondaryRelays.isNotEmpty()) {
                 scope.launch {
-                    for (altUrl in secondaryRelays) {
-                        for ((dId, rToken) in snapshotSubs) {
-                            pollInboxOnce(dId, rToken, explicitRelayUrl = altUrl).onSuccess { records ->
-                                records.forEach { rec -> messageListener?.invoke(rec) }
-                            }
-                        }
-                    }
+                    pollSecondaryInboxesParallel(secondaryRelays, snapshotSubs)
                 }
             }
         }
@@ -868,7 +870,7 @@ class TorRelayClient(
                 val hung = currentWebSocket
                 currentWebSocket = null
                 try { hung?.cancel() } catch (_: Exception) {}
-                rotateActiveRelayOnFailure(targetBaseUrl)
+                rotateActiveRelayOnFailure(targetBaseUrl, forceImmediate = true)
                 emit(RelayStatus.TIMED_OUT)
                 scheduleReconnect()
             }
@@ -897,13 +899,7 @@ class TorRelayClient(
                 val otherRelays = candidateRelayUrls(preferActive = false).filter { it != targetBaseUrl }
                 if (otherRelays.isNotEmpty()) {
                     scope.launch {
-                        for (altUrl in otherRelays) {
-                            for ((dId, rToken) in snapshotSubs) {
-                                pollInboxOnce(dId, rToken, explicitRelayUrl = altUrl).onSuccess { records ->
-                                    records.forEach { rec -> messageListener?.invoke(rec) }
-                                }
-                            }
-                        }
+                        pollSecondaryInboxesParallel(otherRelays, snapshotSubs)
                     }
                 }
                 startRedundancyWatchers(targetBaseUrl)
@@ -919,6 +915,7 @@ class TorRelayClient(
                         "SUBSCRIBED" -> {
                             lastConnectionError = null
                             lastFailureCategory = null
+                            consecutiveRelayFailures = 0
                             subscriptionConfirmed = true
                             val isPrimary = targetBaseUrl == GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
                             NetworkDiagnostics.record("Relay", "WS subscribed (primary=$isPrimary)")
@@ -994,11 +991,7 @@ class TorRelayClient(
                 val subs = synchronized(subscriptionLock) {
                     activeSubscriptions.entries.map { it.key to it.value }
                 }
-                for ((dId, rToken) in subs) {
-                    pollInboxOnce(dId, rToken, explicitRelayUrl = secondaryUrl).onSuccess { records ->
-                        records.forEach { rec -> messageListener?.invoke(rec) }
-                    }
-                }
+                pollSecondaryInboxesParallel(listOf(secondaryUrl), subs)
             }
         }
 
@@ -1018,6 +1011,31 @@ class TorRelayClient(
                         break
                     }
                 }
+            }
+        }
+    }
+
+    private suspend fun pollSecondaryInboxesParallel(
+        altUrls: List<String>,
+        subs: List<Pair<String, String>>
+    ) {
+        if (altUrls.isEmpty() || subs.isEmpty()) return
+        val pairs = buildList {
+            for (altUrl in altUrls) {
+                for ((dId, rToken) in subs) {
+                    add(Triple(altUrl, dId, rToken))
+                }
+            }
+        }
+        for (chunk in pairs.chunked(4)) {
+            coroutineScope {
+                chunk.map { (altUrl, dId, rToken) ->
+                    async(Dispatchers.IO) {
+                        pollInboxOnce(dId, rToken, explicitRelayUrl = altUrl).onSuccess { records ->
+                            records.forEach { rec -> messageListener?.invoke(rec) }
+                        }
+                    }
+                }.awaitAll()
             }
         }
     }

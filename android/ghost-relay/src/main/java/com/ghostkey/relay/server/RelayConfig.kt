@@ -43,6 +43,8 @@ data class RelayConfig(
     val claimIdleMs: Long = 3L * 24L * 60L * 60L * 1000L,
     val headersTimeoutMs: Int = 15_000,
     val requestTimeoutMs: Int = 30_000,
+    val keepAliveTimeoutMs: Int = 15_000,
+    val maxKeepAliveRequests: Int = 32,
     val maxHeaderBytes: Int = 16 * 1024,
     val maxHeaderLines: Int = 64,
     val maxConcurrentHttpConnections: Int = 64,
@@ -71,6 +73,8 @@ data class RelayConfig(
         }
         require(maxQueuePerDrop > 0) { "maxQueuePerDrop must be positive" }
         require(maxWsClients > 0) { "maxWsClients must be positive" }
+        require(keepAliveTimeoutMs > 0) { "keepAliveTimeoutMs must be positive" }
+        require(maxKeepAliveRequests > 0) { "maxKeepAliveRequests must be positive" }
     }
 
     companion object {

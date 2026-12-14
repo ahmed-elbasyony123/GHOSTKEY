@@ -202,51 +202,78 @@ class LoopbackRelayServer(
         var upgradedToWs = false
         try {
             socket.tcpNoDelay = true
-            socket.soTimeout = config.headersTimeoutMs
             val input = BufferedInputStream(socket.getInputStream(), 8192)
             val output = socket.getOutputStream()
 
-            val request = parseHttpHead(input) ?: return
-            if (request.parseErrorStatus != null) {
-                writeJsonResponse(
-                    output,
-                    request.parseErrorStatus,
-                    JSONObject().put("error", request.parseErrorMessage ?: "Bad request")
-                )
-                return
+            var requestsHandled = 0
+            while (running.get() && !socket.isClosed && requestsHandled < config.maxKeepAliveRequests) {
+                if (requestsHandled > 0) {
+                    socket.soTimeout = config.keepAliveTimeoutMs
+                    input.mark(1)
+                    val nextByte = try {
+                        input.read()
+                    } catch (_: SocketTimeoutException) {
+                        break
+                    }
+                    if (nextByte == -1) break
+                    input.reset()
+                }
+
+                socket.soTimeout = config.headersTimeoutMs
+                val request = parseHttpHead(input) ?: break
+                if (request.parseErrorStatus != null) {
+                    writeJsonResponse(
+                        output,
+                        request.parseErrorStatus,
+                        JSONObject().put("error", request.parseErrorMessage ?: "Bad request"),
+                        keepAlive = false
+                    )
+                    break
+                }
+
+                // Enforce Sec-Fetch-Site: cross-site BEFORE any endpoint logic or rendezvous claim
+                if (request.headers["sec-fetch-site"]?.equals("cross-site", ignoreCase = true) == true) {
+                    writeJsonResponse(
+                        output,
+                        403,
+                        JSONObject().put("error", "Cross-site requests forbidden"),
+                        keepAlive = false
+                    )
+                    break
+                }
+
+                val isWsUpgrade = request.method == "GET" &&
+                    request.pathname == "/api/v2/live" &&
+                    request.headers["upgrade"]?.equals("websocket", ignoreCase = true) == true &&
+                    headerHasToken(request.headers["connection"], "upgrade")
+
+                if (isWsUpgrade) {
+                    // Release HTTP slot before entering long-lived WebSocket loop
+                    httpConnectionPermits.release()
+                    permitHeld = false
+                    upgradedToWs = true
+                    handleWebSocketUpgrade(socket, input, output, request.headers)
+                    return
+                }
+
+                val hasGetBodyHeaders = request.method == "GET" &&
+                    (request.headers.containsKey("content-length") || request.headers.containsKey("transfer-encoding"))
+                val allowKeepAlive = request.httpVersion.equals("HTTP/1.1", ignoreCase = true) &&
+                    !headerHasToken(request.headers["connection"], "close") &&
+                    !hasGetBodyHeaders &&
+                    (requestsHandled + 1) < config.maxKeepAliveRequests
+
+                val canKeepAlive = handleHttpRequest(socket, input, output, request, allowKeepAlive)
+                requestsHandled++
+                if (!canKeepAlive) break
             }
-
-            // Enforce Sec-Fetch-Site: cross-site BEFORE any endpoint logic or rendezvous claim
-            if (request.headers["sec-fetch-site"]?.equals("cross-site", ignoreCase = true) == true) {
-                writeJsonResponse(
-                    output,
-                    403,
-                    JSONObject().put("error", "Cross-site requests forbidden")
-                )
-                return
-            }
-
-            val isWsUpgrade = request.method == "GET" &&
-                request.pathname == "/api/v2/live" &&
-                request.headers["upgrade"]?.equals("websocket", ignoreCase = true) == true &&
-                headerHasToken(request.headers["connection"], "upgrade")
-
-            if (isWsUpgrade) {
-                // Release HTTP slot before entering long-lived WebSocket loop
-                httpConnectionPermits.release()
-                permitHeld = false
-                upgradedToWs = true
-                handleWebSocketUpgrade(socket, input, output, request.headers)
-                return
-            }
-
-            handleHttpRequest(socket, input, output, request)
         } catch (_: SocketTimeoutException) {
             runCatching {
                 writeJsonResponse(
                     socket.getOutputStream(),
                     408,
-                    JSONObject().put("error", "Request timeout")
+                    JSONObject().put("error", "Request timeout"),
+                    keepAlive = false
                 )
             }
         } catch (_: IOException) {
@@ -256,7 +283,8 @@ class LoopbackRelayServer(
                 writeJsonResponse(
                     socket.getOutputStream(),
                     500,
-                    JSONObject().put("error", "Internal error")
+                    JSONObject().put("error", "Internal error"),
+                    keepAlive = false
                 )
             }
         } finally {
@@ -268,6 +296,7 @@ class LoopbackRelayServer(
     private data class ParsedHttpHead(
         val method: String = "",
         val pathname: String = "",
+        val httpVersion: String = "HTTP/1.1",
         val headers: Map<String, String> = emptyMap(),
         val parseErrorStatus: Int? = null,
         val parseErrorMessage: String? = null
@@ -335,7 +364,7 @@ class LoopbackRelayServer(
             return ParsedHttpHead(parseErrorStatus = 400, parseErrorMessage = "Unsupported Transfer-Encoding")
         }
 
-        return ParsedHttpHead(method = method, pathname = pathname, headers = headers)
+        return ParsedHttpHead(method = method, pathname = pathname, httpVersion = parts[2], headers = headers)
     }
 
     private fun extractPathname(rawTarget: String): String? {
@@ -386,12 +415,13 @@ class LoopbackRelayServer(
         socket: Socket,
         input: BufferedInputStream,
         output: OutputStream,
-        request: ParsedHttpHead
-    ) {
+        request: ParsedHttpHead,
+        allowKeepAlive: Boolean
+    ): Boolean {
         val pathname = request.pathname
         if (!pathname.startsWith("/api/")) {
-            writeJsonResponse(output, 404, JSONObject().put("error", "Web UI disabled on this relay"))
-            return
+            writeJsonResponse(output, 404, JSONObject().put("error", "Web UI disabled on this relay"), keepAlive = allowKeepAlive)
+            return allowKeepAlive
         }
 
         val method = request.method
@@ -403,9 +433,10 @@ class LoopbackRelayServer(
                 200,
                 JSONObject()
                     .put("status", "ok")
-                    .put("timestamp", nowMs)
+                    .put("timestamp", nowMs),
+                keepAlive = allowKeepAlive
             )
-            return
+            return allowKeepAlive
         }
 
         if (method == "GET" && pathname == "/api/v2/relay-info") {
@@ -416,9 +447,10 @@ class LoopbackRelayServer(
                     .put("protocol", 2)
                     .put("ramOnly", true)
                     .put("webUiEnabled", false)
-                    .put("buildSha256", config.buildSha256)
+                    .put("buildSha256", config.buildSha256),
+                keepAlive = allowKeepAlive
             )
-            return
+            return allowKeepAlive
         }
 
         if (method == "POST" && pathname == "/api/v2/register") {
@@ -428,41 +460,42 @@ class LoopbackRelayServer(
                     output,
                     429,
                     JSONObject().put("error", "Rate limit exceeded"),
-                    mapOf("Retry-After" to retry.toString())
+                    mapOf("Retry-After" to retry.toString()),
+                    keepAlive = false
                 )
-                return
+                return false
             }
-            val body = readJsonBody(socket, input, output, request.headers) ?: return
+            val body = readJsonBody(socket, input, output, request.headers) ?: return false
             val dropId = store.normId(body.optStringOrNull("dropId"))
             if (dropId == null) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"))
-                return
+                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val auth = store.authenticate(dropId, mailboxToken(request.headers), nowMs)
             if (auth !is AuthResult.Success) {
-                replyAuthFailure(output, auth)
-                return
+                replyAuthFailure(output, auth, keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
-            writeJsonResponse(output, 200, JSONObject().put("success", true))
-            return
+            writeJsonResponse(output, 200, JSONObject().put("success", true), keepAlive = allowKeepAlive)
+            return allowKeepAlive
         }
 
         if (method == "POST" && pathname == "/api/v2/send") {
-            val body = readJsonBody(socket, input, output, request.headers) ?: return
+            val body = readJsonBody(socket, input, output, request.headers) ?: return false
             val dropId = store.normId(body.optStringOrNull("dropId"))
             if (dropId == null) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"))
-                return
+                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val ciphertext = body.optStringOrNull("ciphertext")
             if (ciphertext.isNullOrEmpty()) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Ciphertext is required"))
-                return
+                writeJsonResponse(output, 400, JSONObject().put("error", "Ciphertext is required"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val ttlSeconds = body.optFiniteDoubleOrNull("ttlSeconds")
             when (val enq = store.enqueueMessage(dropId, ciphertext, ttlSeconds, nowMs)) {
                 is EnqueueResult.Error -> {
-                    writeJsonResponse(output, enq.statusCode, JSONObject().put("error", enq.error), enq.headers)
+                    writeJsonResponse(output, enq.statusCode, JSONObject().put("error", enq.error), enq.headers, keepAlive = allowKeepAlive)
                 }
                 is EnqueueResult.Success -> {
                     pushLive(dropId, enq.message)
@@ -471,22 +504,23 @@ class LoopbackRelayServer(
                         200,
                         JSONObject()
                             .put("success", true)
-                            .put("messageId", enq.message.id)
+                            .put("messageId", enq.message.id),
+                        keepAlive = allowKeepAlive
                     )
                 }
             }
-            return
+            return allowKeepAlive
         }
 
         if (method == "GET" && pathname.startsWith("/api/v2/inbox/")) {
             val rawDropId = pathname.removePrefix("/api/v2/inbox/")
             val dropId = store.normId(rawDropId)
             if (dropId == null) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"))
-                return
+                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             when (val inbox = store.readInbox(dropId, mailboxToken(request.headers), nowMs)) {
-                is InboxResult.Failure -> replyAuthFailure(output, inbox.authFailure)
+                is InboxResult.Failure -> replyAuthFailure(output, inbox.authFailure, keepAlive = allowKeepAlive)
                 is InboxResult.Success -> {
                     val arr = JSONArray()
                     for (m in inbox.messages) {
@@ -499,24 +533,25 @@ class LoopbackRelayServer(
                             .put("dropId", inbox.dropId)
                             .put("count", inbox.messages.size)
                             .put("more", inbox.more)
-                            .put("messages", arr)
+                            .put("messages", arr),
+                        keepAlive = allowKeepAlive
                     )
                 }
             }
-            return
+            return allowKeepAlive
         }
 
         if (method == "POST" && pathname == "/api/v2/ack") {
-            val body = readJsonBody(socket, input, output, request.headers) ?: return
+            val body = readJsonBody(socket, input, output, request.headers) ?: return false
             val dropId = store.normId(body.optStringOrNull("dropId"))
             if (dropId == null) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"))
-                return
+                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val auth = store.authenticate(dropId, mailboxToken(request.headers), nowMs)
             if (auth !is AuthResult.Success) {
-                replyAuthFailure(output, auth)
-                return
+                replyAuthFailure(output, auth, keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val rawIds = body.optJSONArray("messageIds")?.let { jsonArrayToList(it) }
             val ids = store.parseMessageIds(rawIds)
@@ -524,9 +559,10 @@ class LoopbackRelayServer(
                 writeJsonResponse(
                     output,
                     400,
-                    JSONObject().put("error", "messageIds must be an array of strings")
+                    JSONObject().put("error", "messageIds must be an array of strings"),
+                    keepAlive = allowKeepAlive
                 )
-                return
+                return allowKeepAlive
             }
             val removed = store.ackMessagesAuthorized(dropId, ids, nowMs)
             writeJsonResponse(
@@ -534,31 +570,33 @@ class LoopbackRelayServer(
                 200,
                 JSONObject()
                     .put("success", true)
-                    .put("removed", removed)
+                    .put("removed", removed),
+                keepAlive = allowKeepAlive
             )
-            return
+            return allowKeepAlive
         }
 
         if (method == "POST" && pathname == "/api/v2/rendezvous") {
-            val body = readJsonBody(socket, input, output, request.headers) ?: return
+            val body = readJsonBody(socket, input, output, request.headers) ?: return false
             val slotId = store.normId(body.optStringOrNull("slotId"))
             if (slotId == null) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid slotId"))
-                return
+                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid slotId"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val sealedBlob = body.optStringOrNull("sealedBlob")
             if (sealedBlob.isNullOrEmpty()) {
                 writeJsonResponse(
                     output,
                     400,
-                    JSONObject().put("error", "sealedBlob must be a non-empty string")
+                    JSONObject().put("error", "sealedBlob must be a non-empty string"),
+                    keepAlive = allowKeepAlive
                 )
-                return
+                return allowKeepAlive
             }
             val ttlSeconds = body.optFiniteDoubleOrNull("ttlSeconds")
             when (val res = store.createRendezvous(slotId, sealedBlob, ttlSeconds, nowMs)) {
                 is RendezvousCreateResult.Error -> {
-                    writeJsonResponse(output, res.statusCode, JSONObject().put("error", res.error), res.headers)
+                    writeJsonResponse(output, res.statusCode, JSONObject().put("error", res.error), res.headers, keepAlive = allowKeepAlive)
                 }
                 is RendezvousCreateResult.Success -> {
                     writeJsonResponse(
@@ -568,40 +606,44 @@ class LoopbackRelayServer(
                             .put("success", true)
                             .put("slotId", res.slotId)
                             .put("expiresAt", res.expiresAt)
-                            .put("ttlSeconds", res.ttlSeconds)
+                            .put("ttlSeconds", res.ttlSeconds),
+                        keepAlive = allowKeepAlive
                     )
                 }
             }
-            return
+            return allowKeepAlive
         }
 
         if (method == "GET" && pathname.startsWith("/api/v2/rendezvous/")) {
             val rawSlotId = pathname.removePrefix("/api/v2/rendezvous/")
             val slotId = store.normId(rawSlotId)
             if (slotId == null) {
-                writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"))
-                return
+                writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
             }
             val claimed = store.claimRendezvous(slotId, nowMs)
             if (claimed == null) {
                 writeJsonResponse(
                     output,
                     404,
-                    JSONObject().put("error", "Rendezvous slot not found or expired")
+                    JSONObject().put("error", "Rendezvous slot not found or expired"),
+                    keepAlive = allowKeepAlive
                 )
-                return
+                return allowKeepAlive
             }
             writeJsonResponse(
                 output,
                 200,
                 JSONObject()
                     .put("sealedBlob", claimed.sealedBlob)
-                    .put("createdAt", claimed.createdAt)
+                    .put("createdAt", claimed.createdAt),
+                keepAlive = allowKeepAlive
             )
-            return
+            return allowKeepAlive
         }
 
-        writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"))
+        writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"), keepAlive = allowKeepAlive)
+        return allowKeepAlive
     }
 
     private fun readJsonBody(
@@ -776,21 +818,22 @@ class LoopbackRelayServer(
     private fun mailboxToken(headers: Map<String, String>): String =
         headers["x-mailbox-token"]?.trim().orEmpty()
 
-    private fun replyAuthFailure(output: OutputStream, failure: AuthResult) {
+    private fun replyAuthFailure(output: OutputStream, failure: AuthResult, keepAlive: Boolean = false) {
         when (failure) {
             is AuthResult.Capacity -> {
-                writeJsonResponse(output, 503, JSONObject().put("error", "Relay at capacity"))
+                writeJsonResponse(output, 503, JSONObject().put("error", "Relay at capacity"), keepAlive = keepAlive)
             }
             is AuthResult.RateLimited -> {
                 writeJsonResponse(
                     output,
                     429,
                     JSONObject().put("error", "Too many authentication failures, try again shortly"),
-                    mapOf("Retry-After" to "60")
+                    mapOf("Retry-After" to "60"),
+                    keepAlive = keepAlive
                 )
             }
             else -> {
-                writeJsonResponse(output, 401, JSONObject().put("error", "Unauthorized"))
+                writeJsonResponse(output, 401, JSONObject().put("error", "Unauthorized"), keepAlive = keepAlive)
             }
         }
     }
@@ -799,14 +842,21 @@ class LoopbackRelayServer(
         output: OutputStream,
         statusCode: Int,
         payload: JSONObject,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        keepAlive: Boolean = false
     ) {
         val bodyBytes = payload.toString().toByteArray(Charsets.UTF_8)
         val headerText = buildString {
             append("HTTP/1.1 ").append(statusCode).append(' ').append(reasonPhrase(statusCode)).append("\r\n")
             append("Content-Type: application/json; charset=utf-8\r\n")
             append("Content-Length: ").append(bodyBytes.size).append("\r\n")
-            append("Connection: close\r\n")
+            if (keepAlive) {
+                append("Connection: keep-alive\r\n")
+                append("Keep-Alive: timeout=").append((config.keepAliveTimeoutMs / 1000).coerceAtLeast(1))
+                append(", max=").append(config.maxKeepAliveRequests).append("\r\n")
+            } else {
+                append("Connection: close\r\n")
+            }
             append("Cache-Control: no-store, no-cache, must-revalidate, private\r\n")
             append("Pragma: no-cache\r\n")
             append("X-Content-Type-Options: nosniff\r\n")

@@ -189,8 +189,8 @@ object ArtiTorManager {
                         _state.value = ArtiTorState.Starting(progress, socksPort = port)
                     }
                 }
-                delay(150)
-                elapsedMs += 150
+                delay(75)
+                elapsedMs += 75
                 // Wait up to 75s for cold cellular consensus; require 100% bootstrap
                 if (elapsedMs >= 75_000L) {
                     val nativeErr = try { getLastErrorNative() } catch (_: Throwable) { null }?.takeIf { it.isNotBlank() }

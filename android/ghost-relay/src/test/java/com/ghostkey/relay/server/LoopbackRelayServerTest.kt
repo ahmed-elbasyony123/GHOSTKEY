@@ -485,6 +485,57 @@ class LoopbackRelayServerTest {
         }
     }
 
+    @Test
+    fun httpKeepAlive_reusesSingleTcpSocketAcrossRequests() {
+        Socket("127.0.0.1", port).use { sock ->
+            sock.soTimeout = 3_000
+            val input = BufferedInputStream(sock.getInputStream())
+            val output = sock.getOutputStream()
+
+            // First HTTP/1.1 request without Connection: close -> should receive keep-alive
+            val req1 = "GET /api/v2/ping HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n"
+            output.write(req1.toByteArray(Charsets.ISO_8859_1))
+            output.flush()
+
+            val headers1 = readHeaderBlock(input)
+            assertTrue(headers1.first().contains("200"))
+            val conn1 = headers1.firstOrNull { it.startsWith("Connection:", ignoreCase = true) }
+            assertEquals("Connection: keep-alive", conn1)
+            val len1 = headers1.first { it.startsWith("Content-Length:", ignoreCase = true) }
+                .substringAfter(':').trim().toInt()
+            val body1 = ByteArray(len1)
+            var read1 = 0
+            while (read1 < len1) {
+                val n = input.read(body1, read1, len1 - read1)
+                assertTrue(n > 0)
+                read1 += n
+            }
+            assertEquals("ok", JSONObject(String(body1, Charsets.UTF_8)).getString("status"))
+
+            // Second request on the exact same TCP socket with Connection: close
+            val req2 = "GET /api/v2/relay-info HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n\r\n"
+            output.write(req2.toByteArray(Charsets.ISO_8859_1))
+            output.flush()
+
+            val headers2 = readHeaderBlock(input)
+            assertTrue(headers2.first().contains("200"))
+            val conn2 = headers2.firstOrNull { it.startsWith("Connection:", ignoreCase = true) }
+            assertEquals("Connection: close", conn2)
+            val len2 = headers2.first { it.startsWith("Content-Length:", ignoreCase = true) }
+                .substringAfter(':').trim().toInt()
+            val body2 = ByteArray(len2)
+            var read2 = 0
+            while (read2 < len2) {
+                val n = input.read(body2, read2, len2 - read2)
+                assertTrue(n > 0)
+                read2 += n
+            }
+            val infoJson = JSONObject(String(body2, Charsets.UTF_8))
+            assertEquals(2, infoJson.getInt("protocol"))
+            assertTrue(infoJson.getBoolean("ramOnly"))
+        }
+    }
+
     private fun readHeaderBlock(input: BufferedInputStream): List<String> {
         val lines = ArrayList<String>()
         while (true) {
