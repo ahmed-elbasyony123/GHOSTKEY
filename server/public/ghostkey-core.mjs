@@ -838,9 +838,9 @@ export function createCore(openpgp, options = {}) {
         const extra = {
             mimeType: String(mimeType || 'application/octet-stream'),
             filename: String(filename || 'file'),
-            data: bytesToBase64(bytes)
+            data: bytesToBase64(bytes),
+            allowSave: typeof opts.allowSave === 'boolean' ? opts.allowSave : false
         };
-        if (typeof opts.allowSave === 'boolean') extra.allowSave = opts.allowSave;
         return buildEnvelope('media', opts, extra);
     }
 
@@ -1049,7 +1049,7 @@ export function createCore(openpgp, options = {}) {
                     mimeType: optSafeString(obj, 'mimeType') || 'application/octet-stream',
                     filename,
                     data: obj.data,
-                    allowSave: typeof obj.allowSave === 'boolean' ? obj.allowSave : undefined,
+                    allowSave: typeof obj.allowSave === 'boolean' ? obj.allowSave : false,
                     ...common
                 };
             }

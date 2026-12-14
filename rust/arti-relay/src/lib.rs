@@ -20,6 +20,7 @@ use tor_rtcompat::PreferredRuntime;
 
 const MAX_CONCURRENT_RELAY_STREAMS: usize = 128;
 
+static LIFECYCLE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static BOOTSTRAP_PERCENT: AtomicI32 = AtomicI32::new(0);
 static ACTIVE_STREAMS: AtomicI32 = AtomicI32::new(0);
 static IS_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -81,6 +82,19 @@ fn wipe_ephemeral_keystore(state_dir: &str) {
     let keystore_dir = Path::new(state_dir).join("keystore");
     if keystore_dir.exists() {
         let _ = std::fs::remove_dir_all(keystore_dir);
+    }
+}
+
+struct EphemeralKeystoreGuard {
+    state_dir: String,
+    persistent: bool,
+}
+
+impl Drop for EphemeralKeystoreGuard {
+    fn drop(&mut self) {
+        if !self.persistent {
+            wipe_ephemeral_keystore(&self.state_dir);
+        }
     }
 }
 
@@ -176,6 +190,10 @@ async fn run_arti_relay_daemon(
     if !persistent {
         wipe_ephemeral_keystore(&state_dir);
     }
+    let _keystore_guard = EphemeralKeystoreGuard {
+        state_dir: state_dir.clone(),
+        persistent,
+    };
 
     let mut config_builder = TorClientConfigBuilder::from_directories(
         PathBuf::from(&state_dir),
@@ -317,6 +335,7 @@ async fn run_arti_relay_daemon(
     });
 
     let conn_semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_RELAY_STREAMS));
+    let reject_semaphore = Arc::new(Semaphore::new(32));
     let mut stream_requests = handle_rend_requests(rend_requests);
 
     loop {
@@ -338,9 +357,18 @@ async fn run_arti_relay_daemon(
                         });
                     }
                     Err(_) => {
-                        tokio::spawn(async move {
-                            let _ = stream_req.reject(End::new_misc()).await;
-                        });
+                        if let Ok(reject_permit) = reject_semaphore.clone().try_acquire_owned() {
+                            tokio::spawn(async move {
+                                let _reject_permit = reject_permit;
+                                let _ = tokio::time::timeout(
+                                    std::time::Duration::from_secs(3),
+                                    stream_req.reject(End::new_misc()),
+                                )
+                                .await;
+                            });
+                        } else {
+                            drop(stream_req);
+                        }
                     }
                 }
             }
@@ -358,6 +386,10 @@ async fn run_arti_relay_daemon(
     if !persistent {
         wipe_ephemeral_keystore(&state_dir);
     }
+    let _keystore_guard = EphemeralKeystoreGuard {
+        state_dir: state_dir.clone(),
+        persistent,
+    };
 
     Ok(())
 }
@@ -393,6 +425,7 @@ pub extern "system" fn Java_com_ghostkey_relay_tor_ArtiRelayNative_startRelayNat
     persistent_identity: jboolean,
 ) -> jint {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _lifecycle_guard = LIFECYCLE_LOCK.lock().ok();
         init_logging();
 
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -594,5 +627,8 @@ pub extern "system" fn Java_com_ghostkey_relay_tor_ArtiRelayNative_stopRelayNati
     _env: JNIEnv,
     _class: JClass,
 ) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(stop_and_join_daemon));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _lifecycle_guard = LIFECYCLE_LOCK.lock().ok();
+        stop_and_join_daemon();
+    }));
 }

@@ -26,6 +26,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.Semaphore
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -90,11 +92,19 @@ class LoopbackRelayServer(
             boundPort = socket.localPort
 
             val threadCounter = AtomicInteger(1)
-            val workers = Executors.newCachedThreadPool { r ->
-                Thread(r, "ghost-relay-worker-${threadCounter.getAndIncrement()}").apply {
-                    isDaemon = true
+            val maxWorkers = (config.maxConcurrentHttpConnections + config.maxWsClients + 16).coerceAtLeast(32)
+            val workers = ThreadPoolExecutor(
+                8.coerceAtMost(maxWorkers),
+                maxWorkers,
+                60L,
+                TimeUnit.SECONDS,
+                SynchronousQueue<Runnable>(),
+                { r ->
+                    Thread(r, "ghost-relay-worker-${threadCounter.getAndIncrement()}").apply {
+                        isDaemon = true
+                    }
                 }
-            }
+            )
             workerPool = workers
 
             val sched = Executors.newSingleThreadScheduledExecutor { r ->
@@ -220,8 +230,9 @@ class LoopbackRelayServer(
                     input.reset()
                 }
 
-                socket.soTimeout = config.headersTimeoutMs
-                val request = parseHttpHead(input) ?: break
+                val headDeadlineNanos = System.nanoTime() + config.headersTimeoutMs.toLong() * 1_000_000L
+                updateSocketTimeoutForDeadline(socket, headDeadlineNanos)
+                val request = parseHttpHead(socket, input, headDeadlineNanos) ?: break
                 if (request.parseErrorStatus != null) {
                     writeJsonResponse(
                         output,
@@ -233,7 +244,7 @@ class LoopbackRelayServer(
                 }
 
                 // Enforce Sec-Fetch-Site: cross-site BEFORE any endpoint logic or rendezvous claim
-                if (request.headers["sec-fetch-site"]?.equals("cross-site", ignoreCase = true) == true) {
+                if (headerHasToken(request.headers["sec-fetch-site"], "cross-site")) {
                     writeJsonResponse(
                         output,
                         403,
@@ -257,11 +268,19 @@ class LoopbackRelayServer(
                     return
                 }
 
-                val hasGetBodyHeaders = request.method == "GET" &&
-                    (request.headers.containsKey("content-length") || request.headers.containsKey("transfer-encoding"))
+                val hasBodyHeaders = request.headers.containsKey("content-length") ||
+                    request.headers.containsKey("transfer-encoding")
+                if ((request.method == "GET" || request.method == "HEAD") && hasBodyHeaders) {
+                    writeJsonResponse(
+                        output,
+                        400,
+                        JSONObject().put("error", "${request.method} requests must not include a request body"),
+                        keepAlive = false
+                    )
+                    break
+                }
                 val allowKeepAlive = request.httpVersion.equals("HTTP/1.1", ignoreCase = true) &&
                     !headerHasToken(request.headers["connection"], "close") &&
-                    !hasGetBodyHeaders &&
                     (requestsHandled + 1) < config.maxKeepAliveRequests
 
                 val canKeepAlive = handleHttpRequest(socket, input, output, request, allowKeepAlive)
@@ -303,9 +322,13 @@ class LoopbackRelayServer(
         val parseErrorMessage: String? = null
     )
 
-    private fun parseHttpHead(input: BufferedInputStream): ParsedHttpHead? {
+    private fun parseHttpHead(
+        socket: Socket,
+        input: BufferedInputStream,
+        deadlineNanos: Long
+    ): ParsedHttpHead? {
         var totalBytes = 0
-        val requestLine = readAsciiLine(input, config.maxHeaderBytes) ?: return null
+        val requestLine = readAsciiLine(input, config.maxHeaderBytes, socket, deadlineNanos) ?: return null
         if (requestLine.tooLarge) {
             return ParsedHttpHead(parseErrorStatus = 431, parseErrorMessage = "Request headers too large")
         }
@@ -328,7 +351,7 @@ class LoopbackRelayServer(
             if (remaining <= 0) {
                 return ParsedHttpHead(parseErrorStatus = 431, parseErrorMessage = "Request headers too large")
             }
-            val line = readAsciiLine(input, remaining)
+            val line = readAsciiLine(input, remaining, socket, deadlineNanos)
                 ?: return ParsedHttpHead(parseErrorStatus = 400, parseErrorMessage = "Bad request")
             if (line.tooLarge) {
                 return ParsedHttpHead(parseErrorStatus = 431, parseErrorMessage = "Request headers too large")
@@ -385,11 +408,25 @@ class LoopbackRelayServer(
         val tooLarge: Boolean = false
     )
 
-    private fun readAsciiLine(input: InputStream, maxBytes: Int): LineReadResult? {
+    private fun readAsciiLine(
+        input: InputStream,
+        maxBytes: Int,
+        socket: Socket? = null,
+        deadlineNanos: Long = 0L
+    ): LineReadResult? {
         val buf = ByteArrayOutputStream(128)
         var count = 0
+        if (socket != null && deadlineNanos > 0L) {
+            updateSocketTimeoutForDeadline(socket, deadlineNanos)
+        }
         while (true) {
+            if (deadlineNanos > 0L && (count and 63) == 63 && socket != null) {
+                updateSocketTimeoutForDeadline(socket, deadlineNanos)
+            }
             val b = input.read()
+            if (deadlineNanos > 0L && System.nanoTime() > deadlineNanos) {
+                throw SocketTimeoutException("Request deadline exceeded")
+            }
             if (b == -1) {
                 if (count == 0) return null
                 break
@@ -420,11 +457,14 @@ class LoopbackRelayServer(
         allowKeepAlive: Boolean
     ): Boolean {
         val pathname = request.pathname
+        val hasBodyHeaders = request.headers.containsKey("content-length") ||
+            request.headers.containsKey("transfer-encoding")
+        val safeNoBodyKeepAlive = allowKeepAlive && !hasBodyHeaders
         if (!pathname.startsWith("/api/")) {
             val provider = webUiAssetProvider
             if (!config.webUiEnabled || provider == null) {
-                writeJsonResponse(output, 404, JSONObject().put("error", "Web UI disabled on this relay"), keepAlive = allowKeepAlive)
-                return allowKeepAlive
+                writeJsonResponse(output, 404, JSONObject().put("error", "Web UI disabled on this relay"), keepAlive = safeNoBodyKeepAlive)
+                return safeNoBodyKeepAlive
             }
             if (request.method != "GET" && request.method != "HEAD") {
                 writeJsonResponse(
@@ -432,20 +472,20 @@ class LoopbackRelayServer(
                     405,
                     JSONObject().put("error", "Method not allowed"),
                     extraHeaders = mapOf("Allow" to "GET, HEAD"),
-                    keepAlive = allowKeepAlive
+                    keepAlive = safeNoBodyKeepAlive
                 )
-                return allowKeepAlive
+                return safeNoBodyKeepAlive
             }
             val route = WEB_UI_ROUTES[pathname]
             if (route == null) {
-                writeJsonResponse(output, 404, JSONObject().put("error", "Not found"), keepAlive = allowKeepAlive)
-                return allowKeepAlive
+                writeJsonResponse(output, 404, JSONObject().put("error", "Not found"), keepAlive = safeNoBodyKeepAlive)
+                return safeNoBodyKeepAlive
             }
             val (assetName, contentType) = route
             val assetBytes = runCatching { provider(assetName) }.getOrNull()
             if (assetBytes == null) {
-                writeJsonResponse(output, 404, JSONObject().put("error", "Not found"), keepAlive = allowKeepAlive)
-                return allowKeepAlive
+                writeJsonResponse(output, 404, JSONObject().put("error", "Not found"), keepAlive = safeNoBodyKeepAlive)
+                return safeNoBodyKeepAlive
             }
             writeStaticResponse(
                 output = output,
@@ -453,9 +493,9 @@ class LoopbackRelayServer(
                 contentType = contentType,
                 bodyBytes = assetBytes,
                 headOnly = request.method == "HEAD",
-                keepAlive = allowKeepAlive
+                keepAlive = safeNoBodyKeepAlive
             )
-            return allowKeepAlive
+            return safeNoBodyKeepAlive
         }
 
         val method = request.method
@@ -468,23 +508,28 @@ class LoopbackRelayServer(
                 JSONObject()
                     .put("status", "ok")
                     .put("timestamp", nowMs),
-                keepAlive = allowKeepAlive
+                keepAlive = safeNoBodyKeepAlive
             )
-            return allowKeepAlive
+            return safeNoBodyKeepAlive
         }
 
         if (method == "GET" && pathname == "/api/v2/relay-info") {
+            val webUiLive = config.webUiEnabled && webUiAssetProvider != null
+            val info = JSONObject()
+                .put("protocol", 2)
+                .put("ramOnly", true)
+                .put("webUiEnabled", webUiLive)
+                .put("buildSha256", config.buildSha256)
+            if (webUiLive && config.webUiSha256.isNotBlank()) {
+                info.put("webUiSha256", config.webUiSha256)
+            }
             writeJsonResponse(
                 output,
                 200,
-                JSONObject()
-                    .put("protocol", 2)
-                    .put("ramOnly", true)
-                    .put("webUiEnabled", config.webUiEnabled && webUiAssetProvider != null)
-                    .put("buildSha256", config.buildSha256),
-                keepAlive = allowKeepAlive
+                info,
+                keepAlive = safeNoBodyKeepAlive
             )
-            return allowKeepAlive
+            return safeNoBodyKeepAlive
         }
 
         if (method == "POST" && pathname == "/api/v2/register") {
@@ -550,11 +595,11 @@ class LoopbackRelayServer(
             val rawDropId = pathname.removePrefix("/api/v2/inbox/")
             val dropId = store.normId(rawDropId)
             if (dropId == null) {
-                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"), keepAlive = allowKeepAlive)
-                return allowKeepAlive
+                writeJsonResponse(output, 400, JSONObject().put("error", "Invalid dropId"), keepAlive = safeNoBodyKeepAlive)
+                return safeNoBodyKeepAlive
             }
             when (val inbox = store.readInbox(dropId, mailboxToken(request.headers), nowMs)) {
-                is InboxResult.Failure -> replyAuthFailure(output, inbox.authFailure, keepAlive = allowKeepAlive)
+                is InboxResult.Failure -> replyAuthFailure(output, inbox.authFailure, keepAlive = safeNoBodyKeepAlive)
                 is InboxResult.Success -> {
                     val arr = JSONArray()
                     for (m in inbox.messages) {
@@ -568,11 +613,11 @@ class LoopbackRelayServer(
                             .put("count", inbox.messages.size)
                             .put("more", inbox.more)
                             .put("messages", arr),
-                        keepAlive = allowKeepAlive
+                        keepAlive = safeNoBodyKeepAlive
                     )
                 }
             }
-            return allowKeepAlive
+            return safeNoBodyKeepAlive
         }
 
         if (method == "POST" && pathname == "/api/v2/ack") {
@@ -652,8 +697,8 @@ class LoopbackRelayServer(
             val rawSlotId = pathname.removePrefix("/api/v2/rendezvous/")
             val slotId = store.normId(rawSlotId)
             if (slotId == null) {
-                writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"), keepAlive = allowKeepAlive)
-                return allowKeepAlive
+                writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"), keepAlive = safeNoBodyKeepAlive)
+                return safeNoBodyKeepAlive
             }
             val claimed = store.claimRendezvous(slotId, nowMs)
             if (claimed == null) {
@@ -661,9 +706,9 @@ class LoopbackRelayServer(
                     output,
                     404,
                     JSONObject().put("error", "Rendezvous slot not found or expired"),
-                    keepAlive = allowKeepAlive
+                    keepAlive = safeNoBodyKeepAlive
                 )
-                return allowKeepAlive
+                return safeNoBodyKeepAlive
             }
             writeJsonResponse(
                 output,
@@ -671,13 +716,13 @@ class LoopbackRelayServer(
                 JSONObject()
                     .put("sealedBlob", claimed.sealedBlob)
                     .put("createdAt", claimed.createdAt),
-                keepAlive = allowKeepAlive
+                keepAlive = safeNoBodyKeepAlive
             )
-            return allowKeepAlive
+            return safeNoBodyKeepAlive
         }
 
-        writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"), keepAlive = allowKeepAlive)
-        return allowKeepAlive
+        writeJsonResponse(output, 404, JSONObject().put("error", "Endpoint not found"), keepAlive = safeNoBodyKeepAlive)
+        return safeNoBodyKeepAlive
     }
 
     private fun readJsonBody(
@@ -746,13 +791,14 @@ class LoopbackRelayServer(
                 }
             }
 
-            socket.soTimeout = config.requestTimeoutMs
+            val bodyDeadlineNanos = System.nanoTime() + config.requestTimeoutMs.toLong() * 1_000_000L
+            updateSocketTimeoutForDeadline(socket, bodyDeadlineNanos)
             val bodyBytes = if (isChunked) {
-                readChunkedBody(input, output) ?: return null
+                readChunkedBody(socket, input, output, bodyDeadlineNanos) ?: return null
             } else {
                 val len = (declaredLen ?: 0L).toInt()
                 val buf = ByteArray(len)
-                readFully(input, buf, 0, len)
+                readFully(input, buf, 0, len, socket, bodyDeadlineNanos)
                 buf
             }
 
@@ -779,13 +825,18 @@ class LoopbackRelayServer(
         }
     }
 
-    private fun readChunkedBody(input: BufferedInputStream, output: OutputStream): ByteArray? {
+    private fun readChunkedBody(
+        socket: Socket,
+        input: BufferedInputStream,
+        output: OutputStream,
+        deadlineNanos: Long
+    ): ByteArray? {
         val out = ByteArrayOutputStream()
         var total = 0L
         var trackedInflight = 0L
         try {
             while (true) {
-                val sizeLine = readAsciiLine(input, 64)
+                val sizeLine = readAsciiLine(input, 64, socket, deadlineNanos)
                     ?: throw EOFException("Unexpected EOF in chunk header")
                 if (sizeLine.tooLarge) {
                     writeJsonResponse(output, 400, JSONObject().put("error", "Malformed chunked body"))
@@ -808,7 +859,7 @@ class LoopbackRelayServer(
                 }
                 val chunkSize = chunkSizeLong.toInt()
                 if (chunkSize == 0) {
-                    val endLine = readAsciiLine(input, 8)
+                    val endLine = readAsciiLine(input, 8, socket, deadlineNanos)
                     if (endLine == null || endLine.tooLarge || endLine.text.isNotEmpty()) {
                         writeJsonResponse(output, 400, JSONObject().put("error", "Malformed chunked terminator"))
                         return null
@@ -831,11 +882,11 @@ class LoopbackRelayServer(
                     return null
                 }
                 val buf = ByteArray(chunkSize)
-                readFully(input, buf, 0, chunkSize)
+                readFully(input, buf, 0, chunkSize, socket, deadlineNanos)
                 out.write(buf)
                 Arrays.fill(buf, 0.toByte())
                 total += chunkSize
-                val crlf = readAsciiLine(input, 8)
+                val crlf = readAsciiLine(input, 8, socket, deadlineNanos)
                 if (crlf == null || crlf.tooLarge || crlf.text.isNotEmpty()) {
                     writeJsonResponse(output, 400, JSONObject().put("error", "Malformed chunked delimiter"))
                     return null
@@ -1547,9 +1598,28 @@ class LoopbackRelayServer(
             return if (parsed.port != -1 && !isDefaultPort) "$host:${parsed.port}" else host
         }
 
-        private fun readFully(input: InputStream, dest: ByteArray, offset: Int, length: Int) {
+        private fun updateSocketTimeoutForDeadline(socket: Socket, deadlineNanos: Long) {
+            val remainingNs = deadlineNanos - System.nanoTime()
+            if (remainingNs <= 0L) {
+                throw SocketTimeoutException("Request deadline exceeded")
+            }
+            val remainingMs = ((remainingNs + 999_999L) / 1_000_000L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+            socket.soTimeout = remainingMs
+        }
+
+        private fun readFully(
+            input: InputStream,
+            dest: ByteArray,
+            offset: Int,
+            length: Int,
+            socket: Socket? = null,
+            deadlineNanos: Long = 0L
+        ) {
             var read = 0
             while (read < length) {
+                if (socket != null && deadlineNanos > 0L) {
+                    updateSocketTimeoutForDeadline(socket, deadlineNanos)
+                }
                 val n = input.read(dest, offset + read, length - read)
                 if (n < 0) throw EOFException("Unexpected EOF while reading payload")
                 read += n

@@ -6,6 +6,7 @@ import android.util.Log
 import com.ghostkey.app.audio.AudioRecorderManager
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.crypto.StandalonePgpEngine
+import com.ghostkey.app.ui.screens.chats.shredPdfCacheDirectory
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -169,6 +170,10 @@ internal class IdentityRepository(context: Context) {
                 .remove("pin_salt_hex")
                 .remove("chat_folders_json")
                 .remove("last_unlock_method")
+                .remove("quick_reactions_json")
+                .remove("saved_messages_enabled")
+                .remove("avatar_privacy_mode")
+                .remove("avatar_privacy_drop_ids")
             clearOutgoingSeqs()
         } else {
             editor.putString("relay_url", relayUrl)
@@ -319,17 +324,30 @@ internal class IdentityRepository(context: Context) {
 
     fun saveAvatarPrivacy(config: AvatarPrivacyConfig, ephemeralMode: Boolean) {
         val editor = prefs.edit()
+            .remove("avatar_privacy_drop_ids")
         if (ephemeralMode) {
-            editor.remove("avatar_privacy_mode").remove("avatar_privacy_drop_ids")
+            editor.remove("avatar_privacy_mode")
         } else {
+            // Mode & dropId allow/block list are encrypted inside SecureStore StoredIdentity; avoid plaintext Drop-IDs on disk.
             editor.putString("avatar_privacy_mode", config.mode.code)
-                .putStringSet("avatar_privacy_drop_ids", config.selectedDropIds.toSet())
         }
         editor.apply()
     }
 
-    fun saveQuickReactions(emojis: List<String>) {
-        prefs.edit().putString("quick_reactions_json", QuickReactionsCodec.encode(emojis)).apply()
+    fun scrubLegacyAvatarPrivacyDropIds() {
+        if (prefs.contains("avatar_privacy_drop_ids")) {
+            prefs.edit().remove("avatar_privacy_drop_ids").apply()
+        }
+    }
+
+    fun saveQuickReactions(emojis: List<String>, ephemeralMode: Boolean) {
+        val editor = prefs.edit()
+        if (ephemeralMode) {
+            editor.remove("quick_reactions_json")
+        } else {
+            editor.putString("quick_reactions_json", QuickReactionsCodec.encode(emojis))
+        }
+        editor.apply()
     }
 
     fun saveChatFolders(folders: List<ChatFolder>, ephemeralMode: Boolean) {
@@ -359,8 +377,14 @@ internal class IdentityRepository(context: Context) {
         editor.apply()
     }
 
-    fun saveSavedMessagesEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("saved_messages_enabled", enabled).apply()
+    fun saveSavedMessagesEnabled(enabled: Boolean, ephemeralMode: Boolean) {
+        val editor = prefs.edit()
+        if (ephemeralMode) {
+            editor.remove("saved_messages_enabled")
+        } else {
+            editor.putBoolean("saved_messages_enabled", enabled)
+        }
+        editor.apply()
     }
 
     fun saveOnboardingCompletion(
@@ -386,6 +410,10 @@ internal class IdentityRepository(context: Context) {
                 .remove("backup_relay_url")
                 .remove("chat_folders_json")
                 .remove("last_unlock_method")
+                .remove("quick_reactions_json")
+                .remove("saved_messages_enabled")
+                .remove("avatar_privacy_mode")
+                .remove("avatar_privacy_drop_ids")
         } else {
             editor.putString("user_alias", alias)
         }
@@ -453,7 +481,9 @@ internal class IdentityRepository(context: Context) {
             .remove("avatar_privacy_drop_ids")
             .remove("chat_folders_json")
             .remove("last_unlock_method")
-            .apply()
+            .remove("quick_reactions_json")
+            .remove("saved_messages_enabled")
+            .commit()
         withContext(persistDispatcher) {
             secureStore.wipe()
         }
@@ -464,6 +494,7 @@ internal class IdentityRepository(context: Context) {
         clearOutgoingSeqs()
         StandalonePgpEngine.clearCache()
         AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
+        shredPdfCacheDirectory(appContext)
         secureStore.wipe()
         prefs.edit().clear().commit()
         runCatching { appContext.deleteSharedPreferences("ghostkey_prefs") }

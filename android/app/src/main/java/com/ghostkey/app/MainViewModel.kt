@@ -28,6 +28,7 @@ import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.MediaExporter
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
+import com.ghostkey.app.ui.screens.chats.shredPdfCacheDirectory
 import com.ghostkey.app.util.shredCameraCacheDirectory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -307,6 +308,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
         viewModelScope.launch(Dispatchers.IO) {
             shredCameraCacheDirectory(appContext)
+            shredPdfCacheDirectory(appContext)
             MediaExporter.purgeSharedExports(appContext)
             AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         }
@@ -511,7 +513,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setQuickReactions(emojis: List<String>) {
         val normalized = QuickReactionsCodec.normalize(emojis)
         _uiState.update { it.copy(quickReactions = normalized) }
-        identityRepo.saveQuickReactions(normalized)
+        identityRepo.saveQuickReactions(normalized, _uiState.value.ephemeralMode)
     }
 
     fun resetQuickReactions() {
@@ -595,6 +597,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setSavedMessagesEnabled(enabled: Boolean) {
+        val ephemeral = _uiState.value.ephemeralMode
         _uiState.update { cur ->
             val closeSelfChat = !enabled && cur.activeChatContact?.isSelfChat == true
             cur.copy(
@@ -603,7 +606,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 navScreen = if (closeSelfChat) AppNavScreen.CHATS_LIST else cur.navScreen
             )
         }
-        identityRepo.saveSavedMessagesEnabled(enabled)
+        identityRepo.saveSavedMessagesEnabled(enabled, ephemeral)
     }
 
     fun resetRelayTest() {
@@ -701,6 +704,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             torCoordinator.requiresTor(false, resolvedRelay, resolvedBackup)
         val curState = _uiState.value
         val persistedQueue = identityRepo.loadScheduledQueue(curState.ephemeralMode, curState.persistScheduledMessages)
+        val effectiveAvatarMode = stored.avatarPrivacyMode.takeIf { it.isNotBlank() }
+            ?: prefs.avatarPrivacyMode
+        val effectiveAvatarDropIds = stored.avatarPrivacyDropIds.ifEmpty { prefs.avatarPrivacyDropIds }
+        val shouldMigrateAvatarDropIds = prefs.avatarPrivacyDropIds.isNotEmpty() && stored.avatarPrivacyDropIds.isEmpty()
+
         _uiState.update {
             it.copy(
                 myPgpKeys = stored.mine,
@@ -717,11 +725,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 duressPinConfigured = lockManager.hasDuressPin,
                 scheduledMessages = if (it.scheduledMessages.isEmpty()) persistedQueue else it.scheduledMessages,
                 avatarPrivacy = AvatarPrivacyConfig(
-                    mode = AvatarPrivacyMode.fromCode(prefs.avatarPrivacyMode),
-                    selectedDropIds = prefs.avatarPrivacyDropIds
+                    mode = AvatarPrivacyMode.fromCode(effectiveAvatarMode),
+                    selectedDropIds = effectiveAvatarDropIds
                 )
             )
         }
+        if (shouldMigrateAvatarDropIds && !curState.ephemeralMode) {
+            persistIdentityAsync()
+        }
+        identityRepo.scrubLegacyAvatarPrivacyDropIds()
         torCoordinator.applyNetworkConfig()
         torCoordinator.ensureTorEngineRunning()
         val st = _uiState.value
@@ -757,7 +769,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             groups = st.groups,
             duressPinHash = lockManager.duressPinHash,
             appPinHash = lockManager.appPinHash,
-            pinSaltHex = lockManager.pinSaltHex
+            pinSaltHex = lockManager.pinSaltHex,
+            avatarPrivacyMode = st.avatarPrivacy.mode.code,
+            avatarPrivacyDropIds = st.avatarPrivacy.selectedDropIds
         )
     }
 
@@ -1382,6 +1396,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val oldConfig = _uiState.value.avatarPrivacy
         _uiState.update { it.copy(avatarPrivacy = newConfig) }
         identityRepo.saveAvatarPrivacy(newConfig, _uiState.value.ephemeralMode)
+        persistIdentityAsync()
         broadcastProfileRespectingPrivacy(
             targets = _uiState.value.contacts.filterNot { it.isSelfChat },
             previousConfig = oldConfig
@@ -1536,13 +1551,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             .onSuccess { contact ->
                 _uiState.update { it.copy(contacts = it.contacts + contact) }
                 persistIdentityAsync()
-                if (st.myAvatarBase64 != null || st.userAlias.isNotBlank()) {
-                    st.myPgpKeys?.let { keys ->
-                        viewModelScope.launch {
-                            messagingService.broadcastProfileUpdate(listOf(contact), keys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
-                        }
-                    }
-                }
+                broadcastProfileRespectingPrivacy(listOf(contact))
                 toast("Added ${contact.alias} to contacts 🛡️", Toast.LENGTH_SHORT)
             }
             .onFailure { err ->
@@ -1611,6 +1620,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             identityRepo.savePersistScheduledMessages(false)
             identityRepo.saveAvatarPrivacy(_uiState.value.avatarPrivacy, ephemeralMode = true)
             identityRepo.saveChatFolders(emptyList(), ephemeralMode = true)
+            identityRepo.saveQuickReactions(emptyList(), ephemeralMode = true)
+            identityRepo.saveSavedMessagesEnabled(false, ephemeralMode = true)
             viewModelScope.launch { identityRepo.wipeStorageOnly() }
         } else if (!newEphemeral) {
             persistCurrentStateSync()
@@ -2495,6 +2506,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun executePanicWipe() {
         shredCameraCacheDirectory(appContext)
+        shredPdfCacheDirectory(appContext)
         MediaExporter.purgeSharedExports(appContext)
         PushNotificationManager.clearMessageNotifications(appContext)
         messagingService.clearAllMessages()

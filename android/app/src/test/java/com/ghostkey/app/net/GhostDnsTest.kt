@@ -61,6 +61,14 @@ class GhostDnsTest {
         }
         assertTrue(onionBlocked)
 
+        var trailingDotOnionBlocked = false
+        try {
+            dns.lookup("abcdefg2345672345672345672345672345672345672345672345672.onion.")
+        } catch (_: UnknownHostException) {
+            trailingDotOnionBlocked = true
+        }
+        assertTrue(trailingDotOnionBlocked)
+
         assertArrayEquals(byteArrayOf(127, 0, 0, 1), dns.lookup("localhost")[0].address)
         assertArrayEquals(byteArrayOf(127, 0, 0, 1), dns.lookup("127.0.0.1")[0].address)
         assertEquals(16, dns.lookup("::1")[0].address.size)

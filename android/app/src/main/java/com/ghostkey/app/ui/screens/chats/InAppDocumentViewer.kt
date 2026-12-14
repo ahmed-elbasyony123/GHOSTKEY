@@ -1,5 +1,6 @@
 package com.ghostkey.app.ui.screens.chats
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
@@ -51,6 +52,7 @@ import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
+import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.MediaExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -195,7 +197,7 @@ internal fun InAppDocumentViewerOverlay(
                     fontWeight = FontWeight.Medium
                 )
             }
-            if (document is InAppDocument.TextDoc) {
+            if (document is InAppDocument.TextDoc && document.allowSave) {
                 IconButton(onClick = {
                     haptics.confirm()
                     val text = runCatching { String(document.bytes, StandardCharsets.UTF_8) }.getOrDefault("")
@@ -538,13 +540,29 @@ private fun parseDocxParagraphs(bytes: ByteArray): List<String> {
         var entry = zis.nextEntry
         while (entry != null) {
             if (entry.name.equals("word/document.xml", ignoreCase = true)) {
-                return extractXmlParagraphs(zis.readBytes(), paraTag = "p", textTag = "t")
+                val xmlBytes = GhostKeyUtils.readStreamLimited(zis, 4 * 1024 * 1024) ?: return emptyList()
+                return extractXmlParagraphs(xmlBytes, paraTag = "p", textTag = "t")
             }
             zis.closeEntry()
             entry = zis.nextEntry
         }
     }
     return emptyList()
+}
+
+fun shredPdfCacheDirectory(context: Context) {
+    runCatching {
+        val dir = File(context.cacheDir, "pdf_ram")
+        if (!dir.exists()) return
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile) {
+                GhostKeyUtils.shredAndDeleteFile(file)
+            } else {
+                file.deleteRecursively()
+            }
+        }
+        dir.delete()
+    }
 }
 
 private fun extractXmlParagraphs(xmlBytes: ByteArray, paraTag: String, textTag: String): List<String> {

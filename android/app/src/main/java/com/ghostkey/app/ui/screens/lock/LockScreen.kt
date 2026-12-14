@@ -92,13 +92,7 @@ fun LockScreen(
     fun handleDigit(digit: String) {
         if (enteredPin.length >= 8) return
         isError = false
-        val next = enteredPin + digit
-        enteredPin = next
-        if (next.length == 6 && onVerifyPin(next)) {
-            haptics.unlockSuccess()
-            unlocked = true
-            onUnlock()
-        }
+        enteredPin += digit
     }
 
     Box(

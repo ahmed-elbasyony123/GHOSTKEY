@@ -36,7 +36,9 @@ data class StoredIdentity(
     val groups: List<GroupChat> = emptyList(),
     val duressPinHash: String? = null,
     val appPinHash: String? = null,
-    val pinSaltHex: String? = null
+    val pinSaltHex: String? = null,
+    val avatarPrivacyMode: String = AvatarPrivacyMode.ALL_VERIFIED.code,
+    val avatarPrivacyDropIds: Set<String> = emptySet()
 )
 
 /**
@@ -212,6 +214,10 @@ class SecureStore(private val context: Context) {
 
         json.put("contacts", encodeContactsJson(identity.contacts))
         json.put("groups", encodeGroupsJson(identity.groups))
+        json.put("avatarPrivacyMode", identity.avatarPrivacyMode)
+        if (identity.avatarPrivacyDropIds.isNotEmpty()) {
+            json.put("avatarPrivacyDropIds", JSONArray(identity.avatarPrivacyDropIds.toList()))
+        }
         return json
     }
 
@@ -284,6 +290,17 @@ class SecureStore(private val context: Context) {
             )
         } else null
 
+        val avatarPrivacyIds = json.optJSONArray("avatarPrivacyDropIds")?.let { arr ->
+            buildSet(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    arr.optString(i, "").takeIf { it.isNotBlank() }?.let { add(it) }
+                }
+            }
+        } ?: emptySet()
+        val rawAvatarMode = json.optString("avatarPrivacyMode", "").ifBlank {
+            AvatarPrivacyMode.ALL_VERIFIED.code
+        }
+
         return StoredIdentity(
             mine = mine,
             peer = peer,
@@ -296,7 +313,9 @@ class SecureStore(private val context: Context) {
             groups = decodeGroupsJson(json.optJSONArray("groups")),
             duressPinHash = json.optString("duressPinHash", null)?.ifBlank { null },
             appPinHash = json.optString("appPinHash", null)?.ifBlank { null },
-            pinSaltHex = json.optString("pinSaltHex", null)?.ifBlank { null }
+            pinSaltHex = json.optString("pinSaltHex", null)?.ifBlank { null },
+            avatarPrivacyMode = rawAvatarMode,
+            avatarPrivacyDropIds = avatarPrivacyIds
         )
     }
 

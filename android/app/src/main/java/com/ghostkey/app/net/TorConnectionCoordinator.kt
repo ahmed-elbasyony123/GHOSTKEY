@@ -46,14 +46,15 @@ internal class TorConnectionCoordinator(
     private var artiRetryCount: Int = 0
     private var latestArtiState: ArtiTorState = ArtiTorState.Idle
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkCallbackLock = Any()
     private var lastNetworkHandle: Long? = null
-    @Volatile private var networkLost: Boolean = false
+    private var networkLost: Boolean = false
     private var networkRecoveryJob: Job? = null
 
     private fun isOnionHost(rawUrl: String): Boolean {
         val clean = GhostKeyUtils.sanitizeRelayUrl(rawUrl)
         if (clean.isBlank()) return false
-        val host = runCatching { URI(clean).host?.lowercase() }.getOrNull() ?: return false
+        val host = runCatching { URI(clean).host?.trim()?.trimEnd('.')?.lowercase() }.getOrNull() ?: return false
         return host == "onion" || host.endsWith(".onion")
     }
 
@@ -292,28 +293,32 @@ internal class TorConnectionCoordinator(
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 val handle = runCatching { network.networkHandle }.getOrNull()
-                if (!networkLost && lastNetworkHandle == null) {
+                synchronized(networkCallbackLock) {
+                    if (!networkLost && lastNetworkHandle == null) {
+                        lastNetworkHandle = handle
+                        return
+                    }
+                    if (!networkLost && handle != null && handle == lastNetworkHandle) {
+                        return
+                    }
                     lastNetworkHandle = handle
-                    return
-                }
-                if (!networkLost && handle != null && handle == lastNetworkHandle) {
-                    return
-                }
-                lastNetworkHandle = handle
-                networkLost = false
-                networkRecoveryJob?.cancel()
-                networkRecoveryJob = scope.launch {
-                    delay(300L)
-                    NetworkDiagnostics.record("TorCoord", "Network changed/restored; accelerating reconnect")
-                    ensureConnectedOnResume()
+                    networkLost = false
+                    networkRecoveryJob?.cancel()
+                    networkRecoveryJob = scope.launch {
+                        delay(300L)
+                        NetworkDiagnostics.record("TorCoord", "Network changed/restored; accelerating reconnect")
+                        ensureConnectedOnResume()
+                    }
                 }
             }
 
             override fun onLost(network: Network) {
                 val handle = runCatching { network.networkHandle }.getOrNull()
-                if (lastNetworkHandle == null || handle == null || handle == lastNetworkHandle) {
-                    networkLost = true
-                    NetworkDiagnostics.record("TorCoord", "Active network lost")
+                synchronized(networkCallbackLock) {
+                    if (lastNetworkHandle == null || handle == null || handle == lastNetworkHandle) {
+                        networkLost = true
+                        NetworkDiagnostics.record("TorCoord", "Active network lost")
+                    }
                 }
             }
         }
@@ -324,8 +329,10 @@ internal class TorConnectionCoordinator(
     }
 
     fun stop() {
-        networkRecoveryJob?.cancel()
-        networkRecoveryJob = null
+        synchronized(networkCallbackLock) {
+            networkRecoveryJob?.cancel()
+            networkRecoveryJob = null
+        }
         connectivityCallback?.let { cb ->
             runCatching {
                 val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

@@ -37,8 +37,8 @@ MaintainerNotes: |-
   relay app for GhostKey. All Android/Kotlin dependencies are 100% FOSS (AndroidX, Jetpack
   Compose, Kotlin Coroutines, ZXing Core) with zero proprietary Play Services or Firebase SDKs.
 
-  When optional embedded Arti onion-service native compilation (`libarti_relay.so`) is enabled
-  via `rust/arti-mobile --features onion-service`, build requires Rust 1.92.0 with the
-  `aarch64-linux-android` target, Android NDK r27c, and the offline vendored Cargo archive
-  staged at `$HOME/.cache/ghostkey/vendor`. Without `libarti_relay.so`, Ghost Relay builds
-  purely via Gradle and operates cleanly with Orbot / Tor Bridge and Local Loopback modes.
+  `scandelete` excludes `server/` so F-Droid builds remain strictly API-only without bundling
+  pre-built Web Client assets. Embedded Arti Tor v3 Onion Service (`libarti_relay.so`) lives in
+  its own isolated `rust/arti-relay/` crate (using Rust 1.92.0, `aarch64-linux-android`, Android
+  NDK r27c); without `libarti_relay.so`, Ghost Relay builds purely via Gradle and operates
+  cleanly with Orbot / Tor Bridge and Local Loopback modes.

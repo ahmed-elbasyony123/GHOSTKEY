@@ -2584,6 +2584,7 @@ export function startApp(env) {
                     groupId: activeGroup ? activeGroup.id : undefined,
                     to: activeGroup ? activeGroup.groupDropId : currentContact?.dropId,
                     ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
+                    allowSave: false,
                     seq: nextOutgoingSeq(voiceScope)
                 };
                 await queueSend(() => sendToActiveChat(core.buildMedia(rawMime, `voice_${Date.now()}.${ext}`, bytes, opts)));

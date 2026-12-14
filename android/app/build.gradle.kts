@@ -25,6 +25,13 @@ android {
         }
     }
 
+    val requestedAbis = (project.findProperty("abiFilters") as? String)
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() }
+        ?: listOf("arm64-v8a")
+
     defaultConfig {
         applicationId = "com.ghostkey.app"
         minSdk = 26
@@ -37,7 +44,7 @@ android {
             useSupportLibrary = true
         }
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += requestedAbis
         }
     }
 

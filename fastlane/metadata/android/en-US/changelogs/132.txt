@@ -1,0 +1,3 @@
+- Protected RAM-Only media default, scheduled messages, and Verified-only profile photo privacy.
+- Custom Quick Reactions, Chat Folders, font scaling, auto-biometric unlock, and Setup Wizard.
+- Faster Tor/DoH networking, backup relay failover, and Ghost Relay Embedded Arti Tor v3 + Simple/Pro mode.

@@ -27,6 +27,7 @@ target/
 **/target/
 Cargo.lock
 !rust/arti-mobile/Cargo.lock
+!rust/arti-relay/Cargo.lock
 rust/arti-mobile/vendor/
 rust/arti-mobile/vendor.tar.gz
 

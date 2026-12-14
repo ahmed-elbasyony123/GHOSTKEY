@@ -26,12 +26,21 @@ import {
   GITHUB_RELEASES_URL,
 } from "@/lib/i18n";
 
+interface AbiAssetLink {
+  name: string;
+  url: string;
+  sizeMb: string;
+}
+
 interface ReleaseData {
   tag: string;
   publishedAt: string;
   apkUrl: string;
   apkName: string;
   apkSizeMb: string;
+  relayApkUrl?: string;
+  relayApkSizeMb?: string;
+  legacyApks: AbiAssetLink[];
   notes?: string;
 }
 
@@ -101,14 +110,45 @@ export default function DownloadPage() {
         const assets: Array<{ name: string; browser_download_url: string; size: number }> =
           Array.isArray(json.assets) ? json.assets : [];
         const apk =
+          assets.find((a) => a.name.toLowerCase() === "app-release.apk") ||
           assets.find(
-            (a) =>
-              a.name.toLowerCase().endsWith(".apk") &&
-              !a.name.toLowerCase().includes("relay")
+            (a) => {
+              const lower = a.name.toLowerCase();
+              return (
+                lower.endsWith(".apk") &&
+                !lower.includes("relay") &&
+                !lower.includes("armeabi-v7a") &&
+                !lower.includes("x86")
+              );
+            }
           ) ||
           assets.find((a) => a.name.toLowerCase().endsWith(".apk")) ||
           assets[0];
         if (!apk) throw new Error("No APK asset");
+        const relayApk =
+          assets.find((a) => a.name.toLowerCase() === "ghostrelay-arm64-v8a.apk") ||
+          assets.find((a) => {
+            const lower = a.name.toLowerCase();
+            return (
+              lower.endsWith(".apk") &&
+              lower.includes("relay") &&
+              !lower.includes("armeabi-v7a") &&
+              !lower.includes("x86")
+            );
+          });
+        const legacyApks: AbiAssetLink[] = assets
+          .filter((a) => {
+            const lower = a.name.toLowerCase();
+            return (
+              lower.endsWith(".apk") &&
+              (lower.includes("armeabi-v7a") || lower.includes("x86_64") || lower.includes("-x86.apk"))
+            );
+          })
+          .map((a) => ({
+            name: a.name,
+            url: sanitizeSafeReleaseAssetUrl(a.browser_download_url),
+            sizeMb: `${(a.size / (1024 * 1024)).toFixed(1)} MB`,
+          }));
         setRelease({
           tag: json.tag_name || "latest",
           publishedAt: json.published_at
@@ -117,6 +157,9 @@ export default function DownloadPage() {
           apkUrl: sanitizeSafeReleaseAssetUrl(apk.browser_download_url),
           apkName: apk.name,
           apkSizeMb: `${(apk.size / (1024 * 1024)).toFixed(1)} MB`,
+          relayApkUrl: relayApk ? sanitizeSafeReleaseAssetUrl(relayApk.browser_download_url) : undefined,
+          relayApkSizeMb: relayApk ? `${(relayApk.size / (1024 * 1024)).toFixed(1)} MB` : undefined,
+          legacyApks,
           notes:
             typeof json.body === "string" && json.body.trim().length > 0
               ? json.body.trim().slice(0, 260)
@@ -311,13 +354,17 @@ export default function DownloadPage() {
 
             <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
               <a
-                href={GITHUB_RELEASES_URL}
+                href={release?.relayApkUrl || GITHUB_RELEASES_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-ok/90 hover:bg-ok text-[#08131E] transition-colors"
               >
                 <Download className="w-4 h-4" />
-                <span>{t.downloadPage.ghostRelayCard.downloadBtn}</span>
+                <span>
+                  {release?.relayApkSizeMb
+                    ? `${t.downloadPage.ghostRelayCard.downloadBtn} (${release.relayApkSizeMb})`
+                    : t.downloadPage.ghostRelayCard.downloadBtn}
+                </span>
               </a>
               <Link
                 href="/docs/#ghost-relay"
@@ -372,6 +419,47 @@ export default function DownloadPage() {
             </div>
           </SpotlightCard>
         </div>
+
+        {/* Separate Legacy & Emulator ABI APKs */}
+        <RevealBlock className="rounded-3xl bg-surface border border-border p-6 sm:p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-extrabold text-text flex items-center gap-2">
+              <Package className="w-5 h-5 text-accent" />
+              <span>{t.downloadPage.legacyCard.title}</span>
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-accent-soft text-accent">
+              {t.downloadPage.legacyCard.badge}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-muted leading-relaxed">
+            {t.downloadPage.legacyCard.desc}
+          </p>
+          {release && release.legacyApks.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {release.legacyApks.map((item) => (
+                <a
+                  key={item.name}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-3 rounded-2xl bg-bg border border-border hover:border-accent px-4 py-3 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div dir="ltr" className="font-mono text-xs font-bold text-text truncate">
+                      {item.name}
+                    </div>
+                    <div dir="ltr" className="text-[11px] text-muted">
+                      {item.sizeMb}
+                    </div>
+                  </div>
+                  <Download className="w-4 h-4 text-accent shrink-0" />
+                </a>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted">{t.downloadPage.legacyCard.emptyNote}</p>
+          )}
+        </RevealBlock>
 
         {/* Build from Source & Verification */}
         <RevealBlock className="rounded-3xl bg-surface border border-border p-6 sm:p-8 space-y-4">

@@ -28,7 +28,7 @@ internal object GhostKeyUtils {
     private val PORT_DIGITS_REGEX = Regex("^\\d{1,5}$")
 
     private fun isOnionOrLoopbackHost(host: String): Boolean {
-        val h = host.trim().lowercase(Locale.US)
+        val h = host.trim().trimEnd('.').lowercase(Locale.US)
         return h == "127.0.0.1" ||
             h == "localhost" ||
             h == "::1" ||
@@ -102,6 +102,7 @@ internal object GhostKeyUtils {
         if (parsed.rawUserInfo != null || parsed.rawQuery != null || parsed.rawFragment != null) return ""
         val scheme = parsed.scheme?.lowercase(Locale.US) ?: return ""
         val host = parsed.host?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return ""
+        if (host.endsWith(".") || host.contains("..")) return ""
         val rawPath = parsed.rawPath.orEmpty()
         if (rawPath.split('/').any { it == ".." || it == "." }) return ""
 

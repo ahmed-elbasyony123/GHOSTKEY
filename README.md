@@ -6,16 +6,15 @@
 
 ## 🎯 Overview
 
-**GhostKey** is an end-to-end encrypted messaging suite designed to resist network eavesdropping, traffic inspection, and hostile relay infrastructure. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an **Embedded Tor Onion Routing Engine (Arti in Rust)** to minimize metadata exposure without requiring any external apps.
+**GhostKey** (and companion **Ghost Relay** by [Owly](https://www.owly.software)) is an end-to-end encrypted messaging suite designed to resist network eavesdropping, traffic inspection, and hostile relay infrastructure. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an **Embedded Tor Onion Routing Engine (Arti in Rust)** to minimize metadata exposure without requiring any external apps.
 
 > [!NOTE]
 > **Latest Highlights:**
-> - **Telegram-Grade UI/UX & Owly Mascot Stage:** Unified light/dark palette with translucent surface overlays and soft semantic containers, persistent **Owly** stage across onboarding & lock screens (`WAVING`, `CURIOUS`, `VERIFIED`, `LOCKED`, `SHY_PIN`, `KEYGEN`), floating `NavigationIsland` (`Chats · Profile · Settings`) with unread badges, procedural `Canvas` vector chat wallpaper, grouped bubbles with curved tails & 2–4+ media collage albums, floating date pills, scroll-to-bottom FAB, Telegram-style long-press context menu, and full `GhostModalSheet` / `GhostDialogCard` modal architecture.
-> - **Edge-to-Edge Media & Camera:** Telegram-style attachment picker with shimmer placeholders and caption composer, clickable-breadcrumb in-app File Browser with type filters, thumb-zone in-app Camera (flash, tap-to-focus ring, photo review & zero-overwrite temp shredding), and multi-media `HorizontalPager` fullscreen viewer with up/down swipe-to-dismiss, double-tap zoom, and `±5s` video seek.
-> - **In-Chat Polls, Reactions & Saved Messages:** Create and vote in signed polls (`poll` / `poll_vote`), react to messages (`reaction`) via long-press quick bar or tap-to-toggle chips across Android and Web, plus private local **Saved Messages** (Self Chat).
-> - **Quick Pair (`owly.software` App Links) & Message Requests Gate:** Zero-knowledge 5-minute invite links, compact Contact Requests review sheet with optional unverified message preview (`allowUnverifiedMessages`), Owly-branded QR Identity Pass, and optional scrambled Lock Screen keypad.
-> - **Zero-Trust Relay Hardening (Phase 1):** API-only hardened relay mode (`GK_SERVE_WEB_UI=0`), deterministic `/api/v2/relay-info` `buildSha256`, offline SHA-384 SRI Web Console bundle (`npm run build:web-bundle`) with untrusted-host warning banner, Safety Number verification & key-change alerts, `AntiReplayTracker` + signed E2EE delivery receipts (`✓✓`), multi-relay failover/split routing, and Relay Trust disclosure UI.
-> - **F-Droid status:** Inclusion metadata (`metadata/com.ghostkey.app.yml`) and Fastlane store listings are maintained in `fastlane/metadata/android/`; until listed on F-Droid, download signed APKs from [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
+> - **Hardened Tor & Network Redundancy:** Faster Arti circuit bootstrapping (`32 KiB` proxy buffers, isolated connection tokens), fail-closed DNS + Cloudflare/Quad9 DoH (`FailClosedTorDns` / `ClearnetDoHDns`, zero `Dns.SYSTEM`), unified primary + backup relay failover (`2-strike` hysteresis & parallel backup polling), fast `ConnectivityManager.NetworkCallback` handoff, HTTP/1.1 Keep-Alive on Ghost Relay, and debounced auto-connect.
+> - **Protected Media, Scheduled Messages & Profile Privacy:** Outgoing attachments default to **Protected RAM-Only** (`allowSave: false`, preventing gallery save/share/copy unless sender enables Save), optional RAM-only or Keystore-encrypted Scheduled Messages queue, and Verified-only baseline Profile Photo Privacy (`All Verified`, `Allowlist`, `Blocklist`, `Nobody` + signed `avatarClear`).
+> - **Telegram-Grade Chat UX & Onboarding:** Custom Quick Reactions bar, Custom Chat Folders, typography scaling & System Font toggle, dismissible unverified safety banner, in-chat overflow search, Auto-Biometric Unlock memory, toggleable Saved Messages, Security Primer onboarding step, and interactive Relay Setup Wizard.
+> - **Responsive Self-Hosted Web Client & Hardened Ghost Relay:** Responsive multi-section Web Client with RTL support, custom reactions/folders, protected media, and profile privacy; plus **Ghost Relay** featuring Simple/Pro modes, scheduled relay hours, embedded Tor v3 Onion Service (`rust/arti-relay/` → `libarti_relay.so`), and opt-in Web Client serving (OFF by default).
+> - **F-Droid & Legacy Device Support:** F-Droid metadata (`metadata/com.ghostkey.app.yml`, `metadata/com.ghostkey.relay.yml`) builds lean `arm64-v8a` APKs from source (`rust/arti-mobile` & `rust/arti-relay`), while CI also publishes separate signed APKs for `armeabi-v7a`, `x86_64`, and `x86` emulators on [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
 ---
 
@@ -136,16 +135,19 @@ flowchart TD
 │   │   ├── ghostkey-ui.mjs      # Rendering: bubbles, receipts, polls, media, signatures, host checks
 │   │   └── ghostkey-i18n.mjs    # Bilingual strings (EN + AR)
 │   ├── relay-checksums.json     # Deterministic SHA-256 server & Web Console checksum manifest
-│   ├── test/                    # 57 automated tests (relay, crypto, UI, QR, e2e)
+│   ├── test/                    # 60 automated tests (relay, crypto, UI, QR, e2e)
 │   ├── torrc                    # Tor v3 Onion Service config template
 │   └── package.json
 │
-├── rust/                        # Embedded Tor Engine (Arti in Rust)
-│   └── arti-mobile/
-│       ├── Cargo.toml           # arti-client (rustls + onion-service-client)
-│       ├── Cargo.lock           # Locked dependencies for reproducible/F-Droid builds
-│       ├── .cargo/config.toml   # Offline vendored crates build configuration
-│       └── src/lib.rs           # JNI bridge: bootstrap, streams, shutdown
+├── rust/                        # Embedded Tor Engines (Arti in Rust)
+│   ├── arti-mobile/             # :app Tor SOCKS5 client engine (libarti_mobile.so)
+│   │   ├── Cargo.toml           # arti-client (rustls + onion-service-client)
+│   │   ├── Cargo.lock           # Locked dependencies for reproducible/F-Droid builds
+│   │   ├── .cargo/config.toml   # Offline vendored crates build configuration
+│   │   └── src/lib.rs           # JNI bridge: bootstrap, streams, shutdown
+│   └── arti-relay/              # :ghost-relay Tor v3 Onion Service engine (libarti_relay.so)
+│       ├── Cargo.toml           # arti-client + tor-hsservice (onion-service-service)
+│       └── src/lib.rs           # JNI bridge: hidden service, ephemeral keystore, streams
 │
 ├── android/                     # Native Android App (Kotlin + Jetpack Compose)
 │   ├── app/src/main/java/com/ghostkey/app/
@@ -184,8 +186,8 @@ flowchart TD
 │   │       ├── components/             # OwlyMascot, MessageBubble (tails & albums), AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad (LTR-locked + scramble)
 │   │       ├── theme/                  # Light/Dark GhostKeyPalette, frosted overlays, GhostSpacing & TabularMono
 │   │       └── strings/Strings.kt      # 100% bilingual EN + AR (RTL) strings
-│   ├── app/src/test/                   # 11 Kotlin test suites
-│   ├── ghost-relay/                    # Companion Android App (com.ghostkey.relay): RAM-only Wire v2 loopback HTTP/WS server + Owly UI + 3 Kotlin test suites
+│   ├── app/src/test/                   # 16 Kotlin test suites
+│   ├── ghost-relay/                    # Companion Android App (com.ghostkey.relay): RAM-only Wire v2 loopback HTTP/WS server + Embedded Arti HS + 4 Kotlin test suites
 │   └── build.gradle.kts                # Release signing + CI versionCode injection
 │
 ├── website/                     # owly.software (Next.js 15 bilingual EN/AR landing, #pair & #relay handlers, Security Labs)
@@ -212,7 +214,7 @@ docker compose up -d && docker compose logs -f ghostkey-relay
 # Or run locally for development & tests:
 cd server
 npm install
-npm test                  # Runs 57 automated unit, integration, QR & e2e tests
+npm test                  # Runs 60 automated unit, integration, QR & e2e tests
 npm run build:web-bundle  # Outputs standalone SRI-pinned Web Console to dist-web/ & relay-checksums.json
 GK_SERVE_WEB_UI=0 npm start  # Recommended hardened relay: API-only (or omit env var for dev API + Web Console on 127.0.0.1:8765)
 ```
@@ -287,15 +289,15 @@ flowchart LR
 ### APK Build & Release (GitHub Actions)
 Every push to `main` automatically:
 1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
-2. Builds Arti Tor engine (Rust → `libarti_mobile.so` for arm64-v8a, cached)
-3. Runs Kotlin unit tests (10 test suites: crypto, anti-replay, wire format, polls, reactions, contacts, mesh, utils, rendezvous, localization)
+2. Builds Arti Tor engines (`libarti_mobile.so` & `libarti_relay.so` for primary `arm64-v8a`, cached; plus separate `build-legacy-abis` matrix for `armeabi-v7a`, `x86_64`, and `x86` emulators on `main`)
+3. Runs Kotlin unit tests (16 `:app` suites + 4 `:ghost-relay` suites)
 4. Decodes the release keystore from GitHub Secrets
-5. Builds R8-shrunk release APK signed with a **stable RSA-4096 keystore**
-6. Auto-increments patch version / `versionCode` and publishes a GitHub Release
+5. Builds R8-shrunk release APKs signed with a **stable RSA-4096 keystore**
+6. Auto-increments patch version / `versionCode` and publishes primary (`app-release.apk`, `GhostRelay-arm64-v8a.apk`) + legacy/emulator APKs on GitHub Releases
 
 ### Server Auto-Deploy
 Every push to `main` that changes `server/`:
-1. Runs 49 server tests (relay, crypto, web console, e2e)
+1. Runs 60 server tests (relay, crypto, web console, e2e)
 2. Syncs files to the production Tor onion host via SSH/rsync
 3. Installs production dependencies and restarts the relay service
 4. Verifies the relay is healthy (`/api/v2/ping`)
@@ -309,7 +311,7 @@ All messages use a unified JSON envelope with version tagging, optional monotoni
 | Type | Description |
 |:---|:---|
 | `text` | Encrypted text message with optional TTL (disappearing) and reply |
-| `media` | Image, video, file, or Opus audio attachment (Base64, up to 15 MB raw) |
+| `media` | Image, video, file, or Opus audio attachment (`allowSave` protected RAM-only default, up to 15 MB raw) |
 | `poll` | Encrypted poll question with 2–10 options |
 | `poll_vote` | Signed poll vote linked to `pollId` and `optionId` |
 | `reaction` | Encrypted emoji reaction toggle on a message (`targetMsgId`, `emoji`) |
@@ -317,7 +319,7 @@ All messages use a unified JSON envelope with version tagging, optional monotoni
 | `group_invite` | Group invitation (`groupDropId`, `sharedKey`, optional member roster) |
 | `group_control` | Key rotation (`key_rotate`) or leave notifications |
 | `introduction` | Third-party contact introduction with safety code |
-| `profile_update` | Alias, avatar (capped at 64 KB), and contact request policy updates |
+| `profile_update` | Alias, avatar (capped at 64 KB) / signed `avatarClear`, and contact request policy updates |
 | `clear_chat` | Bilateral chat wipe for both sender and receiver |
 | `contact_request` | Signed pairing request with public key, alias, dropId, fingerprint |
 
@@ -348,7 +350,7 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 | **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
 | **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity (mitigable via optional backup/split routing). |
-| **Testing** | ✅ 49/49 Server + 10 Android test suites | Automated CI on every push. |
+| **Testing** | ✅ 60/60 Server + 16 `:app` + 4 `:ghost-relay` Kotlin test suites | Automated CI on every push. |
 
 ---
 

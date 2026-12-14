@@ -35,17 +35,37 @@ val relayBuildSha256 = computeRelayServerBuildSha256(
     file("src/main/java/com/ghostkey/relay/server")
 )
 
+val webUiAssetNames = listOf(
+    "index.html",
+    "app.css",
+    "app.js",
+    "ghostkey-core.mjs",
+    "ghostkey-ui.mjs",
+    "ghostkey-i18n.mjs",
+    "openpgp.min.js"
+)
+
+fun computeWebUiSha256(publicDir: java.io.File): String {
+    if (!publicDir.exists()) return ""
+    val files = webUiAssetNames.map { java.io.File(publicDir, it) }.filter { it.isFile }
+    if (files.size != webUiAssetNames.size) return ""
+    val digest = MessageDigest.getInstance("SHA-256")
+    for (file in files.sortedBy { it.name }) {
+        digest.update(file.name.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        digest.update(file.readBytes())
+        digest.update(0.toByte())
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+val webPublicDir = rootProject.file("../server/public")
+val relayWebUiSha256 = computeWebUiSha256(webPublicDir)
+
 val syncWebUiAssets by tasks.registering(Sync::class) {
-    from(rootProject.file("../server/public")) {
-        include(
-            "index.html",
-            "app.css",
-            "app.js",
-            "ghostkey-core.mjs",
-            "ghostkey-ui.mjs",
-            "ghostkey-i18n.mjs",
-            "openpgp.min.js"
-        )
+    onlyIf { webPublicDir.exists() }
+    from(webPublicDir) {
+        include(*webUiAssetNames.toTypedArray())
     }
     into(layout.buildDirectory.dir("generated/webui-assets/webui"))
 }
@@ -77,6 +97,13 @@ android {
         }
     }
 
+    val requestedAbis = (project.findProperty("abiFilters") as? String)
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() }
+        ?: listOf("arm64-v8a")
+
     defaultConfig {
         applicationId = "com.ghostkey.relay"
         minSdk = 26
@@ -85,13 +112,14 @@ android {
         versionName = ciVersionName
 
         buildConfigField("String", "RELAY_BUILD_SHA256", "\"$relayBuildSha256\"")
+        buildConfigField("String", "RELAY_WEB_UI_SHA256", "\"$relayWebUiSha256\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += requestedAbis
         }
     }
 

@@ -353,7 +353,8 @@ class RelayForegroundService : Service() {
         return RelayConfig(
             maxTotalBytes = safeQuarterHeap,
             webUiEnabled = webUiEnabled,
-            buildSha256 = BuildConfig.RELAY_BUILD_SHA256
+            buildSha256 = BuildConfig.RELAY_BUILD_SHA256,
+            webUiSha256 = BuildConfig.RELAY_WEB_UI_SHA256
         )
     }
 

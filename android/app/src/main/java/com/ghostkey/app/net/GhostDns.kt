@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  */
 internal object GhostDns {
     fun isOnionHost(hostname: String): Boolean {
-        val h = hostname.trim()
+        val h = hostname.trim().trimEnd('.')
         return h.equals("onion", ignoreCase = true) || h.endsWith(".onion", ignoreCase = true)
     }
 

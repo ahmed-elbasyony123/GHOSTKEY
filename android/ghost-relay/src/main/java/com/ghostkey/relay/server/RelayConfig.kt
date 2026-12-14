@@ -49,7 +49,8 @@ data class RelayConfig(
     val maxHeaderLines: Int = 64,
     val maxConcurrentHttpConnections: Int = 64,
     val webUiEnabled: Boolean = false,
-    val buildSha256: String = DEFAULT_BUILD_SHA256
+    val buildSha256: String = DEFAULT_BUILD_SHA256,
+    val webUiSha256: String = ""
 ) {
     val maxUnclaimedBytes: Long
         get() = (maxTotalBytes * maxUnclaimedBytesRatio).toLong()

@@ -538,12 +538,13 @@ class LoopbackRelayServerTest {
 
     @Test
     fun webUiEnabled_servesAllowlistedAssetsWithCspAndBlocksTraversal() {
+        val fakeWebSha = "b".repeat(64)
         val fakeAssets = mapOf(
             "index.html" to "<!doctype html><title>GhostKey</title>".toByteArray(Charsets.UTF_8),
             "ghostkey-core.mjs" to "export const ok = true;\n".toByteArray(Charsets.UTF_8)
         )
         val webServer = LoopbackRelayServer(
-            config = RelayConfig(port = 0, webUiEnabled = true),
+            config = RelayConfig(port = 0, webUiEnabled = true, webUiSha256 = fakeWebSha),
             allowEphemeralFallback = false,
             webUiAssetProvider = { name -> fakeAssets[name] }
         )
@@ -570,7 +571,9 @@ class LoopbackRelayServerTest {
 
             val info = webRequest("GET", "/api/v2/relay-info")
             assertEquals(200, info.status)
-            assertTrue(JSONObject(info.body).getBoolean("webUiEnabled"))
+            val infoJson = JSONObject(info.body)
+            assertTrue(infoJson.getBoolean("webUiEnabled"))
+            assertEquals(fakeWebSha, infoJson.getString("webUiSha256"))
 
             val root = webRequest("GET", "/")
             assertEquals(200, root.status)
@@ -592,6 +595,33 @@ class LoopbackRelayServerTest {
             assertEquals(404, webRequest("GET", "/../etc/passwd").status)
             assertEquals(404, webRequest("GET", "/package.json").status)
             assertEquals(405, webRequest("POST", "/").status)
+
+            // HEAD with Content-Length must be rejected cleanly with 400 (no keep-alive desync)
+            Socket("127.0.0.1", webPort).use { sock ->
+                sock.soTimeout = 3_000
+                val out = sock.getOutputStream()
+                val req = "HEAD / HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$webPort\r\n" +
+                    "Content-Length: 5\r\n\r\nhello"
+                out.write(req.toByteArray(Charsets.ISO_8859_1))
+                out.flush()
+                val headers = readHeaderBlock(BufferedInputStream(sock.getInputStream()))
+                assertTrue("Expected 400 but got: ${headers.first()}", headers.first().contains("400"))
+            }
+
+            // Duplicate Sec-Fetch-Site headers containing cross-site must still be blocked with 403
+            Socket("127.0.0.1", webPort).use { sock ->
+                sock.soTimeout = 3_000
+                val out = sock.getOutputStream()
+                val req = "GET /api/v2/ping HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$webPort\r\n" +
+                    "Sec-Fetch-Site: same-origin\r\n" +
+                    "Sec-Fetch-Site: cross-site\r\n\r\n"
+                out.write(req.toByteArray(Charsets.ISO_8859_1))
+                out.flush()
+                val headers = readHeaderBlock(BufferedInputStream(sock.getInputStream()))
+                assertTrue("Expected 403 but got: ${headers.first()}", headers.first().contains("403"))
+            }
         } finally {
             webServer.stop(wipeStore = true)
         }

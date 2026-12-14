@@ -135,11 +135,33 @@ class TorRelayClient(
         return useTorProxy || isOnionUrl(clean)
     }
 
-    @Volatile private var httpClientTorActive: Boolean =
-        GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl).let { clean ->
-            clean.isBlank() || (!isLoopbackUrl(clean) && (useTorProxy || isOnionUrl(clean)))
+    private data class ClientState(
+        val torActive: Boolean,
+        val client: OkHttpClient
+    )
+
+    private val clientLock = Any()
+
+    @Volatile
+    private var clientState: ClientState = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl).let { clean ->
+        val initialTor = clean.isBlank() || (!isLoopbackUrl(clean) && (useTorProxy || isOnionUrl(clean)))
+        ClientState(initialTor, buildOkHttpClient(initialTor))
+    }
+
+    private fun swapClientIfNeeded(effectiveTor: Boolean, forceRebuild: Boolean = false) {
+        val oldClient = synchronized(clientLock) {
+            if (!forceRebuild && clientState.torActive == effectiveTor) {
+                null
+            } else {
+                val prev = clientState.client
+                clientState = ClientState(effectiveTor, buildOkHttpClient(effectiveTor))
+                prev
+            }
         }
-    @Volatile private var httpClient: OkHttpClient = buildOkHttpClient(httpClientTorActive)
+        if (oldClient != null) {
+            closeHttpClient(oldClient, shutdownExecutor = false)
+        }
+    }
 
     private var currentWebSocket: WebSocket? = null
     private val socketGeneration = AtomicInteger(0)
@@ -227,12 +249,13 @@ class TorRelayClient(
         val configured = listOf(cleanUrl, cleanBackup).filter { it.isNotBlank() }
         val allLoopback = configured.isNotEmpty() && configured.all { isLoopbackUrl(it) }
         val effectiveTor = isOnionUrl(cleanUrl) || isOnionUrl(cleanBackup) || (useTor && !allLoopback)
+        val snapshot = clientState
         if (
             cleanUrl == serverBaseUrl &&
             cleanBackup == backupServerBaseUrl &&
             splitRouting == splitRoutingEnabled &&
             effectiveTor == useTorProxy &&
-            effectiveTor == httpClientTorActive &&
+            effectiveTor == snapshot.torActive &&
             socksHost == torSocksHost &&
             socksPort == torSocksPort
         ) {
@@ -241,7 +264,7 @@ class TorRelayClient(
         val primaryOrTorChanged = cleanUrl != serverBaseUrl ||
             cleanBackup != backupServerBaseUrl ||
             effectiveTor != useTorProxy ||
-            effectiveTor != httpClientTorActive ||
+            effectiveTor != snapshot.torActive ||
             socksHost != torSocksHost ||
             socksPort != torSocksPort
 
@@ -250,13 +273,11 @@ class TorRelayClient(
         splitRoutingEnabled = splitRouting
         activeRelayUrl = cleanUrl.ifBlank { cleanBackup }
         useTorProxy = effectiveTor
+        val socksChanged = socksHost != torSocksHost || socksPort != torSocksPort
         torSocksHost = socksHost
         torSocksPort = socksPort
         if (primaryOrTorChanged) {
-            val oldClient = httpClient
-            httpClientTorActive = effectiveTor
-            httpClient = buildOkHttpClient(effectiveTor)
-            closeHttpClient(oldClient, shutdownExecutor = false)
+            swapClientIfNeeded(effectiveTor, forceRebuild = socksChanged || effectiveTor != snapshot.torActive)
 
             if (isSubscribed) {
                 authFailed = false
@@ -280,8 +301,9 @@ class TorRelayClient(
 
     private fun clientFor(baseUrl: String): Pair<OkHttpClient, Boolean> {
         val needsTor = needsTorFor(baseUrl)
-        return if (needsTor == httpClientTorActive) {
-            httpClient to false
+        val snapshot = clientState
+        return if (needsTor == snapshot.torActive) {
+            snapshot.client to false
         } else {
             buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false) to true
         }
@@ -330,8 +352,9 @@ class TorRelayClient(
                 return@withContext Result.failure(IllegalArgumentException("Invalid or insecure relay URL"))
             }
             val needsTor = needsTorFor(cleanUrl)
-            val (client, shouldClose) = if (needsTor == httpClientTorActive) {
-                httpClient.newBuilder().readTimeout(25L, TimeUnit.SECONDS).build() to false
+            val snapshot = clientState
+            val (client, shouldClose) = if (needsTor == snapshot.torActive) {
+                snapshot.client.newBuilder().readTimeout(25L, TimeUnit.SECONDS).build() to false
             } else {
                 buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false) to true
             }
@@ -375,8 +398,9 @@ class TorRelayClient(
                 return@withContext Result.failure(IllegalArgumentException("Relay URL is empty"))
             }
             val needsTor = needsTorFor(cleanUrl)
-            val (client, shouldClose) = if (needsTor == httpClientTorActive) {
-                httpClient.newBuilder().readTimeout(25L, TimeUnit.SECONDS).build() to false
+            val snapshot = clientState
+            val (client, shouldClose) = if (needsTor == snapshot.torActive) {
+                snapshot.client.newBuilder().readTimeout(25L, TimeUnit.SECONDS).build() to false
             } else {
                 buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false) to true
             }
@@ -776,14 +800,14 @@ class TorRelayClient(
         primaryRecoveryJob = null
         closeSocketOnly()
         try {
-            httpClient.connectionPool.evictAll()
+            clientState.client.connectionPool.evictAll()
         } catch (_: Exception) {}
     }
 
     /** Permanently release the HTTP thread pool and coroutine scope on ViewModel teardown. */
     fun close() {
         wipe()
-        closeHttpClient(httpClient, shutdownExecutor = true)
+        closeHttpClient(clientState.client, shutdownExecutor = true)
         scope.cancel()
     }
 
@@ -842,12 +866,8 @@ class TorRelayClient(
         }
 
         val effectiveTorForSocket = needsTorFor(targetBaseUrl)
-        if (effectiveTorForSocket != httpClientTorActive) {
-            val oldClient = httpClient
-            httpClientTorActive = effectiveTorForSocket
-            httpClient = buildOkHttpClient(effectiveTorForSocket)
-            closeHttpClient(oldClient, shutdownExecutor = false)
-        }
+        swapClientIfNeeded(effectiveTorForSocket)
+        val activeClient = clientState.client
         emit(if (effectiveTorForSocket) RelayStatus.BUILDING_CIRCUIT else RelayStatus.DISCONNECTED)
 
         val generation = socketGeneration.incrementAndGet()
@@ -875,7 +895,7 @@ class TorRelayClient(
                 scheduleReconnect()
             }
         }
-        currentWebSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
+        currentWebSocket = activeClient.newWebSocket(request, object : WebSocketListener() {
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val snapshotSubs: List<Pair<String, String>>

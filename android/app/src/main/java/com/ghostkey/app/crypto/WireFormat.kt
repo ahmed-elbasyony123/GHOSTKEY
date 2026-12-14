@@ -169,7 +169,7 @@ object WireFormat {
         put("mimeType", mimeType)
         put("filename", sanitizeFilename(filename))
         put("data", Base64.getEncoder().encodeToString(bytes))
-        if (allowSave) put("allowSave", true)
+        put("allowSave", allowSave)
     }
 
     fun buildPoll(

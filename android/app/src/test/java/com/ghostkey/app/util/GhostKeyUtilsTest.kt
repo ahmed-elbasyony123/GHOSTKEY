@@ -43,6 +43,8 @@ class GhostKeyUtilsTest {
         assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://relay.example.com/?q=1"))
         assertEquals("", GhostKeyUtils.sanitizeRelayUrl("http://10.0.2.2:8765"))
         assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://0.0.0.0:8443"))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://abc123.onion."))
+        assertEquals("", GhostKeyUtils.sanitizeRelayUrl("https://relay..example.com"))
         assertEquals("http://[::1]:8765", GhostKeyUtils.sanitizeRelayUrl("[::1]:8765/"))
         assertEquals(4, GhostKeyUtils.calculateInSampleSize(4000, 3000, 1024))
     }
