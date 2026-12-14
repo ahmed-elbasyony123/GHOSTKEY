@@ -389,3 +389,24 @@ test('wire v2 seq, delivery receipt round-trip, and AntiReplayTracker replay/gap
     assert.equal(bigJump.accepted, true);
     assert.ok(ovTracker.totalGaps('direct:alice', 'alice') <= Number.MAX_SAFE_INTEGER);
 });
+
+test('buildMedia allowSave and buildProfileUpdate avatarClear round-trip safely', () => {
+    const mediaProtected = core.parseWire(core.buildMedia('image/png', 'secret.png', new Uint8Array([1, 2, 3]), { allowSave: false }));
+    assert.equal(mediaProtected.type, 'media');
+    assert.equal(mediaProtected.allowSave, false);
+
+    const mediaAllowed = core.parseWire(core.buildMedia('image/png', 'ok.png', new Uint8Array([1, 2, 3]), { allowSave: true }));
+    assert.equal(mediaAllowed.type, 'media');
+    assert.equal(mediaAllowed.allowSave, true);
+
+    const clearProfile = core.parseWire(core.buildProfileUpdate({
+        profileAlias: 'Alice',
+        avatarBase64: 'AAAA',
+        avatarHash: '0123456789abcdef',
+        avatarClear: true
+    }));
+    assert.equal(clearProfile.type, 'profile_update');
+    assert.equal(clearProfile.avatarClear, true);
+    assert.equal(clearProfile.avatarBase64, null);
+    assert.equal(clearProfile.avatarHash, null);
+});

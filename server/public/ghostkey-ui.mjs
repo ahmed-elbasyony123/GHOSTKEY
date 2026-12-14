@@ -278,18 +278,28 @@ function el(doc, tag, className, text) {
     return node;
 }
 
-function renderMedia(doc, payload, ctx) {
+function renderMedia(doc, payload, ctx, isOutgoing = false) {
     const wrap = el(doc, 'div', 'media');
     const filename = String(payload.filename || 'file');
     const mime = String(payload.mimeType || 'application/octet-stream');
+    const isProtectedRamOnly = !isOutgoing && payload.allowSave === false;
 
     if (isInlineImageType(mime) && isValidBase64(payload.data)) {
         const img = doc.createElement('img');
-        img.className = 'media-image';
+        img.className = 'media-image' + (isProtectedRamOnly ? ' protected-media' : '');
         img.alt = filename;
         img.src = `data:${mime.trim().toLowerCase()};base64,${payload.data}`;
+        if (isProtectedRamOnly) {
+            img.draggable = false;
+            img.addEventListener('contextmenu', (e) => e.preventDefault());
+        }
         wrap.appendChild(img);
-        wrap.appendChild(el(doc, 'div', 'media-name', filename));
+        const caption = el(doc, 'div', 'media-name-row');
+        caption.appendChild(el(doc, 'span', 'media-name', filename));
+        if (isProtectedRamOnly) {
+            caption.appendChild(el(doc, 'span', 'protected-media-badge', ctx.strings?.mediaProtectedBadge || 'RAM-Only'));
+        }
+        wrap.appendChild(caption);
         return wrap;
     }
 
@@ -305,15 +315,27 @@ function renderMedia(doc, payload, ctx) {
         const audio = doc.createElement('audio');
         audio.className = 'media-audio';
         audio.controls = true;
+        if (isProtectedRamOnly && 'controlsList' in audio) {
+            audio.setAttribute('controlsList', 'nodownload');
+        }
         audio.src = ctx.createObjectUrl(bytes, mime.trim().toLowerCase());
         const label = filename.startsWith('voice_') ? `Voice note (${filename})` : filename;
         wrap.appendChild(el(doc, 'div', 'media-name', label));
         wrap.appendChild(audio);
+        if (isProtectedRamOnly) {
+            wrap.appendChild(el(doc, 'span', 'protected-media-badge', ctx.strings?.mediaProtectedBadge || 'RAM-Only'));
+        }
         return wrap;
     }
 
-    const card = el(doc, 'div', 'file-card');
+    const card = el(doc, 'div', 'file-card' + (isProtectedRamOnly ? ' protected' : ''));
     card.appendChild(el(doc, 'span', 'file-name', filename));
+    if (isProtectedRamOnly) {
+        card.appendChild(el(doc, 'span', 'protected-media-badge', ctx.strings?.mediaProtectedBadge || 'RAM-Only'));
+        wrap.appendChild(card);
+        wrap.appendChild(el(doc, 'div', 'media-name', ctx.strings?.mediaProtectedFileHint || 'Protected RAM-only view · saving disabled by sender'));
+        return wrap;
+    }
     const link = doc.createElement('a');
     link.className = 'btn small';
     link.textContent = 'SAVE';
@@ -574,7 +596,7 @@ export function renderBubble(doc, msg, ctx) {
     } else if (msg.unsupportedWire) {
         bubble.appendChild(el(doc, 'p', 'text warn', 'This message is not supported on this version of GhostKey.'));
     } else if (msg.payload && msg.payload.type === 'media') {
-        bubble.appendChild(renderMedia(doc, msg.payload, ctx));
+        bubble.appendChild(renderMedia(doc, msg.payload, ctx, Boolean(msg.isOutgoing)));
     } else if (msg.payload && msg.payload.type === 'poll') {
         bubble.appendChild(renderPollCard(doc, msg, msg.payload, ctx));
     } else if (msg.payload && (msg.payload.type === 'poll_vote' || msg.payload.type === 'reaction')) {
@@ -606,11 +628,16 @@ export function renderBubble(doc, msg, ctx) {
     if (!msg.failed && !msg.unsupportedWire && typeof ctx.onReact === 'function') {
         const picker = el(doc, 'span', 'reaction-quick-row');
         const myEmoji = reactions.find((r) => r.reactedByMe)?.emoji || null;
-        for (const emoji of QUICK_REACTIONS.slice(0, 5)) {
-            const qBtn = el(doc, 'button', 'reaction-quick-btn' + (myEmoji === emoji ? ' active' : ''), emoji);
+        const quickList = Array.isArray(ctx.quickReactions) && ctx.quickReactions.length > 0
+            ? ctx.quickReactions.slice(0, 12)
+            : QUICK_REACTIONS.slice(0, 5);
+        for (const emoji of quickList) {
+            const cleanEmoji = String(emoji || '').trim();
+            if (!cleanEmoji) continue;
+            const qBtn = el(doc, 'button', 'reaction-quick-btn' + (myEmoji === cleanEmoji ? ' active' : ''), cleanEmoji);
             qBtn.type = 'button';
-            qBtn.title = `React ${emoji}`;
-            qBtn.addEventListener('click', () => ctx.onReact(msg, emoji));
+            qBtn.title = `React ${cleanEmoji}`;
+            qBtn.addEventListener('click', () => ctx.onReact(msg, cleanEmoji));
             picker.appendChild(qBtn);
         }
         foot.appendChild(picker);

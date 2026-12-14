@@ -835,11 +835,13 @@ export function createCore(openpgp, options = {}) {
     }
 
     function buildMedia(mimeType, filename, bytes, opts = {}) {
-        return buildEnvelope('media', opts, {
+        const extra = {
             mimeType: String(mimeType || 'application/octet-stream'),
             filename: String(filename || 'file'),
             data: bytesToBase64(bytes)
-        });
+        };
+        if (typeof opts.allowSave === 'boolean') extra.allowSave = opts.allowSave;
+        return buildEnvelope('media', opts, extra);
     }
 
     function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, senderAlias, ttlSeconds, msgId, to, seq }) {
@@ -863,11 +865,15 @@ export function createCore(openpgp, options = {}) {
         return buildEnvelope('introduction', { senderAlias, ttlSeconds, msgId, to, seq }, extra);
     }
 
-    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, contactPolicy, policyForDropId, senderAlias, msgId, to, seq }) {
+    function buildProfileUpdate({ profileAlias, avatarBase64, avatarHash, avatarClear, contactPolicy, policyForDropId, senderAlias, msgId, to, seq }) {
         const extra = {};
         if (profileAlias && String(profileAlias).trim()) extra.profileAlias = sanitizeAlias(profileAlias);
-        if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
-        if (avatarBase64 && String(avatarBase64).trim()) extra.avatarData = String(avatarBase64).trim();
+        if (avatarClear === true) {
+            extra.avatarClear = true;
+        } else {
+            if (avatarHash && String(avatarHash).trim()) extra.avatarHash = String(avatarHash).trim().toLowerCase();
+            if (avatarBase64 && String(avatarBase64).trim()) extra.avatarData = String(avatarBase64).trim();
+        }
         if (contactPolicy) {
             if (!['allow', 'deny', 'accepted'].includes(contactPolicy) || !isValidHex32(policyForDropId)) {
                 throw new Error('Invalid contact policy');
@@ -1043,6 +1049,7 @@ export function createCore(openpgp, options = {}) {
                     mimeType: optSafeString(obj, 'mimeType') || 'application/octet-stream',
                     filename,
                     data: obj.data,
+                    allowSave: typeof obj.allowSave === 'boolean' ? obj.allowSave : undefined,
                     ...common
                 };
             }
@@ -1124,11 +1131,13 @@ export function createCore(openpgp, options = {}) {
                     try { decoded = base64ToBytes(avatarBase64); } catch (_) { return null; }
                     if (decoded.length > MAX_AVATAR_DECODED_BYTES) return null;
                 }
+                const avatarClear = obj.avatarClear === true;
                 return {
                     type: 'profile_update',
                     profileAlias: profileAlias ? sanitizeAlias(profileAlias) : null,
-                    avatarHash,
-                    avatarBase64,
+                    avatarHash: avatarClear ? null : avatarHash,
+                    avatarBase64: avatarClear ? null : avatarBase64,
+                    avatarClear,
                     contactPolicy,
                     policyForDropId,
                     ...common

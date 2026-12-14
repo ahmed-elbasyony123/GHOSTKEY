@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { getMessageReactions, getPollResults, renderBubble, renderDeliveryStatus, shouldWarnUntrustedWebHost, parseRelayImportInput, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
+import { STRINGS } from '../public/ghostkey-i18n.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const doc = dom.window.document;
@@ -266,4 +267,38 @@ test('parseRelayImportInput matches GhostKey & Ghost Relay deep links, owly univ
     assert.equal(parseRelayImportInput('http://127.0.0.1.attacker.com:8765'), null);
     assert.equal(parseRelayImportInput('http://localhost.evil.com:8765'), null);
     assert.equal(parseRelayImportInput('http://[::ffff:127.0.0.1]:8765'), null);
+});
+
+test('protected media (allowSave: false) suppresses download links and custom quick reactions render safely', () => {
+    const node = renderBubble(doc, {
+        ...base,
+        isOutgoing: false,
+        payload: {
+            type: 'media',
+            filename: 'secret.pdf',
+            mimeType: 'application/pdf',
+            data: Buffer.from('%PDF-1.4').toString('base64'),
+            allowSave: false
+        }
+    }, {
+        ...ctx,
+        quickReactions: ['🫡', '🔥', '<img src=x onerror=alert(1)>'],
+        onReact: () => {}
+    });
+    assertNoActiveContent(node);
+    assert.equal(node.querySelector('a'), null);
+    assert.ok(node.querySelector('.protected-media-badge'));
+
+    const quickBtns = Array.from(node.querySelectorAll('.reaction-quick-btn')).map((b) => b.textContent);
+    assert.deepEqual(quickBtns, ['🫡', '🔥', '<img src=x onerror=alert(1)>']);
+});
+
+test('ghostkey-i18n.mjs maintains 100% EN/AR key parity', () => {
+    const enKeys = Object.keys(STRINGS.en).sort();
+    const arKeys = Object.keys(STRINGS.ar).sort();
+    assert.deepEqual(enKeys, arKeys);
+    for (const k of enKeys) {
+        assert.ok(typeof STRINGS.en[k] === 'string' && STRINGS.en[k].length > 0, `en.${k}`);
+        assert.ok(typeof STRINGS.ar[k] === 'string' && STRINGS.ar[k].length > 0, `ar.${k}`);
+    }
 });

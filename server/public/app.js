@@ -4,7 +4,7 @@
 // bilingual EN/AR (RTL/LTR), and Light/Dark themes.
 
 import { createCore } from './ghostkey-core.mjs';
-import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload, shouldWarnUntrustedWebHost, parseRelayImportInput } from './ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload, shouldWarnUntrustedWebHost, parseRelayImportInput, QUICK_REACTIONS } from './ghostkey-ui.mjs';
 import { getStrings } from './ghostkey-i18n.mjs';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -54,6 +54,20 @@ export function startApp(env) {
         ttlSeconds: 0,
         theme: 'light',
         lang: 'en',
+        activeNav: 'chats',
+        fontSize: 'default',
+        useSystemFont: false,
+        quickReactions: [...QUICK_REACTIONS],
+        savedMessagesVisible: false,
+        avatarPrivacyMode: 'all_verified',
+        chatFolders: [],
+        activeFolder: 'all',
+        editingFolderId: null,
+        chatListSearch: '',
+        inChatSearchOpen: false,
+        inChatSearchQuery: '',
+        dismissedVerifyBannerIds: new Set(),
+        scheduledMessages: [],
         logsCollapsed: false,
         privacyShield: true,
         e2eeReceiptsEnabled: true,
@@ -135,6 +149,31 @@ export function startApp(env) {
         box.scrollTop = box.scrollHeight;
     }
 
+    function switchNav(section) {
+        const next = ['chats', 'identity', 'settings', 'logs'].includes(section) ? section : 'chats';
+        state.activeNav = next;
+        for (const key of ['chats', 'identity', 'settings', 'logs']) {
+            const tab = $(`nav-tab-${key}`);
+            if (tab) {
+                const active = key === next;
+                tab.classList.toggle('active', active);
+                tab.setAttribute('aria-selected', active ? 'true' : 'false');
+            }
+        }
+        if (next === 'logs') {
+            doc.body?.classList?.add('mobile-logs-open');
+            doc.body?.classList?.remove('mobile-chat-open');
+            return;
+        }
+        doc.body?.classList?.remove('mobile-logs-open');
+        if (next !== 'chats') {
+            doc.body?.classList?.remove('mobile-chat-open');
+        }
+        for (const panelId of ['chats', 'identity', 'settings']) {
+            $(`panel-${panelId}`)?.classList.toggle('active', panelId === next);
+        }
+    }
+
     function applyThemeAndLang() {
         const s = getStrings(state.lang);
         const root = doc.documentElement;
@@ -142,14 +181,70 @@ export function startApp(env) {
             root.setAttribute('data-theme', state.theme);
             root.setAttribute('lang', state.lang);
             root.setAttribute('dir', s.dir);
+            root.setAttribute('data-font-size', state.fontSize || 'default');
+            root.setAttribute('data-system-font', state.useSystemFont ? 'true' : 'false');
         }
+        if ($('nav-tab-chats-label')) $('nav-tab-chats-label').textContent = s.navChats;
+        if ($('nav-tab-identity-label')) $('nav-tab-identity-label').textContent = s.navIdentity;
+        if ($('nav-tab-settings-label')) $('nav-tab-settings-label').textContent = s.navSettings;
+        if ($('nav-tab-logs-label')) $('nav-tab-logs-label').textContent = s.navLogs;
+        if ($('mobile-back-btn')) $('mobile-back-btn').textContent = s.mobileBackBtn;
         if ($('theme-btn')) $('theme-btn').textContent = state.theme === 'dark' ? s.themeLight : s.themeDark;
         if ($('lang-btn')) $('lang-btn').textContent = state.lang === 'ar' ? 'EN' : 'AR';
         if ($('panic-btn')) $('panic-btn').textContent = s.wipe;
         if ($('chats-section-title')) $('chats-section-title').textContent = s.chatsTitle;
         if ($('new-group-btn')) $('new-group-btn').textContent = s.newGroupBtn;
-        if ($('self-chat-btn')) $('self-chat-btn').textContent = s.savedMessages;
-        if ($('settings-title')) $('settings-title').textContent = s.settingsTitle;
+        if ($('self-chat-btn')) {
+            $('self-chat-btn').textContent = s.savedMessages;
+            $('self-chat-btn').classList.toggle('hidden', !state.savedMessagesVisible);
+        }
+        if ($('chat-list-search')) $('chat-list-search').placeholder = s.chatSearchPlaceholder;
+        if ($('chat-search-btn')) $('chat-search-btn').textContent = s.inChatSearchBtn;
+        if ($('in-chat-search-input')) $('in-chat-search-input').placeholder = s.inChatSearchPlaceholder;
+        if ($('in-chat-search-close')) $('in-chat-search-close').textContent = s.close;
+        if ($('schedule-btn')) $('schedule-btn').textContent = s.scheduleBtn;
+        if ($('schedule-modal-title')) $('schedule-modal-title').textContent = s.scheduleModalTitle;
+        if ($('schedule-delay-label')) $('schedule-delay-label').textContent = s.scheduleDelayLabel;
+        if ($('schedule-ram-note')) $('schedule-ram-note').textContent = s.scheduleRamNote;
+        if ($('schedule-confirm-btn')) $('schedule-confirm-btn').textContent = s.scheduleConfirmBtn;
+        if ($('attachment-protected-text')) $('attachment-protected-text').textContent = s.mediaProtectedToggle;
+        if ($('avatar-privacy-label')) $('avatar-privacy-label').textContent = s.avatarPrivacyLabel;
+        if ($('avatar-privacy-hint')) $('avatar-privacy-hint').textContent = s.avatarPrivacyHint;
+        const avSelect = $('avatar-privacy-select');
+        if (avSelect && avSelect.options.length >= 2) {
+            avSelect.options[0].textContent = s.avatarPrivacyAllVerified;
+            avSelect.options[1].textContent = s.avatarPrivacyNobody;
+            avSelect.value = state.avatarPrivacyMode;
+        }
+        if ($('appearance-group-title')) $('appearance-group-title').textContent = s.appearanceGroupTitle;
+        if ($('font-size-label')) $('font-size-label').textContent = s.fontSizeLabel;
+        const fsSelect = $('font-size-select');
+        if (fsSelect && fsSelect.options.length >= 4) {
+            fsSelect.options[0].textContent = s.fontSizeSmall;
+            fsSelect.options[1].textContent = s.fontSizeDefault;
+            fsSelect.options[2].textContent = s.fontSizeLarge;
+            fsSelect.options[3].textContent = s.fontSizeExtraLarge;
+            fsSelect.value = state.fontSize;
+        }
+        if ($('system-font-toggle')) $('system-font-toggle').checked = state.useSystemFont;
+        if ($('system-font-title')) $('system-font-title').textContent = s.systemFontTitle;
+        if ($('system-font-desc')) $('system-font-desc').textContent = s.systemFontDesc;
+        if ($('quick-reactions-label')) $('quick-reactions-label').textContent = s.quickReactionsLabel;
+        if ($('quick-reactions-apply-btn')) $('quick-reactions-apply-btn').textContent = s.quickReactionsApplyBtn;
+        if ($('quick-reactions-reset-btn')) $('quick-reactions-reset-btn').textContent = s.quickReactionsResetBtn;
+        if ($('saved-messages-toggle')) $('saved-messages-toggle').checked = state.savedMessagesVisible;
+        if ($('saved-messages-title')) $('saved-messages-title').textContent = s.savedMessagesToggleTitle;
+        if ($('saved-messages-desc')) $('saved-messages-desc').textContent = s.savedMessagesToggleDesc;
+        if ($('network-group-title')) $('network-group-title').textContent = s.networkGroupTitle;
+        if ($('backup-relay-explain')) $('backup-relay-explain').textContent = s.backupRelayExplainHint;
+        if ($('unverified-dismiss-btn')) $('unverified-dismiss-btn').textContent = s.remindMeLaterBtn;
+        if ($('folder-modal-title')) $('folder-modal-title').textContent = s.folderModalTitle;
+        if ($('folder-name-label')) $('folder-name-label').textContent = s.folderNameLabel;
+        if ($('folder-name-input')) $('folder-name-input').placeholder = s.folderNamePlaceholder;
+        if ($('folder-chats-label')) $('folder-chats-label').textContent = s.folderSelectChats;
+        if ($('folder-save-btn')) $('folder-save-btn').textContent = s.folderSaveBtn;
+        if ($('folder-delete-btn')) $('folder-delete-btn').textContent = s.folderDeleteBtn;
+        if ($('settings-title')) $('settings-title').textContent = s.privacyGroupTitle;
         if ($('allow-unverified-title')) $('allow-unverified-title').textContent = s.allowUnverifiedTitle;
         if ($('allow-unverified-description')) $('allow-unverified-description').textContent = s.allowUnverifiedDescription;
         if ($('message-requests-title')) $('message-requests-title').textContent = s.messageRequestsTitle;
@@ -253,6 +348,8 @@ export function startApp(env) {
         if ($('relay-trust-close')) $('relay-trust-close').textContent = s.close;
         renderUntrustedWebBanner();
         renderRelayTrustModal();
+        renderFolderTabs();
+        renderScheduledQueueBar();
         doc.body?.classList?.toggle('shield-active', state.privacyShield);
     }
 
@@ -462,15 +559,26 @@ export function startApp(env) {
 
         const list = activeMessagesList();
         const visibleMessages = list.filter((msg) => !isAuxiliaryPayload(msg.payload));
-        if (visibleMessages.length === 0) {
+        const query = state.inChatSearchOpen ? state.inChatSearchQuery.trim().toLowerCase() : '';
+        const filteredMessages = query
+            ? visibleMessages.filter((msg) => summarizePayload(msg.payload).toLowerCase().includes(query) ||
+                (msg.payload?.text && msg.payload.text.toLowerCase().includes(query)))
+            : visibleMessages;
+
+        if ($('in-chat-search-count')) {
+            $('in-chat-search-count').textContent = query ? `${filteredMessages.length}/${visibleMessages.length}` : String(visibleMessages.length);
+        }
+
+        if (filteredMessages.length === 0) {
             const empty = doc.createElement('div');
             empty.className = 'empty';
-            empty.textContent = getStrings(state.lang).emptyStream;
+            empty.textContent = query ? getStrings(state.lang).noSearchMatches : getStrings(state.lang).emptyStream;
             container.appendChild(empty);
             return;
         }
         renderCtx.strings = getStrings(state.lang);
-        for (const msg of visibleMessages) container.appendChild(renderBubble(doc, msg, renderCtx));
+        renderCtx.quickReactions = state.quickReactions;
+        for (const msg of filteredMessages) container.appendChild(renderBubble(doc, msg, renderCtx));
         if (forceScroll || atBottom) container.scrollTop = container.scrollHeight;
     }
 
@@ -506,11 +614,11 @@ export function startApp(env) {
         renderContactRequests();
         renderMessageRequestInbox();
         selectChat('direct', req.dropId);
-        if (state.identity && (state.userAlias || state.myAvatarBase64)) {
+        if (state.identity && (state.userAlias || (state.myAvatarBase64 && state.avatarPrivacyMode !== 'nobody' && saved?.verified))) {
             const profileBytes = core.buildProfileUpdate({
                 profileAlias: state.userAlias || undefined,
-                avatarBase64: state.myAvatarBase64 || undefined,
-                avatarHash: state.myAvatarHash || undefined,
+                avatarBase64: (state.avatarPrivacyMode !== 'nobody' && saved?.verified) ? (state.myAvatarBase64 || undefined) : undefined,
+                avatarHash: (state.avatarPrivacyMode !== 'nobody' && saved?.verified) ? (state.myAvatarHash || undefined) : undefined,
                 senderAlias: state.userAlias || undefined,
                 to: saved?.dropId,
                 seq: nextOutgoingSeq(saved?.dropId)
@@ -632,13 +740,117 @@ export function startApp(env) {
         return last.payload ? summarizePayload(last.payload) : (last.fallbackText || fallback);
     }
 
+    function renderFolderTabs() {
+        const box = $('chat-folder-tabs');
+        if (!box) return;
+        box.textContent = '';
+        const s = getStrings(state.lang);
+        const tabs = [
+            { id: 'all', label: s.folderAll },
+            { id: 'direct', label: s.folderDirect },
+            { id: 'groups', label: s.folderGroups },
+            ...state.chatFolders.map((f) => ({ id: f.id, label: f.name, custom: f }))
+        ];
+        if (!tabs.some((t) => t.id === state.activeFolder)) {
+            state.activeFolder = 'all';
+        }
+        for (const tab of tabs) {
+            const btn = doc.createElement('button');
+            btn.type = 'button';
+            btn.className = 'folder-pill' + (state.activeFolder === tab.id ? ' active' : '');
+            btn.textContent = tab.label;
+            btn.addEventListener('click', () => {
+                state.activeFolder = tab.id;
+                renderFolderTabs();
+                renderChatList();
+            });
+            if (tab.custom) {
+                btn.title = tab.label;
+                btn.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                    openFolderModal(tab.custom);
+                });
+            }
+            box.appendChild(btn);
+        }
+        if (state.chatFolders.length < 12) {
+            const addBtn = doc.createElement('button');
+            addBtn.type = 'button';
+            addBtn.className = 'folder-pill';
+            addBtn.textContent = s.folderNewBtn;
+            addBtn.addEventListener('click', () => openFolderModal(null));
+            box.appendChild(addBtn);
+        }
+    }
+
+    function openFolderModal(folder) {
+        state.editingFolderId = folder ? folder.id : null;
+        if ($('folder-name-input')) $('folder-name-input').value = folder ? folder.name : '';
+        if ($('folder-delete-btn')) $('folder-delete-btn').classList.toggle('hidden', !folder);
+        const list = $('folder-chats-list');
+        if (list) {
+            list.textContent = '';
+            const selected = new Set(folder ? folder.chatIds : []);
+            const entries = [
+                ...state.contacts.map((c) => ({ id: c.dropId, label: c.alias })),
+                ...state.groups.map((g) => ({ id: g.id, label: `# ${g.name}` }))
+            ];
+            for (const entry of entries) {
+                const row = doc.createElement('label');
+                row.className = 'check-item';
+                const cb = doc.createElement('input');
+                cb.type = 'checkbox';
+                cb.value = entry.id;
+                cb.checked = selected.has(entry.id);
+                const span = doc.createElement('span');
+                span.textContent = entry.label;
+                row.append(cb, span);
+                list.appendChild(row);
+            }
+        }
+        $('folder-modal')?.classList.remove('hidden');
+    }
+
+    function submitFolderModal(event) {
+        event.preventDefault();
+        const name = ($('folder-name-input')?.value || '').trim().slice(0, 24);
+        if (!name) return;
+        const chatIds = Array.from(doc.querySelectorAll('#folder-chats-list input[type="checkbox"]:checked'))
+            .map((cb) => cb.value);
+        if (state.editingFolderId) {
+            state.chatFolders = state.chatFolders.map((f) =>
+                f.id === state.editingFolderId ? { ...f, name, chatIds } : f
+            );
+        } else if (state.chatFolders.length < 12) {
+            state.chatFolders.push({ id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name, chatIds });
+        }
+        $('folder-modal')?.classList.add('hidden');
+        renderFolderTabs();
+        renderChatList();
+    }
+
     function renderChatList() {
         const listEl = $('chat-list');
         if (!listEl) return;
         listEl.textContent = '';
         const activeId = activeChatId();
+        const searchQ = (state.chatListSearch || '').trim().toLowerCase();
+        const customFolder = state.chatFolders.find((f) => f.id === state.activeFolder) || null;
+        const showContacts = state.activeFolder === 'all' || state.activeFolder === 'direct' || Boolean(customFolder);
+        const showGroups = state.activeFolder === 'all' || state.activeFolder === 'groups' || Boolean(customFolder);
 
-        for (const c of state.contacts) {
+        let totalUnread = 0;
+        for (const c of state.contacts) totalUnread += (state.unreadByChat.get(c.dropId) || 0);
+        for (const g of state.groups) totalUnread += (state.unreadByChat.get(g.id) || 0);
+        const navBadge = $('nav-chats-badge');
+        if (navBadge) {
+            navBadge.textContent = totalUnread > 99 ? '99+' : String(totalUnread);
+            navBadge.classList.toggle('hidden', totalUnread <= 0);
+        }
+
+        if (showContacts) for (const c of state.contacts) {
+            if (customFolder && !customFolder.chatIds.includes(c.dropId)) continue;
+            if (searchQ && !c.alias.toLowerCase().includes(searchQ)) continue;
             const item = doc.createElement('button');
             item.type = 'button';
             item.className = 'chat-item' + (state.activeChat?.type === 'direct' && activeId === c.dropId ? ' active' : '');
@@ -691,7 +903,9 @@ export function startApp(env) {
             listEl.appendChild(item);
         }
 
-        for (const g of state.groups) {
+        if (showGroups) for (const g of state.groups) {
+            if (customFolder && !customFolder.chatIds.includes(g.id)) continue;
+            if (searchQ && !g.name.toLowerCase().includes(searchQ)) continue;
             const item = doc.createElement('button');
             item.type = 'button';
             item.className = 'chat-item' + (state.activeChat?.type === 'group' && activeId === g.id ? ' active' : '');
@@ -789,8 +1003,9 @@ export function startApp(env) {
             }
             renderAvatarNode($('chat-avatar'), activeContact.alias, activeContact.avatarBase64);
             const isDirectAccepted = !isRequest && !isSelfChat && !isOutgoingRequest;
+            const verifyDismissed = state.dismissedVerifyBannerIds.has(activeContact.dropId);
             $('key-warning-banner')?.classList.toggle('hidden', isRequest || isSelfChat || !activeContact.keyChangedWarning);
-            $('unverified-contact-banner')?.classList.toggle('hidden', !isDirectAccepted || Boolean(activeContact.verified) || Boolean(activeContact.keyChangedWarning));
+            $('unverified-contact-banner')?.classList.toggle('hidden', !isDirectAccepted || Boolean(activeContact.verified) || Boolean(activeContact.keyChangedWarning) || verifyDismissed);
             $('introduce-btn')?.classList.toggle('hidden', isRequest || isOutgoingRequest || isSelfChat || state.contacts.length < 2);
             $('group-manage-btn')?.classList.add('hidden');
             $('clear-both-btn')?.classList.toggle('hidden', isRequest || isSelfChat);
@@ -803,8 +1018,15 @@ export function startApp(env) {
         state.activeChat = { type, id };
         state.unreadByChat.set(id, 0);
         state.replyToMsg = null;
+        state.inChatSearchOpen = false;
+        state.inChatSearchQuery = '';
+        $('in-chat-search-bar')?.classList.add('hidden');
+        if ($('in-chat-search-input')) $('in-chat-search-input').value = '';
+        doc.body?.classList?.add('mobile-chat-open');
+        doc.body?.classList?.remove('mobile-logs-open');
         renderReplyBar();
         renderPeerAndHeader();
+        renderScheduledQueueBar();
         renderMessages(true);
     }
 
@@ -916,9 +1138,32 @@ export function startApp(env) {
     function setContactVerified(dropId, verified) {
         const contact = state.contacts.find((c) => c.dropId === dropId);
         if (!contact) return;
+        const wasVerified = Boolean(contact.verified);
         contact.verified = Boolean(verified);
         if (contact.verified) contact.keyChangedWarning = false;
         renderPeerAndHeader();
+        if (state.identity && !contact.isSelfChat && contact.dropId) {
+            if (contact.verified && !wasVerified && state.avatarPrivacyMode === 'all_verified' && (state.myAvatarBase64 || state.userAlias)) {
+                const bytes = core.buildProfileUpdate({
+                    profileAlias: state.userAlias || undefined,
+                    avatarBase64: state.myAvatarBase64 || undefined,
+                    avatarHash: state.myAvatarHash || undefined,
+                    senderAlias: state.userAlias || undefined,
+                    to: contact.dropId,
+                    seq: nextOutgoingSeq(contact.dropId)
+                });
+                queueSend(() => encryptAndPostDirect(contact, bytes)).catch(() => {});
+            } else if (!contact.verified && wasVerified && state.myAvatarBase64) {
+                const bytes = core.buildProfileUpdate({
+                    profileAlias: state.userAlias || undefined,
+                    avatarClear: true,
+                    senderAlias: state.userAlias || undefined,
+                    to: contact.dropId,
+                    seq: nextOutgoingSeq(contact.dropId)
+                });
+                queueSend(() => encryptAndPostDirect(contact, bytes)).catch(() => {});
+            }
+        }
     }
 
     function registerContact(parsed, extra = {}) {
@@ -1250,7 +1495,10 @@ export function startApp(env) {
                 }
                 if (payload.type === 'profile_update') {
                     if (payload.profileAlias) matchedContact.alias = payload.profileAlias;
-                    if (payload.avatarBase64 && isValidBase64(payload.avatarBase64)) {
+                    if (payload.avatarClear === true) {
+                        matchedContact.avatarBase64 = null;
+                        matchedContact.avatarHash = null;
+                    } else if (payload.avatarBase64 && isValidBase64(payload.avatarBase64)) {
                         matchedContact.avatarBase64 = payload.avatarBase64;
                         matchedContact.avatarHash = payload.avatarHash;
                     }
@@ -1586,6 +1834,7 @@ export function startApp(env) {
         }
         showPeerError('');
         input.value = '';
+        const protectedOnly = Boolean($('attachment-protected-toggle')?.checked);
         const replyTo = state.replyToMsg ? (state.replyToMsg.payload?.msgId || state.replyToMsg.id) : null;
         state.replyToMsg = null;
         renderReplyBar();
@@ -1601,7 +1850,7 @@ export function startApp(env) {
         };
 
         if (attachment) {
-            const mediaOpts = { ...commonOpts, seq: nextOutgoingSeq(outScope) };
+            const mediaOpts = { ...commonOpts, allowSave: !protectedOnly, seq: nextOutgoingSeq(outScope) };
             await queueSend(() => {
                 log(`[SEND] Encrypting ${attachment.filename}...`, 'info');
                 return sendToActiveChat(core.buildMedia(attachment.mimeType, attachment.filename, attachment.bytes, mediaOpts));
@@ -2032,10 +2281,13 @@ export function startApp(env) {
             return;
         }
         for (const c of state.contacts) {
+            const allowAvatar = state.avatarPrivacyMode === 'all_verified' && Boolean(c.verified);
+            const clearAvatar = state.avatarPrivacyMode === 'nobody' || !Boolean(c.verified);
             const bytes = core.buildProfileUpdate({
                 profileAlias: state.userAlias || undefined,
-                avatarBase64: state.myAvatarBase64 || undefined,
-                avatarHash: state.myAvatarHash || undefined,
+                avatarBase64: allowAvatar ? (state.myAvatarBase64 || undefined) : undefined,
+                avatarHash: allowAvatar ? (state.myAvatarHash || undefined) : undefined,
+                avatarClear: clearAvatar ? true : undefined,
                 senderAlias: state.userAlias || undefined,
                 to: c.dropId,
                 seq: nextOutgoingSeq(c.dropId)
@@ -2131,6 +2383,118 @@ export function startApp(env) {
         state.attachment = null;
         $('attachment-bar')?.classList.add('hidden');
         if ($('media-file-input')) $('media-file-input').value = '';
+        if ($('attachment-protected-toggle')) $('attachment-protected-toggle').checked = false;
+    }
+
+    function renderScheduledQueueBar() {
+        const bar = $('scheduled-queue-bar');
+        if (!bar) return;
+        bar.textContent = '';
+        const currentId = activeChatId();
+        const items = currentId ? state.scheduledMessages.filter((item) => item.chatId === currentId) : [];
+        if (items.length === 0) {
+            bar.classList.add('hidden');
+            return;
+        }
+        const s = getStrings(state.lang);
+        bar.classList.remove('hidden');
+        for (const item of items) {
+            const row = doc.createElement('div');
+            row.className = 'scheduled-queue-item';
+            const label = doc.createElement('span');
+            const eta = new Date(item.scheduledAtMs).toLocaleTimeString();
+            label.textContent = `${s.scheduleQueueTitle}: "${item.text.slice(0, 36)}" · ${eta}`;
+            const actions = doc.createElement('div');
+            actions.className = 'row compact';
+            const sendNowBtn = doc.createElement('button');
+            sendNowBtn.type = 'button';
+            sendNowBtn.className = 'btn small ghost';
+            sendNowBtn.textContent = s.scheduleSendNowBtn;
+            sendNowBtn.addEventListener('click', () => {
+                state.scheduledMessages = state.scheduledMessages.filter((x) => x.id !== item.id);
+                renderScheduledQueueBar();
+                void dispatchScheduledItem(item);
+            });
+            const cancelBtn = doc.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'link-btn';
+            cancelBtn.textContent = s.cancel;
+            cancelBtn.addEventListener('click', () => {
+                state.scheduledMessages = state.scheduledMessages.filter((x) => x.id !== item.id);
+                renderScheduledQueueBar();
+            });
+            actions.append(sendNowBtn, cancelBtn);
+            row.append(label, actions);
+            bar.appendChild(row);
+        }
+    }
+
+    async function dispatchScheduledItem(item) {
+        if (!state.identity) return;
+        const targetGroup = item.isGroup ? state.groups.find((g) => g.id === item.chatId) : null;
+        const targetContact = !item.isGroup ? state.contacts.find((c) => c.dropId === item.chatId) : null;
+        if (!targetGroup && !targetContact) return;
+        const outScope = targetGroup ? `group:${targetGroup.id}` : targetContact.dropId;
+        const textOpts = {
+            senderAlias: state.userAlias || undefined,
+            groupId: targetGroup ? targetGroup.id : undefined,
+            to: targetGroup ? targetGroup.groupDropId : targetContact.dropId,
+            ttlSeconds: state.ttlSeconds > 0 ? state.ttlSeconds : undefined,
+            replyTo: item.replyTo || undefined,
+            seq: nextOutgoingSeq(outScope)
+        };
+        await queueSend(() => sendToActiveChat(core.buildText(item.text, textOpts), {
+            group: targetGroup,
+            contact: targetContact,
+            chatId: item.chatId
+        }));
+    }
+
+    function processDueScheduledMessages() {
+        if (!state.identity || state.scheduledMessages.length === 0) return;
+        const now = Date.now();
+        const due = state.scheduledMessages.filter((item) => item.scheduledAtMs <= now);
+        if (due.length === 0) return;
+        const dueIds = new Set(due.map((d) => d.id));
+        state.scheduledMessages = state.scheduledMessages.filter((item) => !dueIds.has(item.id));
+        renderScheduledQueueBar();
+        for (const item of due) {
+            void dispatchScheduledItem(item).catch((err) => log(`[SCHEDULE] Failed to dispatch: ${err.message}`, 'error'));
+        }
+    }
+
+    function openScheduleModal() {
+        const text = ($('message-input')?.value || '').trim();
+        if (!text) return;
+        if (!state.identity || (!getActiveGroup() && !getActiveContact()?.dropId)) return;
+        $('schedule-modal')?.classList.remove('hidden');
+    }
+
+    function submitScheduleModal(event) {
+        event.preventDefault();
+        const text = ($('message-input')?.value || '').trim();
+        const activeGroup = getActiveGroup();
+        const activeContact = getActiveContact();
+        if (!text || (!activeGroup && !activeContact?.dropId)) {
+            $('schedule-modal')?.classList.add('hidden');
+            return;
+        }
+        const mins = Math.max(1, Math.min(10080, Number($('schedule-delay-input')?.value) || 15));
+        const item = {
+            id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            chatId: activeGroup ? activeGroup.id : activeContact.dropId,
+            isGroup: Boolean(activeGroup),
+            text,
+            replyTo: state.replyToMsg ? (state.replyToMsg.payload?.msgId || state.replyToMsg.id) : null,
+            scheduledAtMs: Date.now() + mins * 60_000
+        };
+        state.scheduledMessages.push(item);
+        if ($('message-input')) $('message-input').value = '';
+        state.replyToMsg = null;
+        renderReplyBar();
+        $('schedule-modal')?.classList.add('hidden');
+        renderScheduledQueueBar();
+        log(`[SCHEDULE] Queued message in RAM for +${mins} min.`, 'info');
     }
 
     async function handleFileSelected(event) {
@@ -2364,8 +2728,8 @@ export function startApp(env) {
             dropId: state.identity.dropId,
             fingerprint: state.identity.fingerprint,
             publicKeyArmored: state.identity.publicKeyArmored,
-            avatarBase64: state.myAvatarBase64 || undefined,
-            avatarHash: state.myAvatarHash || undefined,
+            avatarBase64: undefined,
+            avatarHash: undefined,
             senderAlias: state.userAlias || undefined,
             to: contact.dropId,
             seq: nextOutgoingSeq(contact.dropId)
@@ -2602,15 +2966,28 @@ export function startApp(env) {
         state.attachment = null;
         state.replyToMsg = null;
         state.pendingPairInvite = null;
+        state.chatFolders = [];
+        state.activeFolder = 'all';
+        state.chatListSearch = '';
+        state.inChatSearchOpen = false;
+        state.inChatSearchQuery = '';
+        state.dismissedVerifyBannerIds.clear();
+        state.scheduledMessages = [];
         clearRendezvousTimer();
         state.authFailed = false;
         revokeBlobUrls();
         if ($('peer-key-input')) $('peer-key-input').value = '';
+        if ($('chat-list-search')) $('chat-list-search').value = '';
+        if ($('in-chat-search-input')) $('in-chat-search-input').value = '';
+        $('in-chat-search-bar')?.classList.add('hidden');
         if ($('logs-container')) $('logs-container').textContent = '';
         $('pair-modal')?.classList.add('hidden');
+        $('folder-modal')?.classList.add('hidden');
+        $('schedule-modal')?.classList.add('hidden');
         $('rv-result-box')?.classList.add('hidden');
         clearAttachment();
         renderReplyBar();
+        renderScheduledQueueBar();
         renderContactRequests();
         showPeerError('');
         applyThemeAndLang();
@@ -2771,6 +3148,96 @@ export function startApp(env) {
         if (peer && !peer.isSelfChat && !peer.isMessageRequest) clearKeyChangedWarning(peer.dropId);
     });
     on('unverified-verify-btn', 'click', openSafetyModal);
+    on('unverified-dismiss-btn', 'click', () => {
+        const active = getActiveContact();
+        if (active?.dropId) {
+            state.dismissedVerifyBannerIds.add(active.dropId);
+            renderPeerAndHeader();
+        }
+    });
+    for (const navTabId of ['nav-tab-chats', 'nav-tab-identity', 'nav-tab-settings', 'nav-tab-logs']) {
+        on(navTabId, 'click', (e) => switchNav(e.currentTarget?.dataset?.nav || 'chats'));
+    }
+    on('mobile-back-btn', 'click', () => {
+        doc.body?.classList?.remove('mobile-chat-open');
+        doc.body?.classList?.remove('mobile-logs-open');
+    });
+    on('chat-list-search', 'input', (e) => {
+        state.chatListSearch = e.target.value || '';
+        renderChatList();
+    });
+    on('chat-search-btn', 'click', () => {
+        state.inChatSearchOpen = !state.inChatSearchOpen;
+        $('in-chat-search-bar')?.classList.toggle('hidden', !state.inChatSearchOpen);
+        if (state.inChatSearchOpen) $('in-chat-search-input')?.focus();
+        else {
+            state.inChatSearchQuery = '';
+            if ($('in-chat-search-input')) $('in-chat-search-input').value = '';
+            renderMessages(false);
+        }
+    });
+    on('in-chat-search-input', 'input', (e) => {
+        state.inChatSearchQuery = e.target.value || '';
+        renderMessages(false);
+    });
+    on('in-chat-search-close', 'click', () => {
+        state.inChatSearchOpen = false;
+        state.inChatSearchQuery = '';
+        if ($('in-chat-search-input')) $('in-chat-search-input').value = '';
+        $('in-chat-search-bar')?.classList.add('hidden');
+        renderMessages(false);
+    });
+    on('font-size-select', 'change', (e) => {
+        state.fontSize = e.target.value || 'default';
+        applyThemeAndLang();
+    });
+    on('system-font-toggle', 'change', (e) => {
+        state.useSystemFont = Boolean(e.target.checked);
+        applyThemeAndLang();
+    });
+    on('quick-reactions-apply-btn', 'click', () => {
+        const raw = ($('quick-reactions-input')?.value || '').trim();
+        const tokens = raw.split(/\s+/).map((t) => t.trim()).filter((t) => t && t.length <= 16);
+        const deduped = [...new Set(tokens)].slice(0, 12);
+        if (deduped.length > 0) {
+            state.quickReactions = deduped;
+            if ($('quick-reactions-input')) $('quick-reactions-input').value = deduped.join(' ');
+            renderMessages(false);
+        }
+    });
+    on('quick-reactions-reset-btn', 'click', () => {
+        state.quickReactions = [...QUICK_REACTIONS];
+        if ($('quick-reactions-input')) $('quick-reactions-input').value = state.quickReactions.join(' ');
+        renderMessages(false);
+    });
+    on('saved-messages-toggle', 'change', (e) => {
+        state.savedMessagesVisible = Boolean(e.target.checked);
+        applyThemeAndLang();
+    });
+    on('avatar-privacy-select', 'change', (e) => {
+        state.avatarPrivacyMode = e.target.value === 'nobody' ? 'nobody' : 'all_verified';
+        if (state.identity && state.contacts.length > 0) void broadcastProfile();
+    });
+    on('folder-form', 'submit', submitFolderModal);
+    on('folder-modal-close', 'click', () => $('folder-modal')?.classList.add('hidden'));
+    on('folder-delete-btn', 'click', () => {
+        if (state.editingFolderId) {
+            state.chatFolders = state.chatFolders.filter((f) => f.id !== state.editingFolderId);
+            if (state.activeFolder === state.editingFolderId) state.activeFolder = 'all';
+            state.editingFolderId = null;
+        }
+        $('folder-modal')?.classList.add('hidden');
+        renderFolderTabs();
+        renderChatList();
+    });
+    on('schedule-btn', 'click', openScheduleModal);
+    on('schedule-modal-close', 'click', () => $('schedule-modal')?.classList.add('hidden'));
+    on('schedule-form', 'submit', submitScheduleModal);
+    doc.querySelectorAll('.schedule-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            if ($('schedule-delay-input')) $('schedule-delay-input').value = btn.dataset.mins || '15';
+        }, { signal: listeners.signal });
+    });
     on('relay-trust-btn', 'click', openRelayTrustModal);
     on('untrusted-trust-btn', 'click', openRelayTrustModal);
     on('relay-trust-close', 'click', () => $('relay-trust-modal')?.classList.add('hidden'));
@@ -2890,6 +3357,7 @@ export function startApp(env) {
             }
         }
         if (activeChanged) renderMessages(false);
+        processDueScheduledMessages();
     }, 1000);
 
     applyThemeAndLang();
