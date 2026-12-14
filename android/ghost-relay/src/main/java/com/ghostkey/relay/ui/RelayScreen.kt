@@ -163,8 +163,8 @@ fun RelayScreen(
                 }
 
                 var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(activeUrl, uiMode) {
-                    qrBitmap = if (uiMode == RelayUiMode.PRO && !activeUrl.isNullOrBlank()) {
+                LaunchedEffect(activeUrl) {
+                    qrBitmap = if (!activeUrl.isNullOrBlank()) {
                         withContext(Dispatchers.Default) {
                             RelayQrGenerator.generateRelayQrBitmap(activeUrl, sizePx = 512)
                         }
@@ -196,20 +196,27 @@ fun RelayScreen(
                             onSelectUiMode = onSelectUiMode
                         )
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!isBatteryExempt && !batteryGateSkipped) {
+                        if (!isBatteryExempt && !batteryGateSkipped) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 SimpleBatteryGateCard(
                                     strings = strings,
                                     palette = palette,
                                     onGrantPermission = onRequestBatteryExemption,
                                     onSkip = { batteryGateSkipped = true }
                                 )
-                            } else {
+                            }
+                        } else if (activeUrl.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 SimpleControlsView(
                                     strings = strings,
                                     palette = palette,
@@ -221,6 +228,39 @@ fun RelayScreen(
                                     onStopRelay = onStopRelay,
                                     onOpenSchedule = { showScheduleDialog = true }
                                 )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                SimpleControlsView(
+                                    strings = strings,
+                                    palette = palette,
+                                    snapshot = snapshot,
+                                    scheduleConfig = scheduleConfig,
+                                    isRunning = isRunning,
+                                    canStart = canStart,
+                                    onStartRelay = onStartRelay,
+                                    onStopRelay = onStopRelay,
+                                    onOpenSchedule = { showScheduleDialog = true }
+                                )
+                                ActiveRelayAddressCard(
+                                    strings = strings,
+                                    palette = palette,
+                                    activeUrl = activeUrl,
+                                    qrBitmap = qrBitmap,
+                                    isTorEncrypted = (transportState as? OnionServiceState.Running)?.isTorEncrypted == true,
+                                    canRotateOnion = snapshot.backendType == TransportBackendType.EMBEDDED_ARTI,
+                                    onCopyAddress = { onCopyAddress(activeUrl) },
+                                    onSendToGhostKey = { onSendToGhostKey(activeUrl) },
+                                    onShareAddress = { onShareAddress(activeUrl) },
+                                    onRotateOnion = onRotateOnion
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
                             }
                         }
                     }
