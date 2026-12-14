@@ -536,6 +536,67 @@ class LoopbackRelayServerTest {
         }
     }
 
+    @Test
+    fun webUiEnabled_servesAllowlistedAssetsWithCspAndBlocksTraversal() {
+        val fakeAssets = mapOf(
+            "index.html" to "<!doctype html><title>GhostKey</title>".toByteArray(Charsets.UTF_8),
+            "ghostkey-core.mjs" to "export const ok = true;\n".toByteArray(Charsets.UTF_8)
+        )
+        val webServer = LoopbackRelayServer(
+            config = RelayConfig(port = 0, webUiEnabled = true),
+            allowEphemeralFallback = false,
+            webUiAssetProvider = { name -> fakeAssets[name] }
+        )
+        val webPort = webServer.start()
+        try {
+            fun webRequest(method: String, path: String): HttpResp {
+                val conn = URL("http://127.0.0.1:$webPort$path").openConnection() as HttpURLConnection
+                conn.requestMethod = method
+                conn.connectTimeout = 3_000
+                conn.readTimeout = 3_000
+                conn.instanceFollowRedirects = false
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val headers = HashMap<String, String>()
+                for ((k, v) in conn.headerFields) {
+                    if (k != null && !v.isNullOrEmpty()) {
+                        headers[k.lowercase()] = v.joinToString(", ")
+                    }
+                }
+                conn.disconnect()
+                return HttpResp(code, text, headers)
+            }
+
+            val info = webRequest("GET", "/api/v2/relay-info")
+            assertEquals(200, info.status)
+            assertTrue(JSONObject(info.body).getBoolean("webUiEnabled"))
+
+            val root = webRequest("GET", "/")
+            assertEquals(200, root.status)
+            assertEquals("text/html; charset=utf-8", root.headers["content-type"])
+            assertEquals("<!doctype html><title>GhostKey</title>", root.body)
+            assertTrue(root.headers["content-security-policy"]?.contains("script-src 'self'") == true)
+            assertEquals("DENY", root.headers["x-frame-options"])
+            assertEquals("nosniff", root.headers["x-content-type-options"])
+
+            val head = webRequest("HEAD", "/")
+            assertEquals(200, head.status)
+            assertTrue(head.body.isEmpty())
+            assertTrue((head.headers["content-length"]?.toIntOrNull() ?: 0) > 0)
+
+            val mod = webRequest("GET", "/ghostkey-core.mjs")
+            assertEquals(200, mod.status)
+            assertEquals("application/javascript; charset=utf-8", mod.headers["content-type"])
+
+            assertEquals(404, webRequest("GET", "/../etc/passwd").status)
+            assertEquals(404, webRequest("GET", "/package.json").status)
+            assertEquals(405, webRequest("POST", "/").status)
+        } finally {
+            webServer.stop(wipeStore = true)
+        }
+    }
+
     private fun readHeaderBlock(input: BufferedInputStream): List<String> {
         val lines = ArrayList<String>()
         while (true) {

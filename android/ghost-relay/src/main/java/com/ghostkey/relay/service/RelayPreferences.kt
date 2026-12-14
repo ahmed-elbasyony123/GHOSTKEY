@@ -18,6 +18,7 @@ object RelayPreferences {
     private const val KEY_ORBOT_ONION = "orbot_onion_host"
     private const val KEY_PERSISTENT_ID = "persistent_identity"
     private const val KEY_AUTO_START_BOOT = "auto_start_on_boot"
+    private const val KEY_WEB_UI_ENABLED = "web_ui_enabled"
     private const val KEY_DARK_THEME = "dark_theme"
     private const val KEY_LANG = "language_code"
     private const val KEY_UI_MODE = "ui_mode"
@@ -76,6 +77,13 @@ object RelayPreferences {
     fun setAutoStartOnBootEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_START_BOOT, enabled).apply()
         BootCompletedReceiver.syncEnabledState(context)
+    }
+
+    fun isWebUiEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_WEB_UI_ENABLED, false)
+
+    fun setWebUiEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_WEB_UI_ENABLED, enabled).apply()
     }
 
     fun getUiMode(context: Context): RelayUiMode {

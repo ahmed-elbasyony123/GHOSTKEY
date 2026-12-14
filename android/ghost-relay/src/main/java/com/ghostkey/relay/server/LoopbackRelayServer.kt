@@ -44,7 +44,8 @@ class LoopbackRelayServer(
     val config: RelayConfig = RelayConfig(),
     val store: RamMailboxStore = RamMailboxStore(config),
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val allowEphemeralFallback: Boolean = true
+    private val allowEphemeralFallback: Boolean = true,
+    private val webUiAssetProvider: ((String) -> ByteArray?)? = null
 ) {
     private val running = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
@@ -420,7 +421,40 @@ class LoopbackRelayServer(
     ): Boolean {
         val pathname = request.pathname
         if (!pathname.startsWith("/api/")) {
-            writeJsonResponse(output, 404, JSONObject().put("error", "Web UI disabled on this relay"), keepAlive = allowKeepAlive)
+            val provider = webUiAssetProvider
+            if (!config.webUiEnabled || provider == null) {
+                writeJsonResponse(output, 404, JSONObject().put("error", "Web UI disabled on this relay"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
+            }
+            if (request.method != "GET" && request.method != "HEAD") {
+                writeJsonResponse(
+                    output,
+                    405,
+                    JSONObject().put("error", "Method not allowed"),
+                    extraHeaders = mapOf("Allow" to "GET, HEAD"),
+                    keepAlive = allowKeepAlive
+                )
+                return allowKeepAlive
+            }
+            val route = WEB_UI_ROUTES[pathname]
+            if (route == null) {
+                writeJsonResponse(output, 404, JSONObject().put("error", "Not found"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
+            }
+            val (assetName, contentType) = route
+            val assetBytes = runCatching { provider(assetName) }.getOrNull()
+            if (assetBytes == null) {
+                writeJsonResponse(output, 404, JSONObject().put("error", "Not found"), keepAlive = allowKeepAlive)
+                return allowKeepAlive
+            }
+            writeStaticResponse(
+                output = output,
+                statusCode = 200,
+                contentType = contentType,
+                bodyBytes = assetBytes,
+                headOnly = request.method == "HEAD",
+                keepAlive = allowKeepAlive
+            )
             return allowKeepAlive
         }
 
@@ -446,7 +480,7 @@ class LoopbackRelayServer(
                 JSONObject()
                     .put("protocol", 2)
                     .put("ramOnly", true)
-                    .put("webUiEnabled", false)
+                    .put("webUiEnabled", config.webUiEnabled && webUiAssetProvider != null)
                     .put("buildSha256", config.buildSha256),
                 keepAlive = allowKeepAlive
             )
@@ -869,6 +903,40 @@ class LoopbackRelayServer(
         }
         output.write(headerText.toByteArray(Charsets.ISO_8859_1))
         output.write(bodyBytes)
+        output.flush()
+    }
+
+    private fun writeStaticResponse(
+        output: OutputStream,
+        statusCode: Int,
+        contentType: String,
+        bodyBytes: ByteArray,
+        headOnly: Boolean = false,
+        keepAlive: Boolean = false
+    ) {
+        val headerText = buildString {
+            append("HTTP/1.1 ").append(statusCode).append(' ').append(reasonPhrase(statusCode)).append("\r\n")
+            append("Content-Type: ").append(contentType).append("\r\n")
+            append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+            if (keepAlive) {
+                append("Connection: keep-alive\r\n")
+                append("Keep-Alive: timeout=").append((config.keepAliveTimeoutMs / 1000).coerceAtLeast(1))
+                append(", max=").append(config.maxKeepAliveRequests).append("\r\n")
+            } else {
+                append("Connection: close\r\n")
+            }
+            append("Cache-Control: no-store, no-cache, must-revalidate, private\r\n")
+            append("Pragma: no-cache\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
+            append("X-Frame-Options: DENY\r\n")
+            append("Referrer-Policy: no-referrer\r\n")
+            append("Content-Security-Policy: ").append(WEB_UI_CSP).append("\r\n")
+            append("\r\n")
+        }
+        output.write(headerText.toByteArray(Charsets.ISO_8859_1))
+        if (!headOnly) {
+            output.write(bodyBytes)
+        }
         output.flush()
     }
 
@@ -1422,6 +1490,22 @@ class LoopbackRelayServer(
         private const val OP_PING = 0x9
         private const val OP_PONG = 0xA
 
+        private const val WEB_UI_CSP =
+            "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; " +
+                "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http: https: ws: wss:; " +
+                "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
+
+        private val WEB_UI_ROUTES: Map<String, Pair<String, String>> = mapOf(
+            "/" to ("index.html" to "text/html; charset=utf-8"),
+            "/index.html" to ("index.html" to "text/html; charset=utf-8"),
+            "/app.css" to ("app.css" to "text/css; charset=utf-8"),
+            "/app.js" to ("app.js" to "application/javascript; charset=utf-8"),
+            "/ghostkey-core.mjs" to ("ghostkey-core.mjs" to "application/javascript; charset=utf-8"),
+            "/ghostkey-ui.mjs" to ("ghostkey-ui.mjs" to "application/javascript; charset=utf-8"),
+            "/ghostkey-i18n.mjs" to ("ghostkey-i18n.mjs" to "application/javascript; charset=utf-8"),
+            "/openpgp.min.js" to ("openpgp.min.js" to "application/javascript; charset=utf-8")
+        )
+
         private fun headerHasToken(headerValue: String?, token: String): Boolean {
             if (headerValue.isNullOrBlank()) return false
             return headerValue.split(',').any { it.trim().equals(token, ignoreCase = true) }
@@ -1507,6 +1591,7 @@ class LoopbackRelayServer(
             401 -> "Unauthorized"
             403 -> "Forbidden"
             404 -> "Not Found"
+            405 -> "Method Not Allowed"
             408 -> "Request Timeout"
             409 -> "Conflict"
             413 -> "Payload Too Large"

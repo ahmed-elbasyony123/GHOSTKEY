@@ -54,6 +54,7 @@ data class RelayServiceSnapshot(
     val transportState: OnionServiceState = OnionServiceState.Stopped,
     val localPort: Int = 0,
     val activeUrl: String? = null,
+    val webUiEnabled: Boolean = false,
     val telemetry: RelayTelemetrySnapshot = RelayTelemetrySnapshot(
         queuedMessages = 0,
         totalRamBytes = 0L,
@@ -122,6 +123,10 @@ class RelayForegroundService : Service() {
         ) ?: RelayPreferences.isPersistentIdentity(this)
         val orbotHost = intent?.getStringExtra(EXTRA_ORBOT_HOST)
             ?: RelayPreferences.getOrbotOnionHost(this)
+        val webUiEnabled = intent?.getBooleanExtra(
+            EXTRA_WEB_UI_ENABLED,
+            RelayPreferences.isWebUiEnabled(this)
+        ) ?: RelayPreferences.isWebUiEnabled(this)
 
         startForegroundWithNotification(
             statusLine = if (backendType == TransportBackendType.EMBEDDED_ARTI) {
@@ -131,7 +136,7 @@ class RelayForegroundService : Service() {
             }
         )
 
-        startOrRestartRelay(mode, backendType, persistentId, orbotHost)
+        startOrRestartRelay(mode, backendType, persistentId, orbotHost, webUiEnabled)
         return START_STICKY
     }
 
@@ -158,7 +163,8 @@ class RelayForegroundService : Service() {
         mode: OnionServiceMode,
         backendType: TransportBackendType,
         persistentIdentity: Boolean,
-        orbotHost: String
+        orbotHost: String,
+        webUiEnabled: Boolean
     ) {
         startJob?.cancel()
         startJob = serviceScope.launch {
@@ -170,12 +176,22 @@ class RelayForegroundService : Service() {
                 releasePowerAndWifiLocks()
             }
 
-            val config = buildMobileTunedConfig()
+            val config = buildMobileTunedConfig(webUiEnabled)
             val store = RamMailboxStore(config)
+            val assetProvider: ((String) -> ByteArray?)? = if (webUiEnabled) {
+                { assetName ->
+                    runCatching {
+                        applicationContext.assets.open("webui/$assetName").use { it.readBytes() }
+                    }.getOrNull()
+                }
+            } else {
+                null
+            }
             val relayServer = LoopbackRelayServer(
                 config = config,
                 store = store,
-                allowEphemeralFallback = true
+                allowEphemeralFallback = true,
+                webUiAssetProvider = assetProvider
             )
 
             val boundPort = try {
@@ -193,6 +209,7 @@ class RelayForegroundService : Service() {
                     transportState = errState,
                     localPort = 0,
                     activeUrl = null,
+                    webUiEnabled = webUiEnabled,
                     telemetry = store.telemetrySnapshot(0)
                 )
                 stopForegroundCompat()
@@ -211,6 +228,7 @@ class RelayForegroundService : Service() {
                 transportState = OnionServiceState.Bootstrapping(10, backendType, "Loopback ready"),
                 localPort = boundPort,
                 activeUrl = null,
+                webUiEnabled = webUiEnabled,
                 telemetry = relayServer.telemetrySnapshot()
             )
 
@@ -307,6 +325,7 @@ class RelayForegroundService : Service() {
             transportState = preservedError ?: OnionServiceState.Stopped,
             localPort = 0,
             activeUrl = null,
+            webUiEnabled = false,
             telemetry = RelayTelemetrySnapshot(
                 queuedMessages = 0,
                 totalRamBytes = 0L,
@@ -327,12 +346,13 @@ class RelayForegroundService : Service() {
         TransportBackendType.LOOPBACK_LOCAL -> LoopbackOnlyBackend()
     }
 
-    private fun buildMobileTunedConfig(): RelayConfig {
+    private fun buildMobileTunedConfig(webUiEnabled: Boolean): RelayConfig {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryClassBytes = (am?.memoryClass ?: 256).toLong() * 1024L * 1024L
         val safeQuarterHeap = (memoryClassBytes / 4L).coerceIn(16L * 1024L * 1024L, 64L * 1024L * 1024L)
         return RelayConfig(
             maxTotalBytes = safeQuarterHeap,
+            webUiEnabled = webUiEnabled,
             buildSha256 = BuildConfig.RELAY_BUILD_SHA256
         )
     }
@@ -469,6 +489,7 @@ class RelayForegroundService : Service() {
         const val EXTRA_BACKEND = "extra_backend"
         const val EXTRA_PERSISTENT_IDENTITY = "extra_persistent_identity"
         const val EXTRA_ORBOT_HOST = "extra_orbot_host"
+        const val EXTRA_WEB_UI_ENABLED = "extra_web_ui_enabled"
 
         private val _state = MutableStateFlow(RelayServiceSnapshot())
         val state: StateFlow<RelayServiceSnapshot> = _state.asStateFlow()
@@ -478,7 +499,8 @@ class RelayForegroundService : Service() {
             mode: OnionServiceMode,
             backendType: TransportBackendType,
             persistentIdentity: Boolean,
-            orbotOnionHost: String = ""
+            orbotOnionHost: String = "",
+            webUiEnabled: Boolean = RelayPreferences.isWebUiEnabled(context)
         ) {
             val intent = Intent(context, RelayForegroundService::class.java).apply {
                 action = ACTION_START
@@ -486,6 +508,7 @@ class RelayForegroundService : Service() {
                 putExtra(EXTRA_BACKEND, backendType.name)
                 putExtra(EXTRA_PERSISTENT_IDENTITY, persistentIdentity)
                 putExtra(EXTRA_ORBOT_HOST, orbotOnionHost)
+                putExtra(EXTRA_WEB_UI_ENABLED, webUiEnabled)
             }
             ContextCompat.startForegroundService(context, intent)
         }

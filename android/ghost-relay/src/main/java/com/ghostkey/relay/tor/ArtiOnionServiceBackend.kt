@@ -147,6 +147,6 @@ class ArtiOnionServiceBackend : OnionServiceBackend {
         private const val CACHE_DIR_NAME = "arti_relay_cache"
         private const val KEYSTORE_DIR_NAME = "keystore"
         private const val BOOTSTRAP_TIMEOUT_MS = 120_000L
-        private const val POLL_INTERVAL_MS = 400L
+        private const val POLL_INTERVAL_MS = 250L
     }
 }

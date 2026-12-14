@@ -39,5 +39,6 @@ rust/arti-mobile/vendor.tar.gz
 *.jks.b64
 android/keystore/
 
-# Prebuilt native libs — must be built from rust/arti-mobile source
+# Prebuilt native libs — must be built from Rust sources
 android/app/src/main/jniLibs/
+android/ghost-relay/src/main/jniLibs/

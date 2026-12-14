@@ -95,6 +95,7 @@ fun RelayScreen(
     selectedBackend: TransportBackendType,
     orbotOnionInput: String,
     autoStartOnBoot: Boolean,
+    webUiEnabled: Boolean,
     isBatteryExempt: Boolean,
     isDarkTheme: Boolean,
     languageCode: String,
@@ -104,6 +105,7 @@ fun RelayScreen(
     onSelectBackend: (TransportBackendType) -> Unit,
     onOrbotOnionInputChange: (String) -> Unit,
     onToggleAutoStartOnBoot: (Boolean) -> Unit,
+    onToggleWebUi: (Boolean) -> Unit,
     onRequestBatteryExemption: () -> Unit,
     onToggleTheme: () -> Unit,
     onToggleLanguage: () -> Unit,
@@ -291,6 +293,16 @@ fun RelayScreen(
                             orbotValid = orbotValid,
                             onSelectBackend = onSelectBackend,
                             onOrbotOnionInputChange = onOrbotOnionInputChange
+                        )
+
+                        // Optional Web Client Serving Card (OFF by default)
+                        WebUiCard(
+                            strings = strings,
+                            palette = palette,
+                            webUiEnabled = webUiEnabled,
+                            isRunning = isRunning,
+                            isLive = isRunning && snapshot.webUiEnabled,
+                            onToggleWebUi = onToggleWebUi
                         )
 
                         // Active Relay Address + QR Code + Copy / Send / Share
@@ -1167,6 +1179,79 @@ private fun TransportSelectorCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WebUiCard(
+    strings: RelayStrings,
+    palette: RelayPalette,
+    webUiEnabled: Boolean,
+    isRunning: Boolean,
+    isLive: Boolean,
+    onToggleWebUi: (Boolean) -> Unit
+) {
+    CardContainer(palette = palette) {
+        SectionLabel(text = strings.webUiSectionTitle, palette = palette)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = strings.webUiToggleLabel,
+                    color = palette.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = strings.webUiToggleDesc,
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            Switch(
+                checked = webUiEnabled,
+                onCheckedChange = onToggleWebUi,
+                enabled = !isRunning,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.accentText,
+                    checkedTrackColor = palette.accent
+                )
+            )
+        }
+        if (isLive) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = palette.connected,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = strings.webUiLiveHint,
+                    color = palette.connected,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+        if (isRunning) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = strings.webUiStopToChangeHint,
+                color = palette.textTertiary,
+                fontSize = 11.sp
+            )
         }
     }
 }

@@ -35,9 +35,30 @@ val relayBuildSha256 = computeRelayServerBuildSha256(
     file("src/main/java/com/ghostkey/relay/server")
 )
 
+val syncWebUiAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../server/public")) {
+        include(
+            "index.html",
+            "app.css",
+            "app.js",
+            "ghostkey-core.mjs",
+            "ghostkey-ui.mjs",
+            "ghostkey-i18n.mjs",
+            "openpgp.min.js"
+        )
+    }
+    into(layout.buildDirectory.dir("generated/webui-assets/webui"))
+}
+
 android {
     namespace = "com.ghostkey.relay"
     compileSdk = 34
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/webui-assets"))
+        }
+    }
 
     val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
     val ciVersionName = (project.findProperty("versionName") as? String)
@@ -149,4 +170,8 @@ dependencies {
     // Unit testing (JVM)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncWebUiAssets)
 }

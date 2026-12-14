@@ -48,6 +48,11 @@ class RelayStringsTest {
             assertTrue(bundle.scheduleCancelButton.isNotBlank())
             assertEquals(7, bundle.scheduleDayShortLabels.size)
             assertTrue(bundle.scheduleDayShortLabels.all { it.isNotBlank() })
+            assertTrue(bundle.webUiSectionTitle.isNotBlank())
+            assertTrue(bundle.webUiToggleLabel.isNotBlank())
+            assertTrue(bundle.webUiToggleDesc.isNotBlank())
+            assertTrue(bundle.webUiStopToChangeHint.isNotBlank())
+            assertTrue(bundle.webUiLiveHint.isNotBlank())
         }
     }
 

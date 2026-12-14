@@ -5,7 +5,7 @@ package com.ghostkey.relay.server
  *
  * Security invariants enforced at construction:
  * - [bindHost] MUST remain strictly `127.0.0.1` (never `0.0.0.0` or LAN/cellular interfaces).
- * - [webUiEnabled] MUST remain `false` (zero web console supply-chain surface).
+ * - [webUiEnabled] defaults to `false` (strictly opt-in for operators who want browser access).
  */
 data class RelayConfig(
     val bindHost: String = LOOPBACK_HOST,
@@ -57,9 +57,6 @@ data class RelayConfig(
     init {
         require(bindHost == LOOPBACK_HOST) {
             "Ghost Relay must bind strictly to $LOOPBACK_HOST"
-        }
-        require(!webUiEnabled) {
-            "Web UI must remain disabled on Ghost Relay"
         }
         require(port in 0..65_535) { "Invalid port: $port" }
         require(maxTotalBytes > 0L) { "maxTotalBytes must be positive" }

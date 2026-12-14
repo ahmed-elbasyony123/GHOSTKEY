@@ -50,6 +50,7 @@ class RelayActivity : ComponentActivity() {
     private var selectedBackend by mutableStateOf(TransportBackendType.LOOPBACK_LOCAL)
     private var orbotOnionInput by mutableStateOf("")
     private var autoStartOnBoot by mutableStateOf(false)
+    private var webUiEnabled by mutableStateOf(false)
     private var isBatteryExempt by mutableStateOf(false)
     private var isDarkTheme by mutableStateOf(true)
     private var languageCode by mutableStateOf("en")
@@ -79,6 +80,7 @@ class RelayActivity : ComponentActivity() {
         selectedBackend = RelayPreferences.getBackendType(this)
         orbotOnionInput = RelayPreferences.getOrbotOnionHost(this)
         autoStartOnBoot = RelayPreferences.isAutoStartOnBootEnabled(this)
+        webUiEnabled = RelayPreferences.isWebUiEnabled(this)
         isDarkTheme = RelayPreferences.isDarkTheme(this)
         languageCode = RelayPreferences.getLanguageCode(this)
         isBatteryExempt = queryBatteryOptimizationExempt()
@@ -98,6 +100,7 @@ class RelayActivity : ComponentActivity() {
                 selectedBackend = selectedBackend,
                 orbotOnionInput = orbotOnionInput,
                 autoStartOnBoot = autoStartOnBoot,
+                webUiEnabled = webUiEnabled,
                 isBatteryExempt = isBatteryExempt,
                 isDarkTheme = isDarkTheme,
                 languageCode = languageCode,
@@ -139,6 +142,10 @@ class RelayActivity : ComponentActivity() {
                 onToggleAutoStartOnBoot = { enabled ->
                     autoStartOnBoot = enabled
                     RelayPreferences.setAutoStartOnBootEnabled(this, enabled)
+                },
+                onToggleWebUi = { enabled ->
+                    webUiEnabled = enabled
+                    RelayPreferences.setWebUiEnabled(this, enabled)
                 },
                 onRequestBatteryExemption = { requestBatteryOptimizationExemption() },
                 onToggleTheme = {
@@ -186,7 +193,8 @@ class RelayActivity : ComponentActivity() {
             mode = selectedMode,
             backendType = selectedBackend,
             persistentIdentity = RelayPreferences.isPersistentIdentity(this),
-            orbotOnionHost = orbotOnionInput
+            orbotOnionHost = orbotOnionInput,
+            webUiEnabled = webUiEnabled
         )
     }
 

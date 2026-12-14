@@ -93,7 +93,12 @@ data class RelayStrings(
     val scheduleCancelButton: String,
     val scheduleSavedToast: String,
     val scheduleDisabledToast: String,
-    val scheduleDayShortLabels: List<String>
+    val scheduleDayShortLabels: List<String>,
+    val webUiSectionTitle: String,
+    val webUiToggleLabel: String,
+    val webUiToggleDesc: String,
+    val webUiStopToChangeHint: String,
+    val webUiLiveHint: String
 )
 
 val RelayStringsEn = RelayStrings(
@@ -184,7 +189,12 @@ val RelayStringsEn = RelayStrings(
     scheduleCancelButton = "Cancel",
     scheduleSavedToast = "Relay schedule saved",
     scheduleDisabledToast = "Relay schedule turned off",
-    scheduleDayShortLabels = listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
+    scheduleDayShortLabels = listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"),
+    webUiSectionTitle = "OPTIONAL WEB CLIENT",
+    webUiToggleLabel = "Serve GhostKey Web Client",
+    webUiToggleDesc = "Allow Tor Browser or desktop browsers to open the self-hosted Web Client directly from this relay. Off by default to minimize attack surface.",
+    webUiStopToChangeHint = "Stop the relay to change Web Client serving.",
+    webUiLiveHint = "Web Client enabled — browsers can open the relay URL above."
 )
 
 val RelayStringsAr = RelayStrings(
@@ -275,7 +285,12 @@ val RelayStringsAr = RelayStrings(
     scheduleCancelButton = "إلغاء",
     scheduleSavedToast = "تم حفظ جدول المُرحّل",
     scheduleDisabledToast = "تم إيقاف جدول المُرحّل",
-    scheduleDayShortLabels = listOf("أح", "إث", "ثل", "أر", "خم", "جم", "سب")
+    scheduleDayShortLabels = listOf("أح", "إث", "ثل", "أر", "خم", "جم", "سب"),
+    webUiSectionTitle = "عميل الويب الاختياري",
+    webUiToggleLabel = "تقديم عميل ويب GhostKey",
+    webUiToggleDesc = "السماح لمتصفح Tor أو متصفحات الحاسوب بفتح عميل الويب مباشرة من هذا المُرحّل. متوقف افتراضياً لتقليل سطح الهجوم.",
+    webUiStopToChangeHint = "أوقف المُرحّل لتغيير إعداد عميل الويب.",
+    webUiLiveHint = "عميل الويب مفعّل — يمكن للمتصفح فتح عنوان المُرحّل أعلاه."
 )
 
 fun relayStringsFor(languageCode: String): RelayStrings =
