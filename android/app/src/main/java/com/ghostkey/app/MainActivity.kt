@@ -18,6 +18,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import com.ghostkey.app.data.LastUnlockMethod
 import com.ghostkey.app.net.RelayImportParser
 import com.ghostkey.app.ui.motion.GhostHaptics
 import com.ghostkey.app.ui.screens.MainApp
@@ -38,7 +39,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
                 GhostHaptics(window.decorView).unlockSuccess()
-                viewModel.onAppUnlocked()
+                viewModel.onAppUnlocked(LastUnlockMethod.BIOMETRIC)
             }
         }
 
@@ -109,7 +110,7 @@ class MainActivity : ComponentActivity() {
                     }
                     state.isLocked -> {
                         LockScreen(
-                            onUnlock = { viewModel.onAppUnlocked() },
+                            onUnlock = { viewModel.onAppUnlocked(LastUnlockMethod.PIN) },
                             onDeviceUnlock = { requestDeviceUnlock() },
                             onVerifyPin = { pin ->
                                 if (viewModel.isDuressPin(pin)) {
@@ -121,7 +122,9 @@ class MainActivity : ComponentActivity() {
                             },
                             scrambleKeypad = state.scrambleKeypad,
                             appPinConfigured = state.appPinConfigured,
-                            biometricUnlockEnabled = state.biometricUnlockEnabled
+                            biometricUnlockEnabled = state.biometricUnlockEnabled,
+                            autoTriggerBiometric = state.biometricUnlockEnabled &&
+                                state.lastUnlockMethod == LastUnlockMethod.BIOMETRIC
                         )
                     }
                     else -> {

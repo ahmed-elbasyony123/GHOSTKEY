@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.ghostkey.app.RelayTestState
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.shakeOnError
@@ -52,6 +53,7 @@ internal fun IdentityRelayStep(
     relayTestState: RelayTestState,
     onTestRelay: () -> Unit,
     onOpenImportRelay: () -> Unit = {},
+    onOpenRelayWizard: () -> Unit = {},
     onContinue: () -> Unit
 ) {
     val palette = GhostTheme.colors
@@ -161,6 +163,28 @@ internal fun IdentityRelayStep(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                TextButton(
+                    onClick = {
+                        haptics.tap()
+                        onOpenRelayWizard()
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = ExtraIcons.InfoOutline,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = strings.noRelayYetBtn,
+                        color = palette.accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))

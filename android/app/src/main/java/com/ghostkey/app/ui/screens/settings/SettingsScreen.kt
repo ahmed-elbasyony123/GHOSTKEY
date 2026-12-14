@@ -110,12 +110,14 @@ fun SettingsScreen(
     fontScale: AppFontScale = AppFontScale.DEFAULT,
     useSystemFont: Boolean = false,
     quickReactions: List<String> = DEFAULT_QUICK_REACTIONS,
+    savedMessagesEnabled: Boolean = false,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onFontScaleChange: (AppFontScale) -> Unit = {},
     onUseSystemFontChange: (Boolean) -> Unit = {},
     onUpdateQuickReactions: (List<String>) -> Unit = {},
     onResetQuickReactions: () -> Unit = {},
+    onToggleSavedMessages: (Boolean) -> Unit = {},
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
     onToggleScrambleKeypad: (Boolean) -> Unit = {},
@@ -406,6 +408,7 @@ fun SettingsScreen(
                     fontScale = fontScale,
                     useSystemFont = useSystemFont,
                     quickReactions = quickReactions,
+                    savedMessagesEnabled = savedMessagesEnabled,
                     onBack = { activePage = SettingsPage.HUB },
                     onLanguageChange = onLanguageChange,
                     onThemeModeChange = onThemeModeChange,
@@ -415,7 +418,8 @@ fun SettingsScreen(
                     },
                     onFontScaleChange = onFontScaleChange,
                     onUseSystemFontChange = onUseSystemFontChange,
-                    onOpenQuickReactions = { showQuickReactionsSheet = true }
+                    onOpenQuickReactions = { showQuickReactionsSheet = true },
+                    onToggleSavedMessages = onToggleSavedMessages
                 )
             }
         }
@@ -725,8 +729,29 @@ private fun SettingsHubPage(
             }
         }
 
-        // Group 1: Connection & Protection
+        // Group 1: General & Privacy (most frequently accessed preferences first)
         SettingsSectionCard(title = strings.settingsCategoryCore) {
+            SettingsHubCategoryRow(
+                icon = ExtraIcons.Tune,
+                iconTint = palette.textPrimary,
+                iconBg = palette.surfaceVariant,
+                title = strings.settingsAppearanceBgTitle,
+                subtitle = appearanceSummary,
+                onClick = { onOpenPage(SettingsPage.APPEARANCE) }
+            )
+            SettingsDivider()
+            SettingsHubCategoryRow(
+                icon = Icons.Default.Lock,
+                iconTint = palette.connected,
+                iconBg = palette.connected.copy(alpha = 0.13f),
+                title = strings.privacySection,
+                subtitle = privacySummary,
+                onClick = { onOpenPage(SettingsPage.PRIVACY) }
+            )
+        }
+
+        // Group 2: Network & Keys
+        SettingsSectionCard(title = strings.settingsCategoryPreferences) {
             SettingsHubCategoryRow(
                 icon = AppIcons.Public,
                 iconTint = statusColor,
@@ -738,15 +763,6 @@ private fun SettingsHubPage(
             )
             SettingsDivider()
             SettingsHubCategoryRow(
-                icon = Icons.Default.Lock,
-                iconTint = palette.connected,
-                iconBg = palette.connected.copy(alpha = 0.13f),
-                title = strings.privacySection,
-                subtitle = privacySummary,
-                onClick = { onOpenPage(SettingsPage.PRIVACY) }
-            )
-            SettingsDivider()
-            SettingsHubCategoryRow(
                 icon = AppIcons.Wifi,
                 iconTint = palette.accent,
                 iconBg = palette.accentSoft,
@@ -754,10 +770,7 @@ private fun SettingsHubPage(
                 subtitle = meshSummary,
                 onClick = { onOpenPage(SettingsPage.OFFLINE_MESH) }
             )
-        }
-
-        // Group 2: Identity & Preferences
-        SettingsSectionCard(title = strings.settingsCategoryPreferences) {
+            SettingsDivider()
             SettingsHubCategoryRow(
                 icon = AppIcons.Key,
                 iconTint = palette.accent,
@@ -766,15 +779,6 @@ private fun SettingsHubPage(
                 subtitle = cryptoSummary,
                 subtitleLtr = !myPgpKeys?.fingerprint.isNullOrBlank(),
                 onClick = { onOpenPage(SettingsPage.CRYPTO_BACKUP) }
-            )
-            SettingsDivider()
-            SettingsHubCategoryRow(
-                icon = ExtraIcons.Tune,
-                iconTint = palette.textPrimary,
-                iconBg = palette.surfaceVariant,
-                title = strings.settingsAppearanceBgTitle,
-                subtitle = appearanceSummary,
-                onClick = { onOpenPage(SettingsPage.APPEARANCE) }
             )
         }
     }

@@ -609,20 +609,6 @@ internal fun OfflineMeshSettingsPage(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .background(palette.surfaceVariant, RoundedCornerShape(12.dp))
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = strings.offlineMeshGuide,
-                    color = palette.textSecondary,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
-                )
-            }
             SettingsToggleRow(
                 icon = ExtraIcons.Bluetooth,
                 title = strings.bleMeshTitle,
@@ -760,13 +746,15 @@ internal fun AppearanceSettingsPage(
     fontScale: AppFontScale = AppFontScale.DEFAULT,
     useSystemFont: Boolean = false,
     quickReactions: List<String> = DEFAULT_QUICK_REACTIONS,
+    savedMessagesEnabled: Boolean = false,
     onBack: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onKeepAliveChange: (Boolean) -> Unit,
     onFontScaleChange: (AppFontScale) -> Unit = {},
     onUseSystemFontChange: (Boolean) -> Unit = {},
-    onOpenQuickReactions: () -> Unit = {}
+    onOpenQuickReactions: () -> Unit = {},
+    onToggleSavedMessages: (Boolean) -> Unit = {}
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -861,6 +849,15 @@ internal fun AppearanceSettingsPage(
                 title = strings.quickReactionsTitle,
                 subtitle = quickReactions.joinToString(" "),
                 onClick = onOpenQuickReactions,
+                iconTint = palette.accent
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = ExtraIcons.Bookmark,
+                title = strings.savedMessagesToggleTitle,
+                subtitle = strings.savedMessagesToggleSubtitle,
+                checked = savedMessagesEnabled,
+                onCheckedChange = onToggleSavedMessages,
                 iconTint = palette.accent
             )
         }

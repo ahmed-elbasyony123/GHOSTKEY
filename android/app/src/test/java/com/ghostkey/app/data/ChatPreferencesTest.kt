@@ -60,4 +60,13 @@ class ChatPreferencesTest {
         assertEquals(AppFontScale.DEFAULT, AppFontScale.fromCode("unknown"))
         assertEquals(AppFontScale.DEFAULT, AppFontScale.fromCode(null))
     }
+
+    @Test
+    fun lastUnlockMethodParsesBiometricAndFallsBackToPin() {
+        assertEquals(LastUnlockMethod.BIOMETRIC, LastUnlockMethod.fromCode("biometric"))
+        assertEquals(LastUnlockMethod.BIOMETRIC, LastUnlockMethod.fromCode("BIOMETRIC"))
+        assertEquals(LastUnlockMethod.PIN, LastUnlockMethod.fromCode("pin"))
+        assertEquals(LastUnlockMethod.PIN, LastUnlockMethod.fromCode("other"))
+        assertEquals(LastUnlockMethod.PIN, LastUnlockMethod.fromCode(null))
+    }
 }

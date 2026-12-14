@@ -94,6 +94,7 @@ fun OnboardingFlow(
     var alias by remember { mutableStateOf("") }
     var relayUrl by remember { mutableStateOf(initialRelayUrl) }
     var ephemeralMode by remember { mutableStateOf(false) }
+    var showRelayWizard by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialRelayUrl) {
         if (initialRelayUrl.isNotBlank() && initialRelayUrl != relayUrl) {
@@ -110,7 +111,7 @@ fun OnboardingFlow(
 
     BackHandler(enabled = !isGeneratingKey && step > 0) {
         haptics.tap()
-        if (step == 2 && pinFirst != null) {
+        if (step == 3 && pinFirst != null) {
             pinFirst = null
             pinInput = ""
             pinMismatchError = false
@@ -122,15 +123,17 @@ fun OnboardingFlow(
     val owlyMood = when {
         isGeneratingKey -> OwlyMood.KEYGEN
         step == 0 -> OwlyMood.WAVING
-        step == 1 && relayTestState is RelayTestState.Success -> OwlyMood.VERIFIED
-        step == 1 -> OwlyMood.CURIOUS
+        step == 1 -> OwlyMood.VERIFIED
+        step == 2 && relayTestState is RelayTestState.Success -> OwlyMood.VERIFIED
+        step == 2 -> OwlyMood.CURIOUS
         else -> OwlyMood.SHY_PIN
     }
     val owlySize by animateDpAsState(
         targetValue = when {
             isGeneratingKey -> 108.dp
             step == 0 -> 124.dp
-            step == 1 -> 86.dp
+            step == 1 -> 74.dp
+            step == 2 -> 86.dp
             else -> 80.dp
         },
         animationSpec = GhostSprings.gentle(),
@@ -140,7 +143,8 @@ fun OnboardingFlow(
         targetValue = when {
             isGeneratingKey -> 146.dp
             step == 0 -> 172.dp
-            step == 1 -> 102.dp
+            step == 1 -> 86.dp
+            step == 2 -> 102.dp
             else -> 94.dp
         },
         animationSpec = GhostSprings.gentle(),
@@ -229,7 +233,7 @@ fun OnboardingFlow(
                     exit = fadeOut(tween(140)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val totalSteps = if (ephemeralMode) 1f else 2f
+                    val totalSteps = if (ephemeralMode) 2f else 3f
                     val progress by animateFloatAsState(
                         targetValue = (step / totalSteps).coerceIn(0.15f, 1f),
                         animationSpec = GhostSprings.Snappy,
@@ -241,7 +245,7 @@ fun OnboardingFlow(
                     ) {
                         IconButton(onClick = {
                             haptics.tap()
-                            if (step == 2 && pinFirst != null) {
+                            if (step == 3 && pinFirst != null) {
                                 pinFirst = null
                                 pinInput = ""
                                 pinMismatchError = false
@@ -273,7 +277,7 @@ fun OnboardingFlow(
                             )
                         }
 
-                        if (step == 2) {
+                        if (step == 3) {
                             TextButton(onClick = {
                                 haptics.tick()
                                 onCompleteOnboarding(alias, relayUrl, null, ephemeralMode)
@@ -336,12 +340,12 @@ fun OnboardingFlow(
 
                 OwlyMascot(
                     mood = owlyMood,
-                    hideEyes = step == 2 && pinInput.isNotEmpty(),
-                    isStealth = step >= 1 && ephemeralMode,
+                    hideEyes = step == 3 && pinInput.isNotEmpty(),
+                    isStealth = step >= 2 && ephemeralMode,
                     hopTrigger = Triple(step, language, ephemeralMode) to (pinFirst != null) to (relayTestState is RelayTestState.Success),
                     errorTrigger = when {
-                        step == 1 && relayTestState is RelayTestState.Failed -> relayTestState
-                        step == 2 -> pinErrorCount
+                        step == 2 && relayTestState is RelayTestState.Failed -> relayTestState
+                        step == 3 -> pinErrorCount
                         else -> null
                     },
                     size = owlySize
@@ -382,7 +386,10 @@ fun OnboardingFlow(
                                 0 -> WelcomeStep(
                                     onStart = { step = 1 }
                                 )
-                                1 -> IdentityRelayStep(
+                                1 -> SecurityPrimerStep(
+                                    onContinue = { step = 2 }
+                                )
+                                2 -> IdentityRelayStep(
                                     alias = alias,
                                     onAliasChange = { alias = it },
                                     relayUrl = relayUrl,
@@ -395,6 +402,7 @@ fun OnboardingFlow(
                                     relayTestState = relayTestState,
                                     onTestRelay = { onTestRelay(relayUrl) },
                                     onOpenImportRelay = onOpenImportRelay,
+                                    onOpenRelayWizard = { showRelayWizard = true },
                                     onContinue = {
                                         if (ephemeralMode) {
                                             onCompleteOnboarding(alias, relayUrl, null, true)
@@ -403,7 +411,7 @@ fun OnboardingFlow(
                                             pinInput = ""
                                             pinMismatchError = false
                                             pinSubmitted = false
-                                            step = 2
+                                            step = 3
                                         }
                                     }
                                 )
@@ -442,11 +450,26 @@ fun OnboardingFlow(
             onConfirmImport = { config, asBackup ->
                 if (!asBackup) {
                     relayUrl = config.primaryUrl
-                    if (step == 0) step = 1
+                    if (step < 2) step = 2
                 }
                 onConfirmRelayImport(config, asBackup)
             },
             onDismiss = onDismissImportRelay
+        )
+    }
+
+    if (showRelayWizard) {
+        RelaySetupWizardSheet(
+            onOpenImportRelay = {
+                showRelayWizard = false
+                onOpenImportRelay()
+            },
+            onChooseOfflineOnly = {
+                showRelayWizard = false
+                relayUrl = ""
+                onResetRelayTest()
+            },
+            onDismiss = { showRelayWizard = false }
         )
     }
 }

@@ -44,7 +44,9 @@ internal data class AppPreferencesSnapshot(
     val quickReactionsJson: String? = null,
     val chatFoldersJson: String? = null,
     val fontScale: String = AppFontScale.DEFAULT.code,
-    val useSystemFont: Boolean = false
+    val useSystemFont: Boolean = false,
+    val lastUnlockMethod: String = LastUnlockMethod.PIN.code,
+    val savedMessagesEnabled: Boolean = false
 )
 
 /**
@@ -102,7 +104,9 @@ internal class IdentityRepository(context: Context) {
         quickReactionsJson = prefs.getString("quick_reactions_json", null),
         chatFoldersJson = if (prefs.getBoolean("ephemeral_mode", false)) null else prefs.getString("chat_folders_json", null),
         fontScale = prefs.getString("ui_font_scale", AppFontScale.DEFAULT.code) ?: AppFontScale.DEFAULT.code,
-        useSystemFont = prefs.getBoolean("ui_use_system_font", false)
+        useSystemFont = prefs.getBoolean("ui_use_system_font", false),
+        lastUnlockMethod = prefs.getString("last_unlock_method", LastUnlockMethod.PIN.code) ?: LastUnlockMethod.PIN.code,
+        savedMessagesEnabled = prefs.getBoolean("saved_messages_enabled", false)
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -164,6 +168,7 @@ internal class IdentityRepository(context: Context) {
                 .remove("duress_pin_hash")
                 .remove("pin_salt_hex")
                 .remove("chat_folders_json")
+                .remove("last_unlock_method")
             clearOutgoingSeqs()
         } else {
             editor.putString("relay_url", relayUrl)
@@ -344,6 +349,20 @@ internal class IdentityRepository(context: Context) {
             .apply()
     }
 
+    fun saveLastUnlockMethod(method: LastUnlockMethod, ephemeralMode: Boolean) {
+        val editor = prefs.edit()
+        if (ephemeralMode) {
+            editor.remove("last_unlock_method")
+        } else {
+            editor.putString("last_unlock_method", method.code)
+        }
+        editor.apply()
+    }
+
+    fun saveSavedMessagesEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("saved_messages_enabled", enabled).apply()
+    }
+
     fun saveOnboardingCompletion(
         alias: String,
         ephemeralMode: Boolean,
@@ -366,6 +385,7 @@ internal class IdentityRepository(context: Context) {
                 .remove("relay_url")
                 .remove("backup_relay_url")
                 .remove("chat_folders_json")
+                .remove("last_unlock_method")
         } else {
             editor.putString("user_alias", alias)
         }
@@ -432,6 +452,7 @@ internal class IdentityRepository(context: Context) {
             .remove("avatar_privacy_mode")
             .remove("avatar_privacy_drop_ids")
             .remove("chat_folders_json")
+            .remove("last_unlock_method")
             .apply()
         withContext(persistDispatcher) {
             secureStore.wipe()

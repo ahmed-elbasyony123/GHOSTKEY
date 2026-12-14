@@ -564,6 +564,41 @@ class AppStrings(values: Map<String, String>) {
 
     val remindMeLaterBtn: String get() = values.getValue("remindMeLaterBtn")
     val searchInChatAction: String get() = values.getValue("searchInChatAction")
+
+    // Settings, Saved Messages, Onboarding Primer & Relay Wizard (Batch 4)
+    val savedMessagesToggleTitle: String get() = values.getValue("savedMessagesToggleTitle")
+    val savedMessagesToggleSubtitle: String get() = values.getValue("savedMessagesToggleSubtitle")
+
+    val onboardingPrimerTitle: String get() = values.getValue("onboardingPrimerTitle")
+    val onboardingPrimerSubtitle: String get() = values.getValue("onboardingPrimerSubtitle")
+    val onboardingZeroTrustTitle: String get() = values.getValue("onboardingZeroTrustTitle")
+    val onboardingZeroTrustBody: String get() = values.getValue("onboardingZeroTrustBody")
+    val onboardingBackupRelayTitle: String get() = values.getValue("onboardingBackupRelayTitle")
+    val onboardingBackupRelayBody: String get() = values.getValue("onboardingBackupRelayBody")
+    val onboardingMeshTitle: String get() = values.getValue("onboardingMeshTitle")
+    val onboardingMeshBody: String get() = values.getValue("onboardingMeshBody")
+
+    val noRelayYetBtn: String get() = values.getValue("noRelayYetBtn")
+    val relayWizardTitle: String get() = values.getValue("relayWizardTitle")
+    val relayWizardSubtitle: String get() = values.getValue("relayWizardSubtitle")
+    val relayWizardQuestion: String get() = values.getValue("relayWizardQuestion")
+    val relayWizardOptPhoneTitle: String get() = values.getValue("relayWizardOptPhoneTitle")
+    val relayWizardOptPhoneSub: String get() = values.getValue("relayWizardOptPhoneSub")
+    val relayWizardOptServerTitle: String get() = values.getValue("relayWizardOptServerTitle")
+    val relayWizardOptServerSub: String get() = values.getValue("relayWizardOptServerSub")
+    val relayWizardOptOfflineTitle: String get() = values.getValue("relayWizardOptOfflineTitle")
+    val relayWizardOptOfflineSub: String get() = values.getValue("relayWizardOptOfflineSub")
+    val relayWizardRecLabel: String get() = values.getValue("relayWizardRecLabel")
+    val relayWizardRecGhostRelayTitle: String get() = values.getValue("relayWizardRecGhostRelayTitle")
+    val relayWizardRecGhostRelayBody: String get() = values.getValue("relayWizardRecGhostRelayBody")
+    val relayWizardRecSelfHostTitle: String get() = values.getValue("relayWizardRecSelfHostTitle")
+    val relayWizardRecSelfHostBody: String get() = values.getValue("relayWizardRecSelfHostBody")
+    val relayWizardRecOfflineTitle: String get() = values.getValue("relayWizardRecOfflineTitle")
+    val relayWizardRecOfflineBody: String get() = values.getValue("relayWizardRecOfflineBody")
+    val relayWizardOpenGhostRelayBtn: String get() = values.getValue("relayWizardOpenGhostRelayBtn")
+    val relayWizardUseOfflineBtn: String get() = values.getValue("relayWizardUseOfflineBtn")
+    val relayWizardImportBtn: String get() = values.getValue("relayWizardImportBtn")
+    val relayWizardCopyRepoBtn: String get() = values.getValue("relayWizardCopyRepoBtn")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -591,8 +626,8 @@ val EnStrings = AppStrings(mapOf(
     "testingConnection" to "Testing...",
     "connectionOkPrefix" to "Reachable",
     "connectionFailedPrefix" to "Failed",
-    "ephemeralToggleTitle" to "Ephemeral RAM-Only Session",
-    "ephemeralToggleSubtitle" to "Identity & keys are never written to disk; wiped on exit.",
+    "ephemeralToggleTitle" to "Temporary Identity (Don't Save Keys)",
+    "ephemeralToggleSubtitle" to "Messages are ALWAYS RAM-only and never saved to disk. Turn this on only if you also want your PGP keys, contacts, and relay address wiped when closing the app.",
     "continueBtn" to "Continue",
     "backBtn" to "Back",
     "skipBtn" to "Skip",
@@ -1013,8 +1048,8 @@ val EnStrings = AppStrings(mapOf(
     "ghostRelaySheetSteps" to "1. Install Ghost Relay on a spare phone (or this phone for ad-hoc testing).\n2. Start the relay to generate a private Tor v3 .onion address and QR code.\n3. Tap Send to GhostKey or scan its QR using Import Relay below.",
     "ghostRelayOpenBtn" to "Open Ghost Relay",
 
-    "settingsCategoryCore" to "Connection & Protection",
-    "settingsCategoryPreferences" to "Identity & Preferences",
+    "settingsCategoryCore" to "General & Privacy",
+    "settingsCategoryPreferences" to "Network & Keys",
     "settingsNetworkEndpointsGroup" to "Relay Endpoints",
     "settingsRoutingGroup" to "Tor & Routing",
     "settingsRelayToolsGroup" to "Trust, Sharing & Companion",
@@ -1022,7 +1057,7 @@ val EnStrings = AppStrings(mapOf(
     "settingsMessagingPrivacyGroup" to "Messaging Privacy",
     "settingsAntiForensicsGroup" to "Anti-Forensics & Stealth",
     "settingsDangerZoneGroup" to "Danger Zone",
-    "settingsAppearanceBgTitle" to "Appearance & Background",
+    "settingsAppearanceBgTitle" to "Appearance & Language",
     "settingsSummaryProtected" to "Protected",
     "settingsSummaryRamOnly" to "RAM-Only",
     "settingsSummaryPinSet" to "PIN",
@@ -1103,7 +1138,41 @@ val EnStrings = AppStrings(mapOf(
     "chatCustomizationSection" to "Chat Customization",
 
     "remindMeLaterBtn" to "Remind Later",
-    "searchInChatAction" to "Search in Chat"
+    "searchInChatAction" to "Search in Chat",
+
+    "savedMessagesToggleTitle" to "Show Saved Messages",
+    "savedMessagesToggleSubtitle" to "Off (default). Turn on to pin a private self-chat for volatile in-memory notes (wiped on exit).",
+
+    "onboardingPrimerTitle" to "How GhostKey Protects You",
+    "onboardingPrimerSubtitle" to "Zero-trust architecture built so no server or outsider can read your chats.",
+    "onboardingZeroTrustTitle" to "Zero-Trust E2EE & Blind Relay",
+    "onboardingZeroTrustBody" to "Relays only pass encrypted envelopes in RAM and verify zero accounts. Always check a contact's Safety Number in person or via QR to confirm trust.",
+    "onboardingBackupRelayTitle" to "Backup Relay Failover",
+    "onboardingBackupRelayBody" to "Optional secondary relay keeps delivery alive if your primary server drops. Relays do not sync data with each other.",
+    "onboardingMeshTitle" to "Offline Mesh (LAN · BLE · Wi-Fi)",
+    "onboardingMeshBody" to "Send encrypted messages directly to nearby devices over local Wi-Fi, Bluetooth Mesh, or Wi-Fi Direct—even without Tor or Internet.",
+
+    "noRelayYetBtn" to "Don't have a relay yet? Set up now",
+    "relayWizardTitle" to "Relay Setup Assistant",
+    "relayWizardSubtitle" to "Choose your setup to get the fastest, safest connection path.",
+    "relayWizardQuestion" to "What hardware or environment do you have available?",
+    "relayWizardOptPhoneTitle" to "Another Android phone (or just this phone)",
+    "relayWizardOptPhoneSub" to "No PC or server needed — turn an Android phone into your private .onion relay.",
+    "relayWizardOptServerTitle" to "PC, VPS, or Raspberry Pi",
+    "relayWizardOptServerSub" to "Run a dedicated 24/7 Docker / Node.js relay with automatic Tor hidden service.",
+    "relayWizardOptOfflineTitle" to "No Internet / Nearby devices only",
+    "relayWizardOptOfflineSub" to "Chat over local Wi-Fi LAN, Bluetooth Mesh, or Wi-Fi Direct without any relay.",
+    "relayWizardRecLabel" to "Recommended for you",
+    "relayWizardRecGhostRelayTitle" to "Ghost Relay App",
+    "relayWizardRecGhostRelayBody" to "Install or open the Ghost Relay companion app on a spare Android phone (recommended for 24/7 uptime) or in Same-Device Ad-Hoc mode on this phone, then scan its QR code.",
+    "relayWizardRecSelfHostTitle" to "Self-Hosted GhostKey Relay (Docker / Node.js)",
+    "relayWizardRecSelfHostBody" to "Deploy the official RAM-only Node.js + Tor container on your server or PC. Once it boots, scan its generated QR code or paste the .onion invite link.",
+    "relayWizardRecOfflineTitle" to "Offline Mesh Transport",
+    "relayWizardRecOfflineBody" to "Skip relay setup for now. You can add contacts via QR code and message nearby peers over LAN, BLE Mesh, or Wi-Fi Direct—and add a relay anytime in Settings.",
+    "relayWizardOpenGhostRelayBtn" to "Open Ghost Relay",
+    "relayWizardUseOfflineBtn" to "Continue Without Relay (Offline Mesh)",
+    "relayWizardImportBtn" to "Import Relay QR / Link",
+    "relayWizardCopyRepoBtn" to "Copy Self-Hosting Guide Link"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -1131,8 +1200,8 @@ val ArStrings = AppStrings(mapOf(
     "testingConnection" to "جاري الاختبار...",
     "connectionOkPrefix" to "متاح",
     "connectionFailedPrefix" to "فشل",
-    "ephemeralToggleTitle" to "جلسة مؤقتة في الذاكرة (RAM فقط)",
-    "ephemeralToggleSubtitle" to "لا تُحفظ المفاتيح على الجهاز وتُمسح عند إغلاق التطبيق.",
+    "ephemeralToggleTitle" to "هوية مؤقتة (عدم حفظ المفاتيح)",
+    "ephemeralToggleSubtitle" to "الرسائل دائماً في الرام فقط ولا تُحفظ على الجهاز أبداً. فعّل هذا الخيار فقط إذا كنت تريد أيضاً مسح مفاتيحك وجهات اتصالك وعنوان السيرفر عند إغلاق التطبيق.",
     "continueBtn" to "متابعة",
     "backBtn" to "رجوع",
     "skipBtn" to "تخطي",
@@ -1553,8 +1622,8 @@ val ArStrings = AppStrings(mapOf(
     "ghostRelaySheetSteps" to "١. ثبّت تطبيق Ghost Relay على هاتف احتياطي (أو على نفس الهاتف للتجربة المؤقتة).\n٢. شغّل المُرحّل لتوليد عنوان Tor v3 .onion خاص ورمز QR.\n٣. اضغط «إرسال» داخل مُرحّل جوست أو امسح رمز QR عبر «استيراد خادم Relay».",
     "ghostRelayOpenBtn" to "فتح مُرحّل جوست",
 
-    "settingsCategoryCore" to "الاتصال والحماية",
-    "settingsCategoryPreferences" to "الهوية والتفضيلات",
+    "settingsCategoryCore" to "عام والخصوصية",
+    "settingsCategoryPreferences" to "الشبكة والمفاتيح",
     "settingsNetworkEndpointsGroup" to "عناوين الخادم (Relay)",
     "settingsRoutingGroup" to "شبكة Tor والتوجيه",
     "settingsRelayToolsGroup" to "الثقة والمشاركة والتطبيق المرافق",
@@ -1562,7 +1631,7 @@ val ArStrings = AppStrings(mapOf(
     "settingsMessagingPrivacyGroup" to "خصوصية المراسلة",
     "settingsAntiForensicsGroup" to "مكافحة التتبع والتخفي",
     "settingsDangerZoneGroup" to "منطقة الخطر",
-    "settingsAppearanceBgTitle" to "المظهر والتشغيل بالخلفية",
+    "settingsAppearanceBgTitle" to "المظهر واللغة",
     "settingsSummaryProtected" to "محمي",
     "settingsSummaryRamOnly" to "RAM فقط",
     "settingsSummaryPinSet" to "رمز PIN",
@@ -1643,5 +1712,39 @@ val ArStrings = AppStrings(mapOf(
     "chatCustomizationSection" to "تخصيص المحادثات",
 
     "remindMeLaterBtn" to "ذكرني لاحقاً",
-    "searchInChatAction" to "البحث في المحادثة"
+    "searchInChatAction" to "البحث في المحادثة",
+
+    "savedMessagesToggleTitle" to "إظهار الرسائل المحفوظة",
+    "savedMessagesToggleSubtitle" to "مغلق افتراضياً. فعّله لإظهار محادثة خاصة بك لتدوين ملاحظات مؤقتة بالرام (تُمسح عند إغلاق التطبيق).",
+
+    "onboardingPrimerTitle" to "كيف يحميك GhostKey",
+    "onboardingPrimerSubtitle" to "معمارية ثقة صفرية تضمن عدم قدرة أي سيرفر أو طرف ثالث على قراءة محادثاتك.",
+    "onboardingZeroTrustTitle" to "تشفير كامل وثقة صفرية بالـ Relay",
+    "onboardingZeroTrustBody" to "السيرفر ينقل الرسائل المشفرة في الرام فقط بدون حسابات. تحقّق دائماً من رمز الأمان (Safety Number) مع جهة اتصالك وجهاً لوجه أو عبر QR.",
+    "onboardingBackupRelayTitle" to "سيرفر احتياطي (Backup Relay)",
+    "onboardingBackupRelayBody" to "سيرفر إضافي اختياري يضمن استمرار الإرسال والاستقبال إذا تعطل السيرفر الأساسي. السيرفرات لا تشارك البيانات مع بعضها.",
+    "onboardingMeshTitle" to "شبكة أوفلاين (LAN · BLE · Wi-Fi)",
+    "onboardingMeshBody" to "أرسل رسائل مشفرة للأجهزة القريبة عبر الواي فاي المحلي أو البلوتوث Mesh أو Wi-Fi Direct — حتى بدون إنترنت أو Tor.",
+
+    "noRelayYetBtn" to "ليس لديك سيرفر Relay بعد؟ ابدأ الإعداد الآن",
+    "relayWizardTitle" to "مساعد إعداد الـ Relay",
+    "relayWizardSubtitle" to "اختر وضعك المتاح لنرشح لك أسرع وأأمن طريقة اتصال.",
+    "relayWizardQuestion" to "ما هي الإمكانيات المتوفرة لديك حالياً؟",
+    "relayWizardOptPhoneTitle" to "هاتف أندرويد آخر (أو نفس الهاتف)",
+    "relayWizardOptPhoneSub" to "بدون كمبيوتر أو سيرفر — حوّل هاتف أندرويد إلى سيرفر .onion خاص بك.",
+    "relayWizardOptServerTitle" to "كمبيوتر أو VPS أو Raspberry Pi",
+    "relayWizardOptServerSub" to "شغّل سيرفر Docker / Node.js مخصص 24/7 مع عنوان Tor تلقائي.",
+    "relayWizardOptOfflineTitle" to "بدون إنترنت / للأجهزة القريبة فقط",
+    "relayWizardOptOfflineSub" to "تواصل عبر الواي فاي المحلي أو البلوتوث Mesh أو Wi-Fi Direct بدون أي سيرفر.",
+    "relayWizardRecLabel" to "الخيار الأنسب لك",
+    "relayWizardRecGhostRelayTitle" to "تطبيق Ghost Relay",
+    "relayWizardRecGhostRelayBody" to "افتح تطبيق Ghost Relay على هاتف احتياطي (الأفضل للتشغيل المستمر) أو بوضع Same-Device على نفس الهاتف، ثم امسح كود الـ QR الناتج.",
+    "relayWizardRecSelfHostTitle" to "الاستضافة الذاتية (Docker / Node.js Relay)",
+    "relayWizardRecSelfHostBody" to "شغّل حاوية Node.js + Tor في الرام فقط على جهازك أو سيرفرك، ثم امسح كود الـ QR أو الصق رابط .onion هنا.",
+    "relayWizardRecOfflineTitle" to "الشبكة المحلية والأوفلاين Mesh",
+    "relayWizardRecOfflineBody" to "تخطَّ إعداد الـ Relay الآن. يمكنك إضافة جهات الاتصال عبر QR والتواصل محلياً عبر LAN وBLE وWi-Fi Direct، وإضافة Relay لاحقاً من الإعدادات.",
+    "relayWizardOpenGhostRelayBtn" to "فتح Ghost Relay",
+    "relayWizardUseOfflineBtn" to "المتابعة بدون Relay (شبكة محلية)",
+    "relayWizardImportBtn" to "استيراد رابط أو QR للـ Relay",
+    "relayWizardCopyRepoBtn" to "نسخ رابط دليل الاستضافة الذاتية"
 ))

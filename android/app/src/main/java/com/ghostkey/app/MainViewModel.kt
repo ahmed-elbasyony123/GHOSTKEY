@@ -161,7 +161,9 @@ internal data class MainUiState(
     val chatFolders: List<ChatFolder> = emptyList(),
     val fontScale: AppFontScale = AppFontScale.DEFAULT,
     val useSystemFont: Boolean = false,
-    val dismissedVerifyBannerChatIds: Set<String> = emptySet()
+    val dismissedVerifyBannerChatIds: Set<String> = emptySet(),
+    val lastUnlockMethod: LastUnlockMethod = LastUnlockMethod.PIN,
+    val savedMessagesEnabled: Boolean = false
 )
 
 /**
@@ -210,7 +212,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     val playbackState: StateFlow<PlaybackState> = audioCoordinator.playbackState
 
     val chatSummaries: StateFlow<List<ChatSummary>> = combine(_uiState, messagingService.messages, lastReadByChat) { state, msgs, readMap ->
-        messagingService.buildChatSummaries(state.contacts, state.groups, msgs, readMap)
+        val visibleContacts = if (state.savedMessagesEnabled) state.contacts else state.contacts.filterNot { it.isSelfChat }
+        messagingService.buildChatSummaries(visibleContacts, state.groups, msgs, readMap)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val activeChatMessages: StateFlow<List<ChatMessage>> = combine(_uiState, messagingService.messages) { state, msgs ->
@@ -256,7 +259,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             quickReactions = QuickReactionsCodec.decode(prefs.quickReactionsJson),
             chatFolders = if (prefs.ephemeralMode) emptyList() else ChatFolderCodec.decode(prefs.chatFoldersJson),
             fontScale = AppFontScale.fromCode(prefs.fontScale),
-            useSystemFont = prefs.useSystemFont
+            useSystemFont = prefs.useSystemFont,
+            lastUnlockMethod = LastUnlockMethod.fromCode(prefs.lastUnlockMethod),
+            savedMessagesEnabled = prefs.savedMessagesEnabled
         )
 
         torCoordinator = TorConnectionCoordinator(
@@ -421,8 +426,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun onAppUnlocked() {
-        _uiState.update { it.copy(isLocked = false) }
+    fun onAppUnlocked(method: LastUnlockMethod = LastUnlockMethod.PIN) {
+        _uiState.update { it.copy(isLocked = false, lastUnlockMethod = method) }
+        identityRepo.saveLastUnlockMethod(method, _uiState.value.ephemeralMode)
         if (_uiState.value.myPgpKeys == null) bootstrapIdentity()
         else {
             processPendingPairUriIfReady()
@@ -586,6 +592,18 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun dismissVerifyBannerForChat(chatId: String) {
         if (chatId.isBlank()) return
         _uiState.update { it.copy(dismissedVerifyBannerChatIds = it.dismissedVerifyBannerChatIds + chatId) }
+    }
+
+    fun setSavedMessagesEnabled(enabled: Boolean) {
+        _uiState.update { cur ->
+            val closeSelfChat = !enabled && cur.activeChatContact?.isSelfChat == true
+            cur.copy(
+                savedMessagesEnabled = enabled,
+                activeChatContact = if (closeSelfChat) null else cur.activeChatContact,
+                navScreen = if (closeSelfChat) AppNavScreen.CHATS_LIST else cur.navScreen
+            )
+        }
+        identityRepo.saveSavedMessagesEnabled(enabled)
     }
 
     fun resetRelayTest() {
@@ -1256,6 +1274,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun addOrOpenContact(contact: Contact) {
         val st = _uiState.value
         if (contact.dropId == st.myPgpKeys?.dropId) {
+            if (!st.savedMessagesEnabled) return
             val self = st.contacts.firstOrNull { it.isSelfChat } ?: return
             _uiState.update {
                 it.copy(

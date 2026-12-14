@@ -43,7 +43,8 @@ fun LockScreen(
     onVerifyPin: (String) -> Boolean,
     scrambleKeypad: Boolean = false,
     appPinConfigured: Boolean = true,
-    biometricUnlockEnabled: Boolean = true
+    biometricUnlockEnabled: Boolean = true,
+    autoTriggerBiometric: Boolean = false
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -54,6 +55,7 @@ fun LockScreen(
     var isError by remember { mutableStateOf(false) }
     var errorCount by remember { mutableIntStateOf(0) }
     var unlocked by remember { mutableStateOf(false) }
+    var didAutoPrompt by remember { mutableStateOf(false) }
 
     val digitsOrder = remember(scrambleKeypad, errorCount) {
         if (scrambleKeypad) listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9").shuffled()
@@ -63,6 +65,14 @@ fun LockScreen(
     LaunchedEffect(Unit) {
         // Evict volatile image cache whenever the lock curtain rises
         GhostBitmapCache.clear()
+    }
+
+    LaunchedEffect(autoTriggerBiometric, biometricUnlockEnabled) {
+        if (autoTriggerBiometric && biometricUnlockEnabled && !didAutoPrompt) {
+            didAutoPrompt = true
+            kotlinx.coroutines.delay(220L)
+            onDeviceUnlock()
+        }
     }
 
     fun submitPin(pin: String) {

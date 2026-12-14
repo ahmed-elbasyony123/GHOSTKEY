@@ -89,5 +89,13 @@ class AppStringsTest {
         assertTrue(ArStrings.remindMeLaterBtn.isNotBlank())
         assertTrue(EnStrings.searchInChatAction.isNotBlank())
         assertTrue(ArStrings.searchInChatAction.isNotBlank())
+        assertTrue(EnStrings.savedMessagesToggleTitle.isNotBlank())
+        assertTrue(ArStrings.savedMessagesToggleTitle.isNotBlank())
+        assertTrue(EnStrings.onboardingPrimerTitle.isNotBlank())
+        assertTrue(ArStrings.onboardingPrimerTitle.isNotBlank())
+        assertTrue(EnStrings.noRelayYetBtn.isNotBlank())
+        assertTrue(ArStrings.noRelayYetBtn.isNotBlank())
+        assertTrue(EnStrings.relayWizardTitle.isNotBlank())
+        assertTrue(ArStrings.relayWizardTitle.isNotBlank())
     }
 }

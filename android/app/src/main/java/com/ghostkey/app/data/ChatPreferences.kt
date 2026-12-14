@@ -16,6 +16,16 @@ enum class AppFontScale(val code: String, val multiplier: Float) {
     }
 }
 
+enum class LastUnlockMethod(val code: String) {
+    PIN("pin"),
+    BIOMETRIC("biometric");
+
+    companion object {
+        fun fromCode(code: String?): LastUnlockMethod =
+            if (code.equals("biometric", ignoreCase = true)) BIOMETRIC else PIN
+    }
+}
+
 @Immutable
 data class ChatFolder(
     val id: String,
