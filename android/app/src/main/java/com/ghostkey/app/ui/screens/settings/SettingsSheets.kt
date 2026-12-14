@@ -133,6 +133,20 @@ internal fun RelayTrustDisclosureSheet(
                 Text(strings.relayCannotObserveItems, color = palette.textPrimary, fontSize = 12.sp, lineHeight = 17.sp)
             }
 
+            if (backupRelayUrl.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surface)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(strings.backupRelayDisplayLabel, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.backupRelayExplanation, color = palette.textSecondary, fontSize = 11.5.sp, lineHeight = 16.sp)
+                }
+            }
+
             OutlinedButton(
                 onClick = onRefresh,
                 enabled = !relayInfoLoading && (activeRelayUrl.isNotBlank() || backupRelayUrl.isNotBlank()),

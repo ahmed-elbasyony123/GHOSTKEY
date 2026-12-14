@@ -55,5 +55,15 @@ class AppStringsTest {
         assertTrue(ArStrings.settingsAppearanceBgTitle.isNotBlank())
         assertTrue(EnStrings.settingsDangerZoneGroup.isNotBlank())
         assertTrue(ArStrings.settingsDangerZoneGroup.isNotBlank())
+        assertTrue(EnStrings.relayAutoConnectHint.isNotBlank())
+        assertTrue(ArStrings.relayAutoConnectHint.isNotBlank())
+        assertTrue(EnStrings.relayInvalidUrlHint.isNotBlank())
+        assertTrue(ArStrings.relayInvalidUrlHint.isNotBlank())
+        assertTrue(EnStrings.backupRelayExplanation.isNotBlank())
+        assertTrue(ArStrings.backupRelayExplanation.isNotBlank())
+        assertTrue(EnStrings.reconnectNowBtn.isNotBlank())
+        assertTrue(ArStrings.reconnectNowBtn.isNotBlank())
+        assertTrue(EnStrings.backupSameAsPrimaryHint.isNotBlank())
+        assertTrue(ArStrings.backupSameAsPrimaryHint.isNotBlank())
     }
 }

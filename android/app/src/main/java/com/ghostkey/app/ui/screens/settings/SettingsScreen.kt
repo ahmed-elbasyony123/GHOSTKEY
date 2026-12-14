@@ -43,6 +43,8 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.net.ArtiTorManager
+import com.ghostkey.app.net.ArtiTorState
 import com.ghostkey.app.net.RelayInfo
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.net.mesh.MeshPermissions
@@ -96,6 +98,8 @@ fun SettingsScreen(
     themeMode: AppThemeMode,
     relayStatus: RelayStatus,
     relayErrorDetail: String?,
+    relayFailureCategory: String? = null,
+    artiState: ArtiTorState = ArtiTorManager.state.value,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
@@ -108,6 +112,7 @@ fun SettingsScreen(
     onRefreshRelayInfo: () -> Unit = {},
     onOpenImportRelay: () -> Unit = {},
     onOpenSecurityDiagnostics: () -> Unit = {},
+    onReconnectNow: () -> Unit = {},
     onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onSaveSettings: (
         relayUrl: String,
@@ -256,12 +261,15 @@ fun SettingsScreen(
                 NetworkSettingsPage(
                     relayUrl = relayUrl,
                     backupUrl = backupUrl,
+                    activeRelayUrl = activeRelayUrl,
                     useTorSocks = useTorSocks,
                     splitRoutingEnabled = splitRoutingEnabled,
                     e2eeReceiptsEnabled = e2eeReceiptsEnabled,
                     ephemeralMode = ephemeralMode,
                     relayStatus = relayStatus,
+                    relayFailureCategory = relayFailureCategory,
                     relayErrorDetail = relayErrorDetail,
+                    artiState = artiState,
                     ghostRelayLaunchIntent = ghostRelayLaunchIntent,
                     onBack = { activePage = SettingsPage.HUB },
                     onRelayUrlChange = { clean ->
@@ -297,7 +305,7 @@ fun SettingsScreen(
                             showGhostRelaySheet = true
                         }
                     },
-                    onSaveAndConnect = { commitSettings(showFeedback = true) },
+                    onReconnectNow = onReconnectNow,
                     onCopyDiagnostics = { diag -> onCopyText("GhostKey Diagnostics", diag) }
                 )
             }

@@ -83,6 +83,9 @@ internal class TorConnectionCoordinator(
         when (state) {
             is ArtiTorState.Starting -> {
                 stopOrbotWatcher()
+                if (state.progress == 0 && state.socksPort == 0) {
+                    NetworkDiagnostics.record("TorCoord", "Arti starting; holding relay state at BUILDING_CIRCUIT")
+                }
                 onRelayState(RelayStatus.BUILDING_CIRCUIT, null)
                 if (state.socksPort > 0 && socksPort != state.socksPort) {
                     socksPort = state.socksPort
@@ -97,6 +100,13 @@ internal class TorConnectionCoordinator(
                 val params = getParams()
                 val keys = params.keys
                 if (keys != null) {
+                    val hasBackup = params.backupRelayUrl.isNotBlank() && params.backupRelayUrl != params.relayServerUrl
+                    if (hasBackup) {
+                        NetworkDiagnostics.record("TorCoord", "Arti connected; dual-relay redundancy ready, pre-warming backup")
+                        scope.launch { transport.torClient.pingRelay(params.backupRelayUrl) }
+                    } else {
+                        NetworkDiagnostics.record("TorCoord", "Arti connected; opening relay mailbox")
+                    }
                     connectToRelayMailbox(keys, params.groups, params.offlineBleMeshEnabled, params.offlineWifiDirectEnabled)
                 } else if (params.relayServerUrl.isNotBlank()) {
                     // Pre-warm the .onion Rendezvous circuit & HTTP pool while waiting for PIN unlock or keygen
@@ -111,6 +121,7 @@ internal class TorConnectionCoordinator(
             }
             is ArtiTorState.Error -> {
                 Log.w("GhostKey", "Arti Tor error: ${state.message}, retrying or falling back to Orbot")
+                NetworkDiagnostics.record("TorCoord", "Arti error (retry=$artiRetryCount): ${state.message}")
                 onRelayState(RelayStatus.BUILDING_CIRCUIT, state.message)
                 delay(1_500)
                 val params = getParams()
@@ -118,6 +129,7 @@ internal class TorConnectionCoordinator(
                     artiRetryCount++
                     ArtiTorManager.start(appContext)
                 } else {
+                    NetworkDiagnostics.record("TorCoord", "Switching to OrbotPortWatcher fallback")
                     startOrbotWatcher()
                 }
             }
@@ -244,6 +256,9 @@ internal class TorConnectionCoordinator(
                 val arti = ArtiTorManager.state.value
                 if (arti is ArtiTorState.Starting || arti is ArtiTorState.Connected) return@launch
                 val changed = socksPort != port
+                if (changed) {
+                    NetworkDiagnostics.record("TorCoord", "Orbot SOCKS5 detected on port $port")
+                }
                 socksPort = port
                 applyNetworkConfig()
                 if (changed) {

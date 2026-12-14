@@ -13,7 +13,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
-import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,13 +26,11 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.Authenticator
 import java.net.ConnectException
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.SocketException
 import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -114,25 +111,7 @@ class TorRelayClient(
 
         private fun isOnionUrl(url: String): Boolean {
             val host = url.toHttpUrlOrNull()?.host ?: return false
-            return host.equals("onion", ignoreCase = true) || host.endsWith(".onion", ignoreCase = true)
-        }
-
-        private fun parseStrictIpv4Bytes(host: String): ByteArray? {
-            val parts = host.split('.')
-            if (parts.size != 4) return null
-            val bytes = ByteArray(4)
-            for (i in 0 until 4) {
-                val part = parts[i]
-                if (part.isEmpty() || !part.all(Char::isDigit)) return null
-                if (part.length > 1 && part.startsWith('0')) return null
-                val value = part.toIntOrNull() ?: return null
-                if (value !in 0..255) return null
-                bytes[i] = value.toByte()
-            }
-            if (bytes[0].toInt() == 0 && bytes[1].toInt() == 0 && bytes[2].toInt() == 0 && bytes[3].toInt() == 0) {
-                return null
-            }
-            return bytes
+            return GhostDns.isOnionHost(host)
         }
 
         private fun isLoopbackUrl(url: String): Boolean = RelayImportParser.isLoopbackUrl(url)
@@ -140,6 +119,7 @@ class TorRelayClient(
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val clearnetDoHDns by lazy { ClearnetDoHDns() }
 
     @Volatile var backupServerBaseUrl: String = ""
     @Volatile var splitRoutingEnabled: Boolean = false
@@ -173,6 +153,8 @@ class TorRelayClient(
     private var reconnectJob: Job? = null
     private var handshakeWatchdogJob: Job? = null
     private var probeWatchdogJob: Job? = null
+    private var backupPollJob: Job? = null
+    private var primaryRecoveryJob: Job? = null
 
     private var activeDropId: String? = null
     private var activeReadToken: String? = null
@@ -180,6 +162,8 @@ class TorRelayClient(
     private var messageListener: ((EncryptedMessageRecord) -> Unit)? = null
     private var statusListener: ((RelayStatus) -> Unit)? = null
     @Volatile var lastConnectionError: String? = null
+        private set
+    @Volatile var lastFailureCategory: String? = null
         private set
 
     // ---------------------------------------------------------------------------------------
@@ -192,7 +176,7 @@ class TorRelayClient(
         longLived: Boolean = true
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
-            .connectTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(if (torActive) 35L else 15L, TimeUnit.SECONDS)
             .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             .followRedirects(false)
@@ -200,7 +184,7 @@ class TorRelayClient(
 
         if (longLived) {
             builder.pingInterval(20, TimeUnit.SECONDS)
-                .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+                .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
                 .retryOnConnectionFailure(true)
         }
 
@@ -209,27 +193,8 @@ class TorRelayClient(
             builder.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(torSocksHost, torSocksPort)))
         }
 
-        // DNS resolver: Prevent clearnet DNS leaks by never calling Dns.SYSTEM.lookup or
-        // InetAddress.getByName when Tor is active. Numeric IPv4 literals and loopback names are
-        // constructed directly from raw bytes without touching the OS resolver.
-        builder.dns(object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> {
-                if (torActive) {
-                    val lower = hostname.lowercase()
-                    if (lower == "localhost") {
-                        return listOf(InetAddress.getByAddress(hostname, byteArrayOf(127, 0, 0, 1)))
-                    }
-                    if (lower == "::1" || lower == "[::1]") {
-                        return listOf(InetAddress.getByAddress("::1", ByteArray(16).apply { this[15] = 1 }))
-                    }
-                    parseStrictIpv4Bytes(hostname)?.let { ipv4Bytes ->
-                        return listOf(InetAddress.getByAddress(hostname, ipv4Bytes))
-                    }
-                    throw UnknownHostException("Direct DNS lookup for '$hostname' is blocked when Tor is active to prevent clearnet DNS leaks")
-                }
-                return Dns.SYSTEM.lookup(hostname)
-            }
-        })
+        // Fail-closed remote DNS via Tor SOCKS5h when Tor is active; DoH (never OS DNS) otherwise.
+        builder.dns(if (torActive) FailClosedTorDns() else clearnetDoHDns)
         return builder.build()
     }
 
@@ -319,11 +284,22 @@ class TorRelayClient(
         }
     }
 
+    private fun hasDistinctBackup(): Boolean {
+        val p = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+        val b = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
+        return p.isNotBlank() && b.isNotBlank() && p != b
+    }
+
     private fun rotateActiveRelayOnFailure(failedUrl: String) {
         val p = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
         val b = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
         if (p.isNotBlank() && b.isNotBlank() && p != b) {
-            activeRelayUrl = if (failedUrl == p) b else p
+            val next = if (failedUrl == p) b else p
+            activeRelayUrl = next
+            NetworkDiagnostics.record(
+                "Relay",
+                if (next == b) "Failover: switching active relay to backup" else "Switching active relay to primary"
+            )
         }
     }
 
@@ -347,7 +323,11 @@ class TorRelayClient(
                 return@withContext Result.failure(IllegalArgumentException("Invalid or insecure relay URL"))
             }
             val needsTor = needsTorFor(cleanUrl)
-            val client = buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false)
+            val (client, shouldClose) = if (needsTor == httpClientTorActive) {
+                httpClient.newBuilder().readTimeout(25L, TimeUnit.SECONDS).build() to false
+            } else {
+                buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false) to true
+            }
             try {
                 val started = System.currentTimeMillis()
                 val pingReq = Request.Builder().url("$cleanUrl/api/v2/ping").get().build()
@@ -370,9 +350,13 @@ class TorRelayClient(
                 }.getOrNull()
                 Result.success(RelayProbeResult(latencyMs = latencyMs, relayInfo = info))
             } catch (e: Exception) {
+                NetworkDiagnostics.record(
+                    "Relay",
+                    "Probe failed (${NetworkDiagnostics.classifyFailure(e)}): ${e.message ?: "error"}"
+                )
                 Result.failure(e)
             } finally {
-                closeHttpClient(client, shutdownExecutor = true)
+                if (shouldClose) closeHttpClient(client, shutdownExecutor = true)
             }
         }
 
@@ -384,10 +368,10 @@ class TorRelayClient(
                 return@withContext Result.failure(IllegalArgumentException("Relay URL is empty"))
             }
             val needsTor = needsTorFor(cleanUrl)
-            val client = if (needsTor == httpClientTorActive && cleanUrl == serverBaseUrl) {
-                httpClient
+            val (client, shouldClose) = if (needsTor == httpClientTorActive) {
+                httpClient.newBuilder().readTimeout(25L, TimeUnit.SECONDS).build() to false
             } else {
-                buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false)
+                buildOkHttpClient(torActive = needsTor, readTimeoutSec = 25L, longLived = false) to true
             }
             try {
                 val started = System.currentTimeMillis()
@@ -398,10 +382,10 @@ class TorRelayClient(
                 }
             } catch (e: Exception) {
                 Result.failure(e)
-        } finally {
-            if (client !== httpClient) closeHttpClient(client, shutdownExecutor = true)
+            } finally {
+                if (shouldClose) closeHttpClient(client, shutdownExecutor = true)
+            }
         }
-    }
 
     /** POST /api/v2/rendezvous: creates an ephemeral E2EE pairing slot (default 5 min TTL). */
     suspend fun createRendezvous(slotId: String, sealedBlob: String, ttlSeconds: Int = 300): Result<Long> =
@@ -695,6 +679,23 @@ class TorRelayClient(
             startWebSocketConnection()
             return
         }
+        if (hasDistinctBackup()) {
+            val snapshotSubs = synchronized(subscriptionLock) {
+                activeSubscriptions.entries.map { it.key to it.value }
+            }
+            val secondaryRelays = candidateRelayUrls(preferActive = false).filter { it != currentWsRelayUrl }
+            if (snapshotSubs.isNotEmpty() && secondaryRelays.isNotEmpty()) {
+                scope.launch {
+                    for (altUrl in secondaryRelays) {
+                        for ((dId, rToken) in snapshotSubs) {
+                            pollInboxOnce(dId, rToken, explicitRelayUrl = altUrl).onSuccess { records ->
+                                records.forEach { rec -> messageListener?.invoke(rec) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         probeWatchdogJob?.cancel()
         probeWatchdogJob = scope.launch {
             delay(3_000L)
@@ -767,6 +768,10 @@ class TorRelayClient(
         handshakeWatchdogJob = null
         probeWatchdogJob?.cancel()
         probeWatchdogJob = null
+        backupPollJob?.cancel()
+        backupPollJob = null
+        primaryRecoveryJob?.cancel()
+        primaryRecoveryJob = null
         closeSocketOnly()
         try {
             httpClient.connectionPool.evictAll()
@@ -793,6 +798,10 @@ class TorRelayClient(
         handshakeWatchdogJob = null
         probeWatchdogJob?.cancel()
         probeWatchdogJob = null
+        backupPollJob?.cancel()
+        backupPollJob = null
+        primaryRecoveryJob?.cancel()
+        primaryRecoveryJob = null
         val ws = currentWebSocket
         currentWebSocket = null
         try {
@@ -840,15 +849,22 @@ class TorRelayClient(
         emit(if (effectiveTorForSocket) RelayStatus.BUILDING_CIRCUIT else RelayStatus.DISCONNECTED)
 
         val generation = socketGeneration.incrementAndGet()
+        val handshakeTimeoutMs = if (effectiveTorForSocket) 35_000L else 15_000L
+        NetworkDiagnostics.record(
+            "Relay",
+            "Connecting WS (tor=$effectiveTorForSocket, backup=${hasDistinctBackup()})"
+        )
         handshakeWatchdogJob?.cancel()
         handshakeWatchdogJob = scope.launch {
-            delay(25_000L)
+            delay(handshakeTimeoutMs)
             if (!subscriptionConfirmed && isSubscribed && !authFailed &&
                 socketGeneration.compareAndSet(generation, generation + 1)
             ) {
                 socketOpen = false
-                lastConnectionError = "WebSocket handshake stalled after 25s; resetting Tor stream"
+                lastFailureCategory = "TIMEOUT"
+                lastConnectionError = "WebSocket handshake stalled after ${handshakeTimeoutMs / 1000}s; resetting Tor stream"
                 android.util.Log.w("GhostKey-Relay", lastConnectionError!!)
+                NetworkDiagnostics.record("Relay", lastConnectionError!!)
                 val hung = currentWebSocket
                 currentWebSocket = null
                 try { hung?.cancel() } catch (_: Exception) {}
@@ -890,6 +906,7 @@ class TorRelayClient(
                         }
                     }
                 }
+                startRedundancyWatchers(targetBaseUrl)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -901,7 +918,10 @@ class TorRelayClient(
                     when (json.optString("type")) {
                         "SUBSCRIBED" -> {
                             lastConnectionError = null
+                            lastFailureCategory = null
                             subscriptionConfirmed = true
+                            val isPrimary = targetBaseUrl == GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+                            NetworkDiagnostics.record("Relay", "WS subscribed (primary=$isPrimary)")
                             emit(RelayStatus.CONNECTED)
                         }
                         "AUTH_FAILED" -> {
@@ -932,7 +952,9 @@ class TorRelayClient(
                 if (!socketGeneration.compareAndSet(generation, generation + 1)) return
                 socketOpen = false
                 subscriptionConfirmed = false
+                lastFailureCategory = "IO_ERROR"
                 lastConnectionError = "WebSocket closed ($code ${reason.ifBlank { "no reason" }})"
+                NetworkDiagnostics.record("Relay", lastConnectionError!!)
                 rotateActiveRelayOnFailure(targetBaseUrl)
                 emit(RelayStatus.DISCONNECTED)
                 scheduleReconnect()
@@ -944,7 +966,9 @@ class TorRelayClient(
                 subscriptionConfirmed = false
                 val httpDetail = response?.let { " HTTP ${it.code}" }.orEmpty()
                 lastConnectionError = "${t.javaClass.simpleName}$httpDetail: ${t.message ?: "unknown error"}"
+                lastFailureCategory = NetworkDiagnostics.classifyFailure(t, response?.code, lastConnectionError)
                 android.util.Log.w("GhostKey-Relay", "WebSocket failure: $lastConnectionError")
+                NetworkDiagnostics.record("Relay", "WS failed [$lastFailureCategory]: $lastConnectionError")
                 rotateActiveRelayOnFailure(targetBaseUrl)
                 emit(classifyFailure(t))
                 scheduleReconnect()
@@ -952,9 +976,58 @@ class TorRelayClient(
         })
     }
 
+    private fun startRedundancyWatchers(wsRelayUrl: String) {
+        backupPollJob?.cancel()
+        backupPollJob = null
+        primaryRecoveryJob?.cancel()
+        primaryRecoveryJob = null
+        if (!hasDistinctBackup() || !isSubscribed || authFailed) return
+
+        val primary = GhostKeyUtils.sanitizeRelayUrl(serverBaseUrl)
+        val backup = GhostKeyUtils.sanitizeRelayUrl(backupServerBaseUrl)
+        val secondaryUrl = if (wsRelayUrl == primary) backup else primary
+
+        backupPollJob = scope.launch {
+            while (isSubscribed && !authFailed && currentWsRelayUrl == wsRelayUrl) {
+                delay(15_000L)
+                if (!isSubscribed || authFailed || currentWsRelayUrl != wsRelayUrl) break
+                val subs = synchronized(subscriptionLock) {
+                    activeSubscriptions.entries.map { it.key to it.value }
+                }
+                for ((dId, rToken) in subs) {
+                    pollInboxOnce(dId, rToken, explicitRelayUrl = secondaryUrl).onSuccess { records ->
+                        records.forEach { rec -> messageListener?.invoke(rec) }
+                    }
+                }
+            }
+        }
+
+        if (primary.isNotBlank() && wsRelayUrl != primary) {
+            primaryRecoveryJob = scope.launch {
+                while (isSubscribed && !authFailed && currentWsRelayUrl != primary) {
+                    delay(30_000L)
+                    if (!isSubscribed || authFailed || currentWsRelayUrl == primary) break
+                    if (pingRelay(primary).isSuccess) {
+                        NetworkDiagnostics.record(
+                            "Relay",
+                            "Primary relay recovered; promoting active WebSocket back to primary"
+                        )
+                        activeRelayUrl = primary
+                        reconnectAttempt = 0
+                        startWebSocketConnection()
+                        break
+                    }
+                }
+            }
+        }
+    }
+
     private fun handleAuthFailed() {
         // The relay has this mailbox claimed with a different token: retrying cannot help.
         authFailed = true
+        lastFailureCategory = "AUTH_FAILED"
+        lastConnectionError = "Relay rejected mailbox read token"
+        NetworkDiagnostics.record("Relay", "Auth failed (AUTH_FAILED)")
         reconnectJob?.cancel()
         closeSocketOnly()
         emit(RelayStatus.AUTH_FAILED)

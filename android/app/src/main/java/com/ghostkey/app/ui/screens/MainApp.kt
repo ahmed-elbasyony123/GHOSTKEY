@@ -240,6 +240,8 @@ internal fun MainApp(
                         themeMode = state.themeMode,
                         relayStatus = state.relayStatus,
                         relayErrorDetail = state.relayErrorDetail,
+                        relayFailureCategory = state.relayFailureCategory,
+                        artiState = state.artiState,
                         onLanguageChange = viewModel::setLanguage,
                         onThemeModeChange = viewModel::setThemeMode,
                         onToggleAllowContactRequests = viewModel::setAllowContactRequests,
@@ -254,6 +256,7 @@ internal fun MainApp(
                         onOpenSecurityDiagnostics = {
                             viewModel.setShowSecurityDiagnostics(true)
                         },
+                        onReconnectNow = viewModel::reconnectRelayNow,
                         onShowToast = { msg, isErr -> toastState.show(msg, isErr) },
                         onSaveSettings = viewModel::saveAllSettings,
                         onAutoSave = viewModel::onAutoSaveSettings,

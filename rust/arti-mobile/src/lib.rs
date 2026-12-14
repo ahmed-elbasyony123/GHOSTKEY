@@ -1,9 +1,10 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, Ordering};
 use std::sync::Arc;
 
 use arti_client::config::{BoolOrAuto, TorClientConfigBuilder};
-use arti_client::{StreamPrefs, TorClient};
+use arti_client::{IsolationToken, StreamPrefs, TorClient};
 use futures::StreamExt;
 use jni::objects::{JClass, JString};
 use jni::sys::{jint, jstring};
@@ -21,8 +22,46 @@ static SHUTDOWN_TX: std::sync::Mutex<Option<oneshot::Sender<()>>> = std::sync::M
 static DAEMON_HANDLE: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 static SOCKS_SECRET: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static LAST_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static BOOTSTRAP_STAGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static HOST_ISOLATION_TOKENS: std::sync::Mutex<Option<HashMap<String, IsolationToken>>> = std::sync::Mutex::new(None);
 
 const MAX_CONCURRENT_SOCKS_STREAMS: usize = 64;
+const MAX_HOST_ISOLATION_ENTRIES: usize = 64;
+
+fn set_bootstrap_stage(msg: String) {
+    if let Ok(mut lock) = BOOTSTRAP_STAGE.lock() {
+        *lock = msg;
+    }
+}
+
+fn get_bootstrap_stage() -> String {
+    BOOTSTRAP_STAGE.lock().map(|l| l.clone()).unwrap_or_default()
+}
+
+fn clear_isolation_tokens() {
+    if let Ok(mut lock) = HOST_ISOLATION_TOKENS.lock() {
+        if let Some(map) = lock.as_mut() {
+            map.clear();
+        }
+    }
+}
+
+fn isolation_token_for_host(host: &str) -> IsolationToken {
+    let normalized = host.trim().to_ascii_lowercase();
+    if let Ok(mut lock) = HOST_ISOLATION_TOKENS.lock() {
+        let map = lock.get_or_insert_with(HashMap::new);
+        if let Some(token) = map.get(&normalized) {
+            return token.clone();
+        }
+        if map.len() >= MAX_HOST_ISOLATION_ENTRIES {
+            map.clear();
+        }
+        let token = IsolationToken::new();
+        map.insert(normalized, token.clone());
+        return token;
+    }
+    IsolationToken::new()
+}
 
 fn set_last_error(msg: String) {
     if let Ok(mut lock) = LAST_ERROR.lock() {
@@ -176,6 +215,7 @@ async fn handle_socks5_client(
     tor_client: Arc<TorClient<PreferredRuntime>>,
     expected_secret: Arc<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let _ = client.set_nodelay(true);
     let (target_host, target_port) = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         read_socks5_target(&mut client, expected_secret.as_str()),
@@ -183,9 +223,10 @@ async fn handle_socks5_client(
     .await
     .map_err(|_| "SOCKS5 handshake timed out")??;
 
-    // 3. Connect via Arti Tor Client with Onion Service Support
+    // 3. Connect via Arti Tor Client with Onion Service Support and per-host circuit reuse/isolation
     let mut s_prefs = StreamPrefs::new();
     s_prefs.connect_to_onion_services(BoolOrAuto::Explicit(true));
+    s_prefs.set_isolation(isolation_token_for_host(&target_host));
 
     match tor_client
         .connect_with_prefs((target_host.as_str(), target_port), &s_prefs)
@@ -202,7 +243,9 @@ async fn handle_socks5_client(
             Ok(())
         }
         Err(e) => {
-            log::error!("Arti Tor connect failed on port {}: {}", target_port, e);
+            let err_msg = format!("Arti stream connect failed (port {}): {}", target_port, e);
+            log::error!("{}", err_msg);
+            set_last_error(err_msg);
             let _ = client
                 .write_all(&[0x05, 0x04, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
                 .await;
@@ -229,6 +272,11 @@ async fn run_arti_daemon(
         IS_STARTING.store(false, Ordering::Relaxed);
     }
 
+    BOOTSTRAP_PERCENT.store(0, Ordering::Relaxed);
+    set_last_error(String::new());
+    set_bootstrap_stage("initializing".to_string());
+    clear_isolation_tokens();
+
     // 1. Build TorClientConfig and disable fs-mistrust on Android directories
     let mut config_builder = TorClientConfigBuilder::from_directories(
         PathBuf::from(&state_dir),
@@ -236,6 +284,9 @@ async fn run_arti_daemon(
     );
     config_builder.storage().permissions().dangerously_trust_everyone();
     config_builder.address_filter().allow_onion_addrs(true);
+    config_builder
+        .stream_timeouts()
+        .connect_timeout(std::time::Duration::from_secs(30));
 
     let config = match config_builder.build() {
         Ok(c) => c,
@@ -304,6 +355,7 @@ async fn run_arti_daemon(
         while let Some(status) = events.next().await {
             let pct = (status.as_frac() * 100.0) as i32;
             BOOTSTRAP_PERCENT.store(pct.clamp(0, 100), Ordering::Relaxed);
+            set_bootstrap_stage(format!("{:?}", status));
         }
     });
 
@@ -314,9 +366,14 @@ async fn run_arti_daemon(
             Ok(_) => {
                 log::info!("Arti Tor circuit bootstrapped successfully (100%)");
                 BOOTSTRAP_PERCENT.store(100, Ordering::Relaxed);
+                set_bootstrap_stage("ready (100%)".to_string());
+                set_last_error(String::new());
             }
             Err(e) => {
-                log::error!("Arti Tor bootstrap failed: {}", e);
+                let err_msg = format!("Arti Tor bootstrap failed: {}", e);
+                log::error!("{}", err_msg);
+                set_last_error(err_msg);
+                set_bootstrap_stage(format!("failed: {}", e));
                 BOOTSTRAP_PERCENT.store(-1, Ordering::Relaxed);
             }
         }
@@ -359,6 +416,8 @@ async fn run_arti_daemon(
     IS_STARTING.store(false, Ordering::Relaxed);
     SOCKS_PORT.store(0, Ordering::Relaxed);
     BOOTSTRAP_PERCENT.store(0, Ordering::Relaxed);
+    set_bootstrap_stage(String::new());
+    clear_isolation_tokens();
     set_socks_secret(String::new());
 
     Ok(())
@@ -371,6 +430,8 @@ fn stop_and_join_daemon() {
     IS_RUNNING.store(false, Ordering::Relaxed);
     SOCKS_PORT.store(0, Ordering::Relaxed);
     BOOTSTRAP_PERCENT.store(0, Ordering::Relaxed);
+    set_bootstrap_stage(String::new());
+    clear_isolation_tokens();
     set_socks_secret(String::new());
     if let Ok(mut lock) = SHUTDOWN_TX.lock() {
         if let Some(tx) = lock.take() {
@@ -553,6 +614,21 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_getLastErrorNati
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let err = get_last_error();
         match env.new_string(err) {
+            Ok(s) => s.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_getBootstrapStageNative(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let stage = get_bootstrap_stage();
+        match env.new_string(stage) {
             Ok(s) => s.into_raw(),
             Err(_) => std::ptr::null_mut(),
         }

@@ -27,6 +27,16 @@ object ArtiTorManager {
 
     @Volatile private var activePort: Int = 0
     @Volatile private var socksSecret: String? = null
+    @Volatile var lastBootstrapStage: String = "idle"
+        private set
+    @Volatile var lastBootstrapDurationMs: Long = 0L
+        private set
+    @Volatile var lastNativeError: String? = null
+        private set
+    @Volatile var cacheDirLocation: String = "noBackupFilesDir/arti_cache"
+        private set
+    @Volatile var cachedFilesCount: Int = 0
+        private set
     private var progressJob: Job? = null
     private var stopJob: Job? = null
     private var isLibraryLoaded = false
@@ -47,9 +57,25 @@ object ArtiTorManager {
     val currentSocksPort: Int get() = activePort
     fun currentSocksSecret(): String? = socksSecret
 
+    private fun safeGetBootstrapStage(): String = try {
+        getBootstrapStageNative()?.trim().orEmpty()
+    } catch (_: Throwable) {
+        ""
+    }
+
+    private fun countFilesRecursively(dir: File): Int {
+        if (!dir.exists()) return 0
+        var count = 0
+        dir.walkTopDown().forEach { if (it.isFile) count++ }
+        return count
+    }
+
     @Synchronized
     fun start(context: Context): Boolean {
         if (!isLibraryLoaded) {
+            lastNativeError = "Arti native library (libarti_mobile.so) not present"
+            lastBootstrapStage = "unavailable"
+            NetworkDiagnostics.record("Arti", "Native library missing")
             _state.value = ArtiTorState.Error("Arti native library (libarti_mobile.so) not present")
             return false
         }
@@ -62,7 +88,14 @@ object ArtiTorManager {
         }
 
         val stateDirFile = File(context.filesDir, "arti_state").apply { mkdirs() }
-        val cacheDirFile = File(context.cacheDir, "arti_cache").apply { mkdirs() }
+        val cacheDirFile = File(context.noBackupFilesDir, "arti_cache")
+        val legacyCacheDir = File(context.cacheDir, "arti_cache")
+        if (!cacheDirFile.exists() && legacyCacheDir.exists()) {
+            try {
+                legacyCacheDir.renameTo(cacheDirFile)
+            } catch (_: Throwable) {}
+        }
+        cacheDirFile.mkdirs()
 
         // Clean any stale locks left behind from previous crashes or force stops
         try {
@@ -70,15 +103,22 @@ object ArtiTorManager {
             File(cacheDirFile, "cache.lock").delete()
         } catch (_: Throwable) {}
 
+        cacheDirLocation = "noBackupFilesDir/arti_cache"
+        cachedFilesCount = countFilesRecursively(cacheDirFile)
+        lastNativeError = null
+        lastBootstrapStage = "starting"
+
         val stateDir = stateDirFile.absolutePath
         val cacheDir = cacheDirFile.absolutePath
         val priorStop = stopJob
 
+        NetworkDiagnostics.record("Arti", "Starting embedded Tor (cachedFiles=$cachedFilesCount)")
         _state.value = ArtiTorState.Starting(0, socksPort = 0)
 
         // Run startNative asynchronously on background IO dispatcher, serialized after any in-flight stopNative()
         progressJob?.cancel()
         progressJob = artiScope.launch {
+            val startElapsed = System.currentTimeMillis()
             priorStop?.join()
             val port = lifecycleMutex.withLock {
                 try {
@@ -92,6 +132,9 @@ object ArtiTorManager {
             if (port <= 0) {
                 val nativeErr = try { getLastErrorNative() } catch (_: Throwable) { null }
                 val detail = if (!nativeErr.isNullOrBlank()) ": $nativeErr" else ""
+                lastNativeError = nativeErr ?: "Failed to bind SOCKS5 listener"
+                lastBootstrapStage = "bind_failed"
+                NetworkDiagnostics.record("Arti", "Failed to bind SOCKS5$detail")
                 _state.value = ArtiTorState.Error("Failed to bind Arti local SOCKS5 proxy$detail")
                 activePort = 0
                 socksSecret = null
@@ -104,23 +147,41 @@ object ArtiTorManager {
 
             // Poll bootstrap progress until 100% or timeout. Do NOT declare connected at 40%.
             var elapsedMs = 0L
+            var lastRecordedProgress = -1
             while (isActive) {
                 val progress = try {
                     getBootstrapProgressNative()
                 } catch (_: Throwable) {
                     -1
                 }
+                val stage = safeGetBootstrapStage()
+                if (stage.isNotBlank() && stage != lastBootstrapStage) {
+                    lastBootstrapStage = stage
+                    if (progress != lastRecordedProgress) {
+                        lastRecordedProgress = progress
+                        NetworkDiagnostics.record("Arti", "Bootstrap $progress%: $stage")
+                    }
+                }
 
                 if (progress >= 100) {
+                    lastBootstrapDurationMs = (System.currentTimeMillis() - startElapsed).coerceAtLeast(1L)
+                    lastNativeError = null
+                    lastBootstrapStage = "ready (100%)"
+                    cachedFilesCount = countFilesRecursively(cacheDirFile)
+                    NetworkDiagnostics.record("Arti", "Bootstrapped 100% in ${lastBootstrapDurationMs}ms")
                     _state.value = ArtiTorState.Connected(port)
                     break
                 } else if (progress < 0) {
+                    val nativeErr = try { getLastErrorNative() } catch (_: Throwable) { null }?.takeIf { it.isNotBlank() }
+                    lastNativeError = nativeErr
+                    lastBootstrapStage = "failed ($stage)".trim()
+                    NetworkDiagnostics.record("Arti", "Bootstrap failed: ${nativeErr ?: "native engine error"}")
                     lifecycleMutex.withLock {
                         try { stopNative() } catch (_: Throwable) {}
                     }
                     activePort = 0
                     socksSecret = null
-                    _state.value = ArtiTorState.Error("Arti Tor circuit bootstrap failed in native engine")
+                    _state.value = ArtiTorState.Error(nativeErr ?: "Arti Tor circuit bootstrap failed in native engine")
                     break
                 } else {
                     val current = _state.value
@@ -130,15 +191,24 @@ object ArtiTorManager {
                 }
                 delay(150)
                 elapsedMs += 150
-                // Strict 60s timeout: Require 100% bootstrap; do not declare connected on partial bootstrap
-                if (elapsedMs >= 60_000L) {
-                    android.util.Log.e("GhostKey-Arti", "Tor bootstrap timed out at $progress% after 60s")
+                // Wait up to 75s for cold cellular consensus; require 100% bootstrap
+                if (elapsedMs >= 75_000L) {
+                    val nativeErr = try { getLastErrorNative() } catch (_: Throwable) { null }?.takeIf { it.isNotBlank() }
+                    val stageNote = lastBootstrapStage.takeIf { it.isNotBlank() } ?: "progress=$progress%"
+                    val timeoutSummary = buildString {
+                        append("Tor circuit bootstrap timed out at $progress% ($stageNote)")
+                        if (nativeErr != null) append(" [$nativeErr]")
+                    }
+                    lastNativeError = nativeErr ?: timeoutSummary
+                    lastBootstrapStage = "timed_out ($progress%)"
+                    android.util.Log.e("GhostKey-Arti", timeoutSummary)
+                    NetworkDiagnostics.record("Arti", timeoutSummary)
                     lifecycleMutex.withLock {
                         try { stopNative() } catch (_: Throwable) {}
                     }
                     activePort = 0
                     socksSecret = null
-                    _state.value = ArtiTorState.Error("Tor circuit bootstrap timed out ($progress%)")
+                    _state.value = ArtiTorState.Error(timeoutSummary)
                     break
                 }
             }
@@ -165,6 +235,7 @@ object ArtiTorManager {
         }
         activePort = 0
         socksSecret = null
+        lastBootstrapStage = "idle"
         _state.value = ArtiTorState.Idle
     }
 
@@ -199,6 +270,11 @@ object ArtiTorManager {
         }
         activePort = 0
         socksSecret = null
+        lastBootstrapStage = "idle"
+        lastBootstrapDurationMs = 0L
+        lastNativeError = null
+        cachedFilesCount = 0
+        NetworkDiagnostics.clear()
         _state.value = ArtiTorState.Idle
 
         // Recursively delete state and cache directories
@@ -212,9 +288,13 @@ object ArtiTorManager {
         }
 
         try {
-            val cacheDirFile = File(context.cacheDir, "arti_cache")
-            if (cacheDirFile.exists()) {
-                cacheDirFile.deleteRecursively()
+            val noBackupCache = File(context.noBackupFilesDir, "arti_cache")
+            if (noBackupCache.exists()) {
+                noBackupCache.deleteRecursively()
+            }
+            val legacyCache = File(context.cacheDir, "arti_cache")
+            if (legacyCache.exists()) {
+                legacyCache.deleteRecursively()
             }
         } catch (t: Throwable) {
             android.util.Log.e("GhostKey-Arti", "Failed to wipe arti_cache: ${t.message}", t)
@@ -225,6 +305,7 @@ object ArtiTorManager {
     private external fun startNative(stateDir: String, cacheDir: String): Int
     private external fun getBootstrapProgressNative(): Int
     private external fun getLastErrorNative(): String?
+    private external fun getBootstrapStageNative(): String?
     private external fun getSocksSecretNative(): String?
     private external fun stopNative()
 }

@@ -34,6 +34,8 @@ import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.net.ArtiTorManager
+import com.ghostkey.app.net.ArtiTorState
+import com.ghostkey.app.net.NetworkDiagnostics
 import com.ghostkey.app.net.RelayImportParser
 import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.ui.AppIcons
@@ -120,12 +122,15 @@ internal fun SettingsSubPageScaffold(
 internal fun NetworkSettingsPage(
     relayUrl: String,
     backupUrl: String,
+    activeRelayUrl: String,
     useTorSocks: Boolean,
     splitRoutingEnabled: Boolean,
     e2eeReceiptsEnabled: Boolean,
     ephemeralMode: Boolean,
     relayStatus: RelayStatus,
+    relayFailureCategory: String?,
     relayErrorDetail: String?,
+    artiState: ArtiTorState,
     ghostRelayLaunchIntent: Intent?,
     onBack: () -> Unit,
     onRelayUrlChange: (String) -> Unit,
@@ -137,13 +142,25 @@ internal fun NetworkSettingsPage(
     onOpenRelayTrust: () -> Unit,
     onOpenShareRelayQr: () -> Unit,
     onOpenGhostRelay: () -> Unit,
-    onSaveAndConnect: () -> Unit,
+    onReconnectNow: () -> Unit,
     onCopyDiagnostics: (String) -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
     val haptics = rememberGhostHaptics()
+
+    val parsedPrimaryUrl = RelayImportParser.parse(relayUrl)?.primaryUrl
+    val isPrimaryInvalid = relayUrl.isNotBlank() && parsedPrimaryUrl == null
+    val parsedBackupUrl = if (backupUrl.isNotBlank()) RelayImportParser.parse(backupUrl)?.primaryUrl else null
+    val isBackupSameAsPrimary = parsedBackupUrl != null && parsedBackupUrl == parsedPrimaryUrl
+    val isBackupInvalid = (backupUrl.isNotBlank() && parsedBackupUrl == null) || isBackupSameAsPrimary
+    val hasValidRelay = parsedPrimaryUrl != null || (parsedBackupUrl != null && !isBackupSameAsPrimary)
+    val showReconnectBtn = hasValidRelay && (
+        relayStatus == RelayStatus.DISCONNECTED ||
+            relayStatus == RelayStatus.TIMED_OUT ||
+            relayStatus == RelayStatus.ORBOT_NOT_RUNNING
+        )
 
     SettingsSubPageScaffold(
         title = strings.networkSection,
@@ -185,6 +202,14 @@ internal fun NetworkSettingsPage(
                 onValueChange = { onRelayUrlChange(it.trim()) },
                 label = { Text(strings.relayUrlLabel, maxLines = 1) },
                 placeholder = { Text(strings.relayUrlPlaceholder, color = palette.textTertiary) },
+                isError = isPrimaryInvalid,
+                supportingText = {
+                    Text(
+                        text = if (isPrimaryInvalid) strings.relayInvalidUrlHint else strings.relayAutoConnectHint,
+                        color = if (isPrimaryInvalid) palette.disconnected else palette.textTertiary,
+                        fontSize = 11.5.sp
+                    )
+                },
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(
                     fontFamily = FontFamily.Monospace,
@@ -220,6 +245,24 @@ internal fun NetworkSettingsPage(
                 onValueChange = { onBackupUrlChange(it.trim()) },
                 label = { Text(strings.backupRelayUrlLabel, maxLines = 1) },
                 placeholder = { Text(strings.backupRelayPlaceholder, color = palette.textTertiary) },
+                isError = isBackupInvalid,
+                supportingText = if (isBackupSameAsPrimary) {
+                    {
+                        Text(
+                            text = strings.backupSameAsPrimaryHint,
+                            color = palette.disconnected,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                } else if (backupUrl.isNotBlank() && parsedBackupUrl == null) {
+                    {
+                        Text(
+                            text = strings.relayInvalidUrlHint,
+                            color = palette.disconnected,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                } else null,
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(
                     fontFamily = FontFamily.Monospace,
@@ -249,11 +292,39 @@ internal fun NetworkSettingsPage(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            PrimaryActionButton(
-                text = strings.saveAndConnectBtn,
-                onClick = onSaveAndConnect
-            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.surface)
+                    .border(0.5.dp, palette.divider.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = strings.backupRelayExplanation,
+                    color = palette.textSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            if (showReconnectBtn) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        haptics.tap()
+                        onReconnectNow()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.reconnectNowBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
             Spacer(modifier = Modifier.height(4.dp))
         }
 
@@ -322,7 +393,18 @@ internal fun NetworkSettingsPage(
             OutlinedButton(
                 onClick = {
                     haptics.confirm()
-                    val diag = buildDiagnosticsReport(relayUrl, relayStatus, relayErrorDetail, useTorSocks, ephemeralMode)
+                    val diag = NetworkDiagnostics.formatReport(
+                        relayUrl = relayUrl,
+                        backupRelayUrl = backupUrl,
+                        activeRelayUrl = activeRelayUrl,
+                        relayStatus = relayStatus,
+                        failureCategory = relayFailureCategory,
+                        relayErrorDetail = relayErrorDetail,
+                        useTorSocks = useTorSocks,
+                        splitRoutingEnabled = splitRoutingEnabled,
+                        ephemeralMode = ephemeralMode,
+                        artiState = artiState
+                    )
                     onCopyDiagnostics(diag)
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -762,18 +844,10 @@ internal fun buildDiagnosticsReport(
     relayErrorDetail: String?,
     useTorSocks: Boolean,
     ephemeralMode: Boolean
-): String = """
-    --- GHOSTKEY DIAGNOSTICS ---
-    App Version: ${BuildConfig.VERSION_NAME}
-    Relay URL: '$relayUrl'
-    Relay Status: $relayStatus
-    Relay Error: ${relayErrorDetail ?: "none"}
-    Use Tor SOCKS: $useTorSocks
-    Ephemeral RAM-Only Mode: $ephemeralMode
-    Arti Native Loaded: ${ArtiTorManager.isAvailable}
-    Arti State: ${ArtiTorManager.state.value}
-    Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT})
-    ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}
-    Time: ${Date()}
-    ----------------------------
-""".trimIndent()
+): String = NetworkDiagnostics.formatReport(
+    relayUrl = relayUrl,
+    relayStatus = relayStatus,
+    relayErrorDetail = relayErrorDetail,
+    useTorSocks = useTorSocks,
+    ephemeralMode = ephemeralMode
+)

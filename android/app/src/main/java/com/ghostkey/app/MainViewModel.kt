@@ -133,6 +133,7 @@ internal data class MainUiState(
     val biometricUnlockEnabled: Boolean = true,
     val relayStatus: RelayStatus = RelayStatus.DISCONNECTED,
     val relayErrorDetail: String? = null,
+    val relayFailureCategory: String? = null,
     val relayTestState: RelayTestState = RelayTestState.Idle,
     val artiState: ArtiTorState = ArtiTorState.Idle,
     val isRecordingAudio: Boolean = false,
@@ -188,6 +189,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private var pendingRelayUri: String? = null
     private var relayProbeJob: Job? = null
     private var settingsReconnectJob: Job? = null
+    private var backupReconnectJob: Job? = null
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -258,7 +260,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 )
             },
             onArtiState = { st -> _uiState.update { it.copy(artiState = st) } },
-            onRelayState = { status, err -> _uiState.update { it.copy(relayStatus = status, relayErrorDetail = err) } },
+            onRelayState = { status, err ->
+                _uiState.update {
+                    it.copy(
+                        relayStatus = status,
+                        relayErrorDetail = err,
+                        relayFailureCategory = if (status == RelayStatus.CONNECTED) null else torClient.lastFailureCategory
+                    )
+                }
+            },
             onRelayMessage = { record ->
                 viewModelScope.launch {
                     val msg = messagingService.insertPendingIncoming(record) ?: return@launch
@@ -303,6 +313,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         wifiDirectPeersCount = snap.wifiDirect.peers.size,
                         offlineShareState = snap.offlineShare,
                         relayErrorDetail = snap.relayErrorDetail,
+                        relayFailureCategory = snap.relayFailureCategory,
                         activeRelayUrl = snap.activeRelayUrl.ifBlank {
                             it.relayServerUrl.ifBlank { it.backupRelayUrl }
                         }
@@ -491,7 +502,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 var waited = 0
                 while (_uiState.value.artiState !is ArtiTorState.Connected &&
                     _uiState.value.artiState !is ArtiTorState.Error &&
-                    waited < 60
+                    waited < 75
                 ) {
                     delay(1_000L)
                     waited++
@@ -1428,32 +1439,77 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onAutoSaveSettings(newUrl: String, newAlias: String) {
-        val cleanUrl = GhostKeyUtils.sanitizeRelayUrl(newUrl)
         val cleanAlias = GhostKeyUtils.sanitizeAlias(newAlias)
         val current = _uiState.value
-        val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, cleanUrl, current.backupRelayUrl)
-        _uiState.update {
-            it.copy(
-                relayServerUrl = cleanUrl,
-                activeRelayUrl = cleanUrl.ifBlank { current.backupRelayUrl },
-                userAlias = cleanAlias,
-                useTorSocks = effectiveTor
-            )
+        if (cleanAlias != current.userAlias) {
+            _uiState.update { it.copy(userAlias = cleanAlias) }
+            if (!current.ephemeralMode) {
+                identityRepo.saveNetworkConfigPrefs(
+                    current.relayServerUrl,
+                    cleanAlias,
+                    current.useTorSocks,
+                    current.keepAlive,
+                    false,
+                    current.lockEnabled
+                )
+                persistIdentityAsync()
+            }
         }
-        if (!current.ephemeralMode) {
-            identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, current.keepAlive, false, current.lockEnabled)
-            persistIdentityAsync()
-        }
+
+        val trimmedUrl = newUrl.trim()
         settingsReconnectJob?.cancel()
-        if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+
+        if (trimmedUrl.isEmpty()) {
             settingsReconnectJob = viewModelScope.launch {
-                delay(750L)
-                if (torCoordinator.isNetworkConfigChanged(cleanUrl, effectiveTor)) {
+                delay(650L)
+                val latest = _uiState.value
+                val effectiveTor = latest.useTorSocks || torCoordinator.requiresTor(false, "", latest.backupRelayUrl)
+                val changed = torCoordinator.isNetworkConfigChanged("", effectiveTor)
+                _uiState.update {
+                    it.copy(
+                        relayServerUrl = "",
+                        activeRelayUrl = latest.backupRelayUrl,
+                        useTorSocks = effectiveTor
+                    )
+                }
+                if (!latest.ephemeralMode) {
+                    identityRepo.saveNetworkConfigPrefs("", latest.userAlias, effectiveTor, latest.keepAlive, false, latest.lockEnabled)
+                    persistIdentityAsync()
+                }
+                if (changed) {
                     torCoordinator.applyNetworkConfig()
                     torCoordinator.ensureTorEngineRunning()
-                    _uiState.value.myPgpKeys?.let {
-                        torCoordinator.connectOrAwaitTor(it, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
+                    _uiState.value.myPgpKeys?.let { keys ->
+                        torCoordinator.connectOrAwaitTor(keys, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
                     }
+                }
+            }
+            return
+        }
+
+        val validatedUrl = com.ghostkey.app.net.RelayImportParser.parse(trimmedUrl)?.primaryUrl ?: return
+        settingsReconnectJob = viewModelScope.launch {
+            delay(650L)
+            val latest = _uiState.value
+            val effectiveTor = latest.useTorSocks || torCoordinator.requiresTor(false, validatedUrl, latest.backupRelayUrl)
+            val shouldConnect = torCoordinator.isNetworkConfigChanged(validatedUrl, effectiveTor) ||
+                latest.relayStatus != RelayStatus.CONNECTED
+            _uiState.update {
+                it.copy(
+                    relayServerUrl = validatedUrl,
+                    activeRelayUrl = validatedUrl.ifBlank { latest.backupRelayUrl },
+                    useTorSocks = effectiveTor
+                )
+            }
+            if (!latest.ephemeralMode) {
+                identityRepo.saveNetworkConfigPrefs(validatedUrl, latest.userAlias, effectiveTor, latest.keepAlive, false, latest.lockEnabled)
+                persistIdentityAsync()
+            }
+            if (shouldConnect) {
+                torCoordinator.applyNetworkConfig()
+                torCoordinator.ensureTorEngineRunning()
+                _uiState.value.myPgpKeys?.let { keys ->
+                    torCoordinator.connectOrAwaitTor(keys, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
                 }
             }
         }
@@ -1467,31 +1523,76 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setShowPairContactDialog(show: Boolean) { _uiState.update { it.copy(showPairContactDialog = show) } }
 
     fun setBackupRelayUrl(rawUrl: String) {
-        val cleanBackup = GhostKeyUtils.sanitizeRelayUrl(rawUrl)
-        val current = _uiState.value
-        val effectiveTor = current.useTorSocks || torCoordinator.requiresTor(false, current.relayServerUrl, cleanBackup)
-        val changed = torCoordinator.isNetworkConfigChanged(
-            current.relayServerUrl,
-            effectiveTor,
-            cleanBackup,
-            current.splitRoutingEnabled
-        )
-        _uiState.update {
-            it.copy(
-                backupRelayUrl = cleanBackup,
-                activeRelayUrl = it.relayServerUrl.ifBlank { cleanBackup },
-                useTorSocks = effectiveTor
-            )
+        val trimmed = rawUrl.trim()
+        backupReconnectJob?.cancel()
+
+        if (trimmed.isEmpty()) {
+            backupReconnectJob = viewModelScope.launch {
+                delay(650L)
+                val latest = _uiState.value
+                val effectiveTor = latest.useTorSocks || torCoordinator.requiresTor(false, latest.relayServerUrl, "")
+                val changed = torCoordinator.isNetworkConfigChanged(
+                    latest.relayServerUrl,
+                    effectiveTor,
+                    "",
+                    latest.splitRoutingEnabled
+                )
+                _uiState.update {
+                    it.copy(
+                        backupRelayUrl = "",
+                        activeRelayUrl = it.relayServerUrl,
+                        useTorSocks = effectiveTor
+                    )
+                }
+                identityRepo.saveBackupRelayPref("", latest.ephemeralMode)
+                if (!latest.ephemeralMode) persistIdentityAsync()
+                if (changed) {
+                    torCoordinator.applyNetworkConfig()
+                    torCoordinator.ensureTorEngineRunning()
+                    _uiState.value.myPgpKeys?.let { keys ->
+                        torCoordinator.connectOrAwaitTor(keys, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
+                    }
+                }
+            }
+            return
         }
-        identityRepo.saveBackupRelayPref(cleanBackup, current.ephemeralMode)
-        if (!current.ephemeralMode) persistIdentityAsync()
-        if (changed) {
-            torCoordinator.applyNetworkConfig()
-            torCoordinator.ensureTorEngineRunning()
-            _uiState.value.myPgpKeys?.let {
-                torCoordinator.connectOrAwaitTor(it, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
+
+        val validatedBackup = com.ghostkey.app.net.RelayImportParser.parse(trimmed)?.primaryUrl ?: return
+        if (validatedBackup == _uiState.value.relayServerUrl) return
+        backupReconnectJob = viewModelScope.launch {
+            delay(650L)
+            val latest = _uiState.value
+            if (validatedBackup == latest.relayServerUrl) return@launch
+            val effectiveTor = latest.useTorSocks || torCoordinator.requiresTor(false, latest.relayServerUrl, validatedBackup)
+            val changed = torCoordinator.isNetworkConfigChanged(
+                latest.relayServerUrl,
+                effectiveTor,
+                validatedBackup,
+                latest.splitRoutingEnabled
+            )
+            _uiState.update {
+                it.copy(
+                    backupRelayUrl = validatedBackup,
+                    activeRelayUrl = it.relayServerUrl.ifBlank { validatedBackup },
+                    useTorSocks = effectiveTor
+                )
+            }
+            identityRepo.saveBackupRelayPref(validatedBackup, latest.ephemeralMode)
+            if (!latest.ephemeralMode) persistIdentityAsync()
+            if (changed) {
+                torCoordinator.applyNetworkConfig()
+                torCoordinator.ensureTorEngineRunning()
+                _uiState.value.myPgpKeys?.let { keys ->
+                    torCoordinator.connectOrAwaitTor(keys, _uiState.value.groups, _uiState.value.offlineBleMeshEnabled, _uiState.value.offlineWifiDirectEnabled)
+                }
             }
         }
+    }
+
+    fun reconnectRelayNow() {
+        torCoordinator.applyNetworkConfig()
+        torCoordinator.ensureTorEngineRunning()
+        torCoordinator.ensureConnectedOnResume()
     }
 
     fun setSplitRoutingEnabled(enabled: Boolean) {
@@ -1955,7 +2056,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 var waited = 0
                 while (_uiState.value.artiState !is ArtiTorState.Connected &&
                     _uiState.value.artiState !is ArtiTorState.Error &&
-                    waited < 60
+                    waited < 75
                 ) {
                     delay(1_000L)
                     waited++

@@ -108,7 +108,11 @@ class AppStrings(values: Map<String, String>) {
     val networkSection: String get() = values.getValue("networkSection")
     val routeViaTorTitle: String get() = values.getValue("routeViaTorTitle")
     val routeViaTorSubtitle: String get() = values.getValue("routeViaTorSubtitle")
-    val saveAndConnectBtn: String get() = values.getValue("saveAndConnectBtn")
+    val relayAutoConnectHint: String get() = values.getValue("relayAutoConnectHint")
+    val relayInvalidUrlHint: String get() = values.getValue("relayInvalidUrlHint")
+    val backupRelayExplanation: String get() = values.getValue("backupRelayExplanation")
+    val backupSameAsPrimaryHint: String get() = values.getValue("backupSameAsPrimaryHint")
+    val reconnectNowBtn: String get() = values.getValue("reconnectNowBtn")
     val copyDiagnosticsBtn: String get() = values.getValue("copyDiagnosticsBtn")
     val notificationsSection: String get() = values.getValue("notificationsSection")
     val keepTorAliveTitle: String get() = values.getValue("keepTorAliveTitle")
@@ -578,7 +582,11 @@ val EnStrings = AppStrings(mapOf(
     "networkSection" to "TOR NETWORK & RELAY",
     "routeViaTorTitle" to "Route Traffic via Tor",
     "routeViaTorSubtitle" to "Embedded Arti engine with Orbot fallback",
-    "saveAndConnectBtn" to "Save & Connect",
+    "relayAutoConnectHint" to "Valid .onion or HTTPS relay addresses save and connect automatically.",
+    "relayInvalidUrlHint" to "Enter a complete 56-character v3 .onion address or https:// relay URL.",
+    "backupRelayExplanation" to "Shared emergency relay: both you and your contacts must set the same Backup Relay (relays do not sync with each other). GhostKey listens on both relays, sends to Primary first with automatic failover, and returns to Primary once it recovers.",
+    "backupSameAsPrimaryHint" to "Backup relay must be different from Primary relay.",
+    "reconnectNowBtn" to "Reconnect Now",
     "copyDiagnosticsBtn" to "Copy Diagnostics Report",
     "notificationsSection" to "BACKGROUND & STEALTH",
     "keepTorAliveTitle" to "Keep Tor Active",
@@ -1038,7 +1046,11 @@ val ArStrings = AppStrings(mapOf(
     "networkSection" to "شبكة Tor والـ Relay",
     "routeViaTorTitle" to "توجيه الاتصال عبر Tor",
     "routeViaTorSubtitle" to "محرك Arti المدمج مع دعم Orbot الاحتياطي",
-    "saveAndConnectBtn" to "حفظ والاتصال",
+    "relayAutoConnectHint" to "يتم حفظ العنوان والاتصال تلقائياً فور إدخال رابط .onion أو HTTPS صحيح.",
+    "relayInvalidUrlHint" to "أدخل عنوان v3 .onion كامل (56 حرفاً) أو رابط https:// صحيح.",
+    "backupRelayExplanation" to "خادم طوارئ مشترك: يجب أن تضيف أنت وجهات اتصالك نفس الـ Backup Relay (الخوادم لا تتزامن معاً). يستمع التطبيق على الخادمين معاً، ويرسل للأساسي أولاً مع التحويل التلقائي للاحتياطي، ويعود للأساسي فور عودته للعمل.",
+    "backupSameAsPrimaryHint" to "يجب أن يختلف الـ Relay الاحتياطي عن الخادم الأساسي.",
+    "reconnectNowBtn" to "إعادة الاتصال الآن",
     "copyDiagnosticsBtn" to "نسخ تقرير التشخيص",
     "notificationsSection" to "الخلفية والخصوصية",
     "keepTorAliveTitle" to "إبقاء Tor نشطاً بالخلفية",
