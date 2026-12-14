@@ -5,21 +5,34 @@
 :root,
 :root[data-theme="light"] {
   --bg: #ffffff;
+  --bg-rgb: 255 255 255;
   --chat-bg: #e6eef6;
+  --chat-bg-rgb: 230 238 246;
   --surface: #f5f7fa;
+  --surface-rgb: 245 247 250;
   --surface-variant: #ebf0f5;
+  --surface-variant-rgb: 235 240 245;
   --surface-elevated: #ffffff;
+  --surface-elevated-rgb: 255 255 255;
   --frosted: rgba(255, 255, 255, 0.84);
   --border: #dce3eb;
+  --border-rgb: 220 227 235;
   --text: #17212b;
+  --text-rgb: 23 33 43;
   --muted: #5f6f7f;
+  --muted-rgb: 95 111 127;
   --tertiary: #8d9cab;
+  --tertiary-rgb: 141 156 171;
   --accent: #2aabee;
+  --accent-rgb: 42 171 238;
   --accent-strong: #1790d6;
   --accent-soft: rgba(42, 171, 238, 0.14);
   --ok: #22b853;
+  --ok-rgb: 34 184 83;
   --warn: #f5a623;
+  --warn-rgb: 245 166 35;
   --danger: #e53935;
+  --danger-rgb: 229 57 53;
   --grid-dot: rgba(23, 33, 43, 0.06);
   --hero-glow: rgba(42, 171, 238, 0.18);
   --gold-glow: rgba(245, 166, 35, 0.16);
@@ -27,21 +40,34 @@
 
 :root[data-theme="dark"] {
   --bg: #0f1724;
+  --bg-rgb: 15 23 36;
   --chat-bg: #0c1420;
+  --chat-bg-rgb: 12 20 32;
   --surface: #162232;
+  --surface-rgb: 22 34 50;
   --surface-variant: #1e2e42;
+  --surface-variant-rgb: 30 46 66;
   --surface-elevated: #1c2a3c;
+  --surface-elevated-rgb: 28 42 60;
   --frosted: rgba(15, 23, 36, 0.84);
   --border: #233447;
+  --border-rgb: 35 52 71;
   --text: #f5f8fa;
+  --text-rgb: 245 248 250;
   --muted: #93a6ba;
+  --muted-rgb: 147 166 186;
   --tertiary: #5d7084;
+  --tertiary-rgb: 93 112 132;
   --accent: #3fa9f5;
+  --accent-rgb: 63 169 245;
   --accent-strong: #22b2f5;
   --accent-soft: rgba(63, 169, 245, 0.16);
   --ok: #30d158;
+  --ok-rgb: 48 209 88;
   --warn: #ffb020;
+  --warn-rgb: 255 176 32;
   --danger: #ff453a;
+  --danger-rgb: 255 69 58;
   --grid-dot: rgba(230, 240, 250, 0.055);
   --hero-glow: rgba(34, 178, 245, 0.22);
   --gold-glow: rgba(245, 166, 35, 0.18);
@@ -90,34 +116,36 @@ pre,
 }
 
 /* Radial spotlight tracking inside interactive cards */
-.spotlight-card {
-  position: relative;
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
-}
+@layer components {
+  .spotlight-card {
+    position: relative;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+  }
 
-.spotlight-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-  background: radial-gradient(
-    420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    var(--accent-soft),
-    transparent 65%
-  );
-}
+  .spotlight-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    background: radial-gradient(
+      420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      var(--accent-soft),
+      transparent 65%
+    );
+  }
 
-.spotlight-card:hover::before {
-  opacity: 1;
-}
+  .spotlight-card:hover::before {
+    opacity: 1;
+  }
 
-.spotlight-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  .spotlight-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  }
 }
 
 /* Custom scrollbar */

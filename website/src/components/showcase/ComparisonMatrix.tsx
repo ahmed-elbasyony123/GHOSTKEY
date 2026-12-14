@@ -176,7 +176,7 @@ export function ComparisonMatrix() {
               <th className="py-3.5 px-5 text-start font-bold">
                 {isAr ? "الميزة الأمنية" : "Security Property"}
               </th>
-              <th className="py-3.5 px-4 text-center font-extrabold text-accent bg-accent-soft/60">
+              <th className="py-3.5 px-4 text-center font-extrabold text-accent bg-accent/15">
                 GhostKey
               </th>
               <th className="py-3.5 px-4 text-center font-bold">Signal</th>
@@ -193,7 +193,7 @@ export function ComparisonMatrix() {
                 <td className="py-3.5 px-5 font-semibold text-text">
                   {isAr ? row.labelAr : row.labelEn}
                 </td>
-                <td className="py-3.5 px-4 text-center bg-accent-soft/25">
+                <td className="py-3.5 px-4 text-center bg-accent/10">
                   <StatusBadge cell={row.ghostkey} isAr={isAr} highlight />
                 </td>
                 <td className="py-3.5 px-4 text-center">

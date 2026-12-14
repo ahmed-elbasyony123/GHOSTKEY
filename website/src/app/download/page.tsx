@@ -344,7 +344,7 @@ export default function DownloadPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <SpotlightCard
             id="ghost-relay"
-            className="scroll-mt-24 space-y-4 flex flex-col justify-between"
+            className="scroll-mt-24 space-y-4 flex flex-col justify-between border-ok/35"
           >
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -375,7 +375,7 @@ export default function DownloadPage() {
                 href={release?.relayApkUrl || GITHUB_RELEASES_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-ok/90 hover:bg-ok text-[#08131E] transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-ok hover:bg-ok/90 text-[#08131E] shadow-lg shadow-ok/20 transition-colors"
               >
                 <Download className="w-4 h-4" />
                 <span>
