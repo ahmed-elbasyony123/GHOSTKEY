@@ -77,5 +77,17 @@ class AppStringsTest {
         assertTrue(ArStrings.avatarPrivacyTitle.isNotBlank())
         assertTrue(EnStrings.avatarPrivacyUnverifiedNote.isNotBlank())
         assertTrue(ArStrings.avatarPrivacyUnverifiedNote.isNotBlank())
+        assertTrue(EnStrings.quickReactionsTitle.isNotBlank())
+        assertTrue(ArStrings.quickReactionsTitle.isNotBlank())
+        assertTrue(EnStrings.chatFoldersTitle.isNotBlank())
+        assertTrue(ArStrings.chatFoldersTitle.isNotBlank())
+        assertTrue(EnStrings.fontSizeTitle.isNotBlank())
+        assertTrue(ArStrings.fontSizeTitle.isNotBlank())
+        assertTrue(EnStrings.useSystemFontTitle.isNotBlank())
+        assertTrue(ArStrings.useSystemFontTitle.isNotBlank())
+        assertTrue(EnStrings.remindMeLaterBtn.isNotBlank())
+        assertTrue(ArStrings.remindMeLaterBtn.isNotBlank())
+        assertTrue(EnStrings.searchInChatAction.isNotBlank())
+        assertTrue(ArStrings.searchInChatAction.isNotBlank())
     }
 }

@@ -78,7 +78,9 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsState()
             GhostKeyTheme(
                 themeMode = state.themeMode,
-                language = state.language
+                language = state.language,
+                fontScale = state.fontScale,
+                useSystemFont = state.useSystemFont
             ) {
                 when {
                     state.isOnboarding -> {

@@ -524,6 +524,46 @@ class AppStrings(values: Map<String, String>) {
     val avatarPrivacyNoVerifiedHint: String get() = values.getValue("avatarPrivacyNoVerifiedHint")
     val avatarPrivacySelectedSuffix: String get() = values.getValue("avatarPrivacySelectedSuffix")
     val avatarPrivacySavedNotice: String get() = values.getValue("avatarPrivacySavedNotice")
+
+    // Chat UX & Customization (Batch 3)
+    val quickReactionsTitle: String get() = values.getValue("quickReactionsTitle")
+    val quickReactionsSubtitle: String get() = values.getValue("quickReactionsSubtitle")
+    val quickReactionsHint: String get() = values.getValue("quickReactionsHint")
+    val quickReactionsCustomPlaceholder: String get() = values.getValue("quickReactionsCustomPlaceholder")
+    val quickReactionsAddBtn: String get() = values.getValue("quickReactionsAddBtn")
+    val quickReactionsResetBtn: String get() = values.getValue("quickReactionsResetBtn")
+    val quickReactionsSavedNotice: String get() = values.getValue("quickReactionsSavedNotice")
+    val quickReactionsMaxNotice: String get() = values.getValue("quickReactionsMaxNotice")
+    val customizeReactionsAction: String get() = values.getValue("customizeReactionsAction")
+
+    val chatFoldersTitle: String get() = values.getValue("chatFoldersTitle")
+    val chatFoldersNewBtn: String get() = values.getValue("chatFoldersNewBtn")
+    val chatFoldersEditTitle: String get() = values.getValue("chatFoldersEditTitle")
+    val chatFoldersCreateTitle: String get() = values.getValue("chatFoldersCreateTitle")
+    val chatFoldersNameLabel: String get() = values.getValue("chatFoldersNameLabel")
+    val chatFoldersNamePlaceholder: String get() = values.getValue("chatFoldersNamePlaceholder")
+    val chatFoldersSelectChatsLabel: String get() = values.getValue("chatFoldersSelectChatsLabel")
+    val chatFoldersEmptyHint: String get() = values.getValue("chatFoldersEmptyHint")
+    val chatFoldersDeleteBtn: String get() = values.getValue("chatFoldersDeleteBtn")
+    val chatFoldersAddToFolderAction: String get() = values.getValue("chatFoldersAddToFolderAction")
+    val chatFoldersManageAction: String get() = values.getValue("chatFoldersManageAction")
+    val chatFoldersChatsCountSuffix: String get() = values.getValue("chatFoldersChatsCountSuffix")
+    val chatFoldersSavedNotice: String get() = values.getValue("chatFoldersSavedNotice")
+    val chatFoldersDeletedNotice: String get() = values.getValue("chatFoldersDeletedNotice")
+
+    val fontSizeTitle: String get() = values.getValue("fontSizeTitle")
+    val fontSizeSmall: String get() = values.getValue("fontSizeSmall")
+    val fontSizeDefault: String get() = values.getValue("fontSizeDefault")
+    val fontSizeLarge: String get() = values.getValue("fontSizeLarge")
+    val fontSizeExtraLarge: String get() = values.getValue("fontSizeExtraLarge")
+    val useSystemFontTitle: String get() = values.getValue("useSystemFontTitle")
+    val useSystemFontSubtitle: String get() = values.getValue("useSystemFontSubtitle")
+    val fontPreviewLabel: String get() = values.getValue("fontPreviewLabel")
+    val fontPreviewSample: String get() = values.getValue("fontPreviewSample")
+    val chatCustomizationSection: String get() = values.getValue("chatCustomizationSection")
+
+    val remindMeLaterBtn: String get() = values.getValue("remindMeLaterBtn")
+    val searchInChatAction: String get() = values.getValue("searchInChatAction")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -1024,7 +1064,46 @@ val EnStrings = AppStrings(mapOf(
     "avatarPrivacyNobody" to "Nobody",
     "avatarPrivacyNoVerifiedHint" to "No verified contacts yet. Verify a contact's safety number first.",
     "avatarPrivacySelectedSuffix" to "selected",
-    "avatarPrivacySavedNotice" to "Profile photo privacy updated"
+    "avatarPrivacySavedNotice" to "Profile photo privacy updated",
+
+    "quickReactionsTitle" to "Quick Reactions",
+    "quickReactionsSubtitle" to "Customize the emojis shown when long-pressing a message",
+    "quickReactionsHint" to "Tap an active emoji to remove it (at least 1 required), or add from below or your keyboard.",
+    "quickReactionsCustomPlaceholder" to "Type or paste any emoji",
+    "quickReactionsAddBtn" to "Add",
+    "quickReactionsResetBtn" to "Reset Defaults",
+    "quickReactionsSavedNotice" to "Quick reactions updated",
+    "quickReactionsMaxNotice" to "Maximum 12 quick reactions allowed",
+    "customizeReactionsAction" to "Customize Reactions",
+
+    "chatFoldersTitle" to "Chat Folders",
+    "chatFoldersNewBtn" to "New Folder",
+    "chatFoldersEditTitle" to "Edit Folder",
+    "chatFoldersCreateTitle" to "Create Chat Folder",
+    "chatFoldersNameLabel" to "Folder Name",
+    "chatFoldersNamePlaceholder" to "e.g. Work, Family, Team",
+    "chatFoldersSelectChatsLabel" to "Included Chats",
+    "chatFoldersEmptyHint" to "Create custom folders to organize your chats into tabs.",
+    "chatFoldersDeleteBtn" to "Delete Folder",
+    "chatFoldersAddToFolderAction" to "Add to Folder",
+    "chatFoldersManageAction" to "Manage Folders",
+    "chatFoldersChatsCountSuffix" to "chats",
+    "chatFoldersSavedNotice" to "Folder saved",
+    "chatFoldersDeletedNotice" to "Folder deleted",
+
+    "fontSizeTitle" to "Font Size",
+    "fontSizeSmall" to "Small",
+    "fontSizeDefault" to "Default",
+    "fontSizeLarge" to "Large",
+    "fontSizeExtraLarge" to "XL",
+    "useSystemFontTitle" to "Use System Font",
+    "useSystemFontSubtitle" to "Switch from GhostKey sans-serif to your device's default system typeface",
+    "fontPreviewLabel" to "Preview",
+    "fontPreviewSample" to "Messages stay readable across English & العربية at this size.",
+    "chatCustomizationSection" to "Chat Customization",
+
+    "remindMeLaterBtn" to "Remind Later",
+    "searchInChatAction" to "Search in Chat"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -1525,5 +1604,44 @@ val ArStrings = AppStrings(mapOf(
     "avatarPrivacyNobody" to "لا أحد",
     "avatarPrivacyNoVerifiedHint" to "لا توجد جهات اتصال موثقة بعد. وثّق رقم الأمان أولاً.",
     "avatarPrivacySelectedSuffix" to "محدد",
-    "avatarPrivacySavedNotice" to "تم تحديث خصوصية صورة الملف الشخصي"
+    "avatarPrivacySavedNotice" to "تم تحديث خصوصية صورة الملف الشخصي",
+
+    "quickReactionsTitle" to "التفاعلات السريعة",
+    "quickReactionsSubtitle" to "تخصيص الإيموجي الظاهرة عند الضغط المطوّل على الرسائل",
+    "quickReactionsHint" to "اضغط على أي إيموجي مفعّل لإزالته (بحد أدنى 1)، أو أضف من القائمة أو لوحة المفاتيح.",
+    "quickReactionsCustomPlaceholder" to "اكتب أو الصق أي إيموجي",
+    "quickReactionsAddBtn" to "إضافة",
+    "quickReactionsResetBtn" to "استعادة الافتراضي",
+    "quickReactionsSavedNotice" to "تم تحديث التفاعلات السريعة",
+    "quickReactionsMaxNotice" to "الحد الأقصى 12 تفاعلاً سريعاً",
+    "customizeReactionsAction" to "تخصيص التفاعلات",
+
+    "chatFoldersTitle" to "مجلدات الدردشة",
+    "chatFoldersNewBtn" to "مجلد جديد",
+    "chatFoldersEditTitle" to "تعديل المجلد",
+    "chatFoldersCreateTitle" to "إنشاء مجلد دردشة",
+    "chatFoldersNameLabel" to "اسم المجلد",
+    "chatFoldersNamePlaceholder" to "مثال: العمل، العائلة، الفريق",
+    "chatFoldersSelectChatsLabel" to "المحادثات المشمولة",
+    "chatFoldersEmptyHint" to "أنشئ مجلدات مخصصة لتنظيم محادثاتك في تبويبات.",
+    "chatFoldersDeleteBtn" to "حذف المجلد",
+    "chatFoldersAddToFolderAction" to "إضافة لمجلد",
+    "chatFoldersManageAction" to "إدارة المجلدات",
+    "chatFoldersChatsCountSuffix" to "محادثة",
+    "chatFoldersSavedNotice" to "تم حفظ المجلد",
+    "chatFoldersDeletedNotice" to "تم حذف المجلد",
+
+    "fontSizeTitle" to "حجم الخط",
+    "fontSizeSmall" to "صغير",
+    "fontSizeDefault" to "افتراضي",
+    "fontSizeLarge" to "كبير",
+    "fontSizeExtraLarge" to "كبير جداً",
+    "useSystemFontTitle" to "استخدام خط النظام",
+    "useSystemFontSubtitle" to "التبديل من خط GhostKey إلى الخط الافتراضي لهاتفك",
+    "fontPreviewLabel" to "معاينة",
+    "fontPreviewSample" to "ستظهر الرسائل العربية والـ English بهذا الحجم والخط.",
+    "chatCustomizationSection" to "تخصيص المحادثات",
+
+    "remindMeLaterBtn" to "ذكرني لاحقاً",
+    "searchInChatAction" to "البحث في المحادثة"
 ))

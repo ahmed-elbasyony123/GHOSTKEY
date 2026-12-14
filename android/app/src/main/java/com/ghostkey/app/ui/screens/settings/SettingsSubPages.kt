@@ -33,7 +33,9 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.data.AppFontScale
 import com.ghostkey.app.data.AvatarPrivacyConfig
+import com.ghostkey.app.data.DEFAULT_QUICK_REACTIONS
 import com.ghostkey.app.net.ArtiTorManager
 import com.ghostkey.app.net.ArtiTorState
 import com.ghostkey.app.net.NetworkDiagnostics
@@ -755,10 +757,16 @@ internal fun AppearanceSettingsPage(
     language: AppLanguage,
     themeMode: AppThemeMode,
     keepAlive: Boolean,
+    fontScale: AppFontScale = AppFontScale.DEFAULT,
+    useSystemFont: Boolean = false,
+    quickReactions: List<String> = DEFAULT_QUICK_REACTIONS,
     onBack: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
-    onKeepAliveChange: (Boolean) -> Unit
+    onKeepAliveChange: (Boolean) -> Unit,
+    onFontScaleChange: (AppFontScale) -> Unit = {},
+    onUseSystemFontChange: (Boolean) -> Unit = {},
+    onOpenQuickReactions: () -> Unit = {}
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -795,7 +803,66 @@ internal fun AppearanceSettingsPage(
                 selected = themeMode,
                 onSelect = onThemeModeChange
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                strings.fontSizeTitle,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            SegmentedPillToggle(
+                options = listOf(
+                    AppFontScale.SMALL to strings.fontSizeSmall,
+                    AppFontScale.DEFAULT to strings.fontSizeDefault,
+                    AppFontScale.LARGE to strings.fontSizeLarge,
+                    AppFontScale.EXTRA_LARGE to strings.fontSizeExtraLarge
+                ),
+                selected = fontScale,
+                onSelect = onFontScaleChange
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.bubbleOutgoing.copy(alpha = 0.14f))
+                    .border(0.75.dp, palette.divider.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = strings.fontPreviewLabel,
+                    color = palette.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = strings.fontPreviewSample,
+                    color = palette.textPrimary,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    fontFamily = if (useSystemFont) FontFamily.Default else FontFamily.SansSerif
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            SettingsToggleRow(
+                icon = ExtraIcons.Tune,
+                title = strings.useSystemFontTitle,
+                subtitle = strings.useSystemFontSubtitle,
+                checked = useSystemFont,
+                onCheckedChange = onUseSystemFontChange,
+                iconTint = palette.accent
+            )
+        }
+
+        SettingsSectionCard(title = strings.chatCustomizationSection) {
+            SettingsActionRow(
+                icon = AppIcons.Chat,
+                title = strings.quickReactionsTitle,
+                subtitle = quickReactions.joinToString(" "),
+                onClick = onOpenQuickReactions,
+                iconTint = palette.accent
+            )
         }
 
         SettingsSectionCard(title = strings.notificationsSection) {

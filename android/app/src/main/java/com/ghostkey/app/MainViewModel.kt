@@ -156,7 +156,12 @@ internal data class MainUiState(
     val themeMode: AppThemeMode = AppThemeMode.LIGHT,
     val persistScheduledMessages: Boolean = false,
     val scheduledMessages: List<ScheduledMessage> = emptyList(),
-    val avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig()
+    val avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig(),
+    val quickReactions: List<String> = DEFAULT_QUICK_REACTIONS,
+    val chatFolders: List<ChatFolder> = emptyList(),
+    val fontScale: AppFontScale = AppFontScale.DEFAULT,
+    val useSystemFont: Boolean = false,
+    val dismissedVerifyBannerChatIds: Set<String> = emptySet()
 )
 
 /**
@@ -247,7 +252,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             avatarPrivacy = AvatarPrivacyConfig(
                 mode = AvatarPrivacyMode.fromCode(prefs.avatarPrivacyMode),
                 selectedDropIds = prefs.avatarPrivacyDropIds
-            )
+            ),
+            quickReactions = QuickReactionsCodec.decode(prefs.quickReactionsJson),
+            chatFolders = if (prefs.ephemeralMode) emptyList() else ChatFolderCodec.decode(prefs.chatFoldersJson),
+            fontScale = AppFontScale.fromCode(prefs.fontScale),
+            useSystemFont = prefs.useSystemFont
         )
 
         torCoordinator = TorConnectionCoordinator(
@@ -491,6 +500,92 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setThemeMode(mode: AppThemeMode) {
         _uiState.update { it.copy(themeMode = mode) }
         identityRepo.saveUiPreferences(_uiState.value.language.code, mode.code)
+    }
+
+    fun setQuickReactions(emojis: List<String>) {
+        val normalized = QuickReactionsCodec.normalize(emojis)
+        _uiState.update { it.copy(quickReactions = normalized) }
+        identityRepo.saveQuickReactions(normalized)
+    }
+
+    fun resetQuickReactions() {
+        setQuickReactions(DEFAULT_QUICK_REACTIONS)
+    }
+
+    fun createChatFolder(name: String, chatIds: Set<String>) {
+        val cleanName = name.trim().take(ChatFolderCodec.MAX_FOLDER_NAME_LEN)
+        if (cleanName.isEmpty()) return
+        val cur = _uiState.value
+        if (cur.chatFolders.size >= ChatFolderCodec.MAX_CHAT_FOLDERS) return
+        val created = ChatFolder(
+            id = java.util.UUID.randomUUID().toString(),
+            name = cleanName,
+            chatIds = chatIds.filter { it.isNotBlank() }.toSet()
+        )
+        val updated = ChatFolderCodec.normalize(cur.chatFolders + created)
+        _uiState.update { it.copy(chatFolders = updated) }
+        identityRepo.saveChatFolders(updated, cur.ephemeralMode)
+    }
+
+    fun updateChatFolder(folderId: String, name: String, chatIds: Set<String>) {
+        val cleanName = name.trim().take(ChatFolderCodec.MAX_FOLDER_NAME_LEN)
+        if (cleanName.isEmpty()) return
+        val cur = _uiState.value
+        val updated = ChatFolderCodec.normalize(
+            cur.chatFolders.map { folder ->
+                if (folder.id == folderId) folder.copy(name = cleanName, chatIds = chatIds.filter { it.isNotBlank() }.toSet())
+                else folder
+            }
+        )
+        _uiState.update { it.copy(chatFolders = updated) }
+        identityRepo.saveChatFolders(updated, cur.ephemeralMode)
+    }
+
+    fun deleteChatFolder(folderId: String) {
+        val cur = _uiState.value
+        val updated = cur.chatFolders.filterNot { it.id == folderId }
+        _uiState.update { it.copy(chatFolders = updated) }
+        identityRepo.saveChatFolders(updated, cur.ephemeralMode)
+    }
+
+    fun toggleChatsInFolder(folderId: String, chatIds: Set<String>, include: Boolean) {
+        val cleanIds = chatIds.filter { it.isNotBlank() }.toSet()
+        if (cleanIds.isEmpty()) return
+        val cur = _uiState.value
+        val updated = ChatFolderCodec.normalize(
+            cur.chatFolders.map { folder ->
+                if (folder.id == folderId) {
+                    val nextIds = if (include) folder.chatIds + cleanIds else folder.chatIds - cleanIds
+                    folder.copy(chatIds = nextIds)
+                } else folder
+            }
+        )
+        _uiState.update { it.copy(chatFolders = updated) }
+        identityRepo.saveChatFolders(updated, cur.ephemeralMode)
+    }
+
+    private fun pruneChatIdsFromFolders(removedIds: Set<String>) {
+        if (removedIds.isEmpty()) return
+        val cur = _uiState.value
+        if (cur.chatFolders.none { folder -> folder.chatIds.any { it in removedIds } }) return
+        val updated = cur.chatFolders.map { it.copy(chatIds = it.chatIds - removedIds) }
+        _uiState.update { it.copy(chatFolders = updated) }
+        identityRepo.saveChatFolders(updated, cur.ephemeralMode)
+    }
+
+    fun setFontScale(scale: AppFontScale) {
+        _uiState.update { it.copy(fontScale = scale) }
+        identityRepo.saveTypographyPreferences(scale.code, _uiState.value.useSystemFont)
+    }
+
+    fun setUseSystemFont(enabled: Boolean) {
+        _uiState.update { it.copy(useSystemFont = enabled) }
+        identityRepo.saveTypographyPreferences(_uiState.value.fontScale.code, enabled)
+    }
+
+    fun dismissVerifyBannerForChat(chatId: String) {
+        if (chatId.isBlank()) return
+        _uiState.update { it.copy(dismissedVerifyBannerChatIds = it.dismissedVerifyBannerChatIds + chatId) }
     }
 
     fun resetRelayTest() {
@@ -1155,6 +1250,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         contactIds.forEach { deleteContact(it) }
         // Clear any leftover messages for unsaved chatIds
         chatIds.filter { it !in groupIds && it !in contactIds }.forEach { messagingService.clearChatMessages(it) }
+        pruneChatIdsFromFolders(chatIds)
     }
 
     fun addOrOpenContact(contact: Contact) {
@@ -1338,6 +1434,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         persistIdentityAsync()
+        pruneChatIdsFromFolders(setOf(dropId))
     }
 
     fun leaveAndDeleteGroup(groupId: String) {
@@ -1363,6 +1460,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         persistIdentityAsync()
+        pruneChatIdsFromFolders(setOf(groupId))
     }
 
     fun startOfflineApkSharing(createWifiDirectGroup: Boolean = true) { transport.startOfflineApkSharing(createWifiDirectGroup) }
@@ -1493,6 +1591,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         if (newEphemeral && !current.ephemeralMode) {
             identityRepo.savePersistScheduledMessages(false)
             identityRepo.saveAvatarPrivacy(_uiState.value.avatarPrivacy, ephemeralMode = true)
+            identityRepo.saveChatFolders(emptyList(), ephemeralMode = true)
             viewModelScope.launch { identityRepo.wipeStorageOnly() }
         } else if (!newEphemeral) {
             persistCurrentStateSync()

@@ -40,7 +40,11 @@ internal data class AppPreferencesSnapshot(
     val e2eeReceiptsEnabled: Boolean = true,
     val persistScheduledMessages: Boolean = false,
     val avatarPrivacyMode: String = AvatarPrivacyMode.ALL_VERIFIED.code,
-    val avatarPrivacyDropIds: Set<String> = emptySet()
+    val avatarPrivacyDropIds: Set<String> = emptySet(),
+    val quickReactionsJson: String? = null,
+    val chatFoldersJson: String? = null,
+    val fontScale: String = AppFontScale.DEFAULT.code,
+    val useSystemFont: Boolean = false
 )
 
 /**
@@ -94,7 +98,11 @@ internal class IdentityRepository(context: Context) {
         persistScheduledMessages = prefs.getBoolean("persist_scheduled_messages", false),
         avatarPrivacyMode = prefs.getString("avatar_privacy_mode", AvatarPrivacyMode.ALL_VERIFIED.code)
             ?: AvatarPrivacyMode.ALL_VERIFIED.code,
-        avatarPrivacyDropIds = prefs.getStringSet("avatar_privacy_drop_ids", emptySet())?.toSet() ?: emptySet()
+        avatarPrivacyDropIds = prefs.getStringSet("avatar_privacy_drop_ids", emptySet())?.toSet() ?: emptySet(),
+        quickReactionsJson = prefs.getString("quick_reactions_json", null),
+        chatFoldersJson = if (prefs.getBoolean("ephemeral_mode", false)) null else prefs.getString("chat_folders_json", null),
+        fontScale = prefs.getString("ui_font_scale", AppFontScale.DEFAULT.code) ?: AppFontScale.DEFAULT.code,
+        useSystemFont = prefs.getBoolean("ui_use_system_font", false)
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -155,6 +163,7 @@ internal class IdentityRepository(context: Context) {
                 .remove("app_pin_hash")
                 .remove("duress_pin_hash")
                 .remove("pin_salt_hex")
+                .remove("chat_folders_json")
             clearOutgoingSeqs()
         } else {
             editor.putString("relay_url", relayUrl)
@@ -314,6 +323,27 @@ internal class IdentityRepository(context: Context) {
         editor.apply()
     }
 
+    fun saveQuickReactions(emojis: List<String>) {
+        prefs.edit().putString("quick_reactions_json", QuickReactionsCodec.encode(emojis)).apply()
+    }
+
+    fun saveChatFolders(folders: List<ChatFolder>, ephemeralMode: Boolean) {
+        val editor = prefs.edit()
+        if (ephemeralMode || folders.isEmpty()) {
+            editor.remove("chat_folders_json")
+        } else {
+            editor.putString("chat_folders_json", ChatFolderCodec.encode(folders))
+        }
+        editor.apply()
+    }
+
+    fun saveTypographyPreferences(fontScaleCode: String, useSystemFont: Boolean) {
+        prefs.edit()
+            .putString("ui_font_scale", fontScaleCode)
+            .putBoolean("ui_use_system_font", useSystemFont)
+            .apply()
+    }
+
     fun saveOnboardingCompletion(
         alias: String,
         ephemeralMode: Boolean,
@@ -335,6 +365,7 @@ internal class IdentityRepository(context: Context) {
             editor.remove("user_alias")
                 .remove("relay_url")
                 .remove("backup_relay_url")
+                .remove("chat_folders_json")
         } else {
             editor.putString("user_alias", alias)
         }
@@ -400,6 +431,7 @@ internal class IdentityRepository(context: Context) {
             .remove("persist_scheduled_messages")
             .remove("avatar_privacy_mode")
             .remove("avatar_privacy_drop_ids")
+            .remove("chat_folders_json")
             .apply()
         withContext(persistDispatcher) {
             secureStore.wipe()

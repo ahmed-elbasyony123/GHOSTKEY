@@ -43,8 +43,10 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.data.AppFontScale
 import com.ghostkey.app.data.AvatarPrivacyConfig
 import com.ghostkey.app.data.Contact
+import com.ghostkey.app.data.DEFAULT_QUICK_REACTIONS
 import com.ghostkey.app.net.ArtiTorManager
 import com.ghostkey.app.net.ArtiTorState
 import com.ghostkey.app.net.RelayInfo
@@ -105,8 +107,15 @@ fun SettingsScreen(
     persistScheduledMessages: Boolean = false,
     avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig(),
     contacts: List<Contact> = emptyList(),
+    fontScale: AppFontScale = AppFontScale.DEFAULT,
+    useSystemFont: Boolean = false,
+    quickReactions: List<String> = DEFAULT_QUICK_REACTIONS,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onFontScaleChange: (AppFontScale) -> Unit = {},
+    onUseSystemFontChange: (Boolean) -> Unit = {},
+    onUpdateQuickReactions: (List<String>) -> Unit = {},
+    onResetQuickReactions: () -> Unit = {},
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
     onToggleScrambleKeypad: (Boolean) -> Unit = {},
@@ -189,6 +198,7 @@ fun SettingsScreen(
     var showShareRelayQrSheet by remember { mutableStateOf(false) }
     var showGhostRelaySheet by remember { mutableStateOf(false) }
     var showAvatarPrivacySheet by remember { mutableStateOf(false) }
+    var showQuickReactionsSheet by remember { mutableStateOf(false) }
 
     val ghostRelayLaunchIntent = remember(context) {
         context.packageManager.getLaunchIntentForPackage("com.ghostkey.relay")
@@ -393,13 +403,19 @@ fun SettingsScreen(
                     language = language,
                     themeMode = themeMode,
                     keepAlive = keepAlive,
+                    fontScale = fontScale,
+                    useSystemFont = useSystemFont,
+                    quickReactions = quickReactions,
                     onBack = { activePage = SettingsPage.HUB },
                     onLanguageChange = onLanguageChange,
                     onThemeModeChange = onThemeModeChange,
                     onKeepAliveChange = {
                         keepAlive = it
                         commitSettings(showFeedback = false)
-                    }
+                    },
+                    onFontScaleChange = onFontScaleChange,
+                    onUseSystemFontChange = onUseSystemFontChange,
+                    onOpenQuickReactions = { showQuickReactionsSheet = true }
                 )
             }
         }
@@ -429,6 +445,21 @@ fun SettingsScreen(
                 onShowToast(strings.avatarPrivacySavedNotice, false)
             },
             onDismiss = { showAvatarPrivacySheet = false }
+        )
+    }
+
+    if (showQuickReactionsSheet) {
+        com.ghostkey.app.ui.screens.chats.QuickReactionsEditorSheet(
+            currentReactions = quickReactions,
+            onSave = { updated ->
+                onUpdateQuickReactions(updated)
+                onShowToast(strings.quickReactionsSavedNotice, false)
+            },
+            onReset = {
+                onResetQuickReactions()
+                onShowToast(strings.quickReactionsSavedNotice, false)
+            },
+            onDismiss = { showQuickReactionsSheet = false }
         )
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -189,12 +191,17 @@ fun ChatViewScreen(
     scheduledMessages: List<ScheduledMessage> = emptyList(),
     persistScheduledMessages: Boolean = false,
     ephemeralMode: Boolean = false,
+    quickReactions: List<String> = DEFAULT_QUICK_REACTIONS,
+    isVerifyBannerDismissed: Boolean = false,
     onBack: () -> Unit,
     onSendMessage: (text: String, replyToId: String?) -> Unit,
     onSendMedia: (List<Uri>, String, Boolean) -> Unit,
     onScheduleMessage: (text: String, replyToId: String?, scheduledAtMs: Long) -> Unit = { _, _, _ -> },
     onCancelScheduledMessage: (String) -> Unit = {},
     onSendScheduledMessageNow: (String) -> Unit = {},
+    onUpdateQuickReactions: (List<String>) -> Unit = {},
+    onResetQuickReactions: () -> Unit = {},
+    onDismissVerifyBanner: () -> Unit = {},
     onSendPoll: (question: String, options: List<String>) -> Unit,
     onPollVote: (pollId: String, optionId: String) -> Unit,
     onReactMessage: (ChatMessage, String) -> Unit = { _, _ -> },
@@ -240,6 +247,7 @@ fun ChatViewScreen(
     var showPollDialog by remember(chatId) { mutableStateOf(false) }
     var showScheduleDialog by remember(chatId) { mutableStateOf(false) }
     var showScheduledQueueSheet by remember(chatId) { mutableStateOf(false) }
+    var showQuickReactionsSheet by remember(chatId) { mutableStateOf(false) }
     var showClearBothConfirm by remember(chatId) { mutableStateOf(false) }
     var contextMenuMessage by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
@@ -475,11 +483,19 @@ fun ChatViewScreen(
     var crossedBackThreshold by remember(chatId) { mutableStateOf(false) }
 
     BackHandler(
-        enabled = contextMenuMessage != null || (mediaViewerItems.isEmpty() && !showAttachmentSheet &&
-            !showPollDialog && !showScheduleDialog && !showScheduledQueueSheet && !showIntroduceDialog &&
-            !showTtlSheet && !showPeerInfoSheet && messageInfoTarget == null && !showClearBothConfirm)
+        enabled = contextMenuMessage != null || inChatSearchOpen || (mediaViewerItems.isEmpty() && !showAttachmentSheet &&
+            !showPollDialog && !showScheduleDialog && !showScheduledQueueSheet && !showQuickReactionsSheet &&
+            !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet && messageInfoTarget == null && !showClearBothConfirm)
     ) {
-        if (contextMenuMessage != null) contextMenuMessage = null else onBack()
+        when {
+            contextMenuMessage != null -> contextMenuMessage = null
+            inChatSearchOpen -> {
+                inChatSearchOpen = false
+                inChatSearchQuery = ""
+                inChatMatchCursor = 0
+            }
+            else -> onBack()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -589,20 +605,6 @@ fun ChatViewScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = {
-                            haptics.tap()
-                            inChatSearchOpen = !inChatSearchOpen
-                            if (!inChatSearchOpen) {
-                                inChatSearchQuery = ""
-                                inChatMatchCursor = 0
-                            }
-                        }) {
-                            Icon(
-                                imageVector = if (inChatSearchOpen) Icons.Default.Close else Icons.Default.Search,
-                                contentDescription = strings.searchPlaceholder,
-                                tint = palette.textPrimary
-                            )
-                        }
                         Box {
                             IconButton(onClick = {
                                 haptics.tap()
@@ -615,6 +617,15 @@ fun ChatViewScreen(
                                 onDismissRequest = { showOverflow = false },
                                 modifier = Modifier.background(palette.surfaceElevated)
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.searchInChatAction, color = palette.textPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textPrimary) },
+                                    onClick = {
+                                        haptics.tap()
+                                        showOverflow = false
+                                        inChatSearchOpen = true
+                                    }
+                                )
                                 if (!isGroup && !isSelfChat) {
                                     DropdownMenuItem(
                                         text = { Text(strings.safetyCodeAction, color = palette.textPrimary) },
@@ -770,6 +781,22 @@ fun ChatViewScreen(
                                 )
                             }
                         }
+                        IconButton(
+                            onClick = {
+                                haptics.tick()
+                                inChatSearchOpen = false
+                                inChatSearchQuery = ""
+                                inChatMatchCursor = 0
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.cancelBtn,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -812,7 +839,8 @@ fun ChatViewScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = !isGroup && !isSelfChat && !isVerified && !keyChangedWarning && !isMessageRequest && !isOutgoingRequestPending,
+                    visible = !isGroup && !isSelfChat && !isVerified && !keyChangedWarning &&
+                        !isMessageRequest && !isOutgoingRequestPending && !isVerifyBannerDismissed,
                     enter = expandVertically(tween(220)) + fadeIn(tween(200)),
                     exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
                 ) {
@@ -820,34 +848,50 @@ fun ChatViewScreen(
                         color = palette.connectingSoft,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
                         ) {
-                            Icon(
-                                AppIcons.Shield,
-                                contentDescription = null,
-                                tint = palette.connecting,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = strings.unverifiedContactBannerText,
-                                color = palette.textPrimary,
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
-                                Text(
-                                    text = strings.verifySafetyNumberBtn,
-                                    color = palette.accent,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    AppIcons.Shield,
+                                    contentDescription = null,
+                                    tint = palette.connecting,
+                                    modifier = Modifier.size(17.dp)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.unverifiedContactBannerText,
+                                    color = palette.textPrimary,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = { haptics.tick(); onDismissVerifyBanner() }) {
+                                    Text(
+                                        text = strings.remindMeLaterBtn,
+                                        color = palette.textSecondary,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                                TextButton(onClick = { haptics.tap(); onOpenSafetyCode() }) {
+                                    Text(
+                                        text = strings.verifySafetyNumberBtn,
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -1284,6 +1328,7 @@ fun ChatViewScreen(
                 MessageContextMenuOverlay(
                     message = targetMsg,
                     replyTargetMessage = targetMsg.replyToId?.let { messagesById[it] },
+                    quickReactions = quickReactions,
                     selectedReaction = localReactionEmoji(messages, targetMsg),
                     playbackState = playbackState,
                     nowMs = nowMs,
@@ -1291,6 +1336,10 @@ fun ChatViewScreen(
                     onReact = { emoji ->
                         contextMenuMessage = null
                         onReactMessage(targetMsg, emoji)
+                    },
+                    onCustomizeReactions = {
+                        contextMenuMessage = null
+                        showQuickReactionsSheet = true
                     },
                     onReply = {
                         contextMenuMessage = null
@@ -1510,6 +1559,21 @@ fun ChatViewScreen(
             isDestructive = true
         )
     }
+
+    if (showQuickReactionsSheet) {
+        QuickReactionsEditorSheet(
+            currentReactions = quickReactions,
+            onSave = { updated ->
+                onUpdateQuickReactions(updated)
+                onShowToast(strings.quickReactionsSavedNotice)
+            },
+            onReset = {
+                onResetQuickReactions()
+                onShowToast(strings.quickReactionsSavedNotice)
+            },
+            onDismiss = { showQuickReactionsSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -1606,11 +1670,13 @@ private fun DateHeaderBadge(label: String) {
 private fun MessageContextMenuOverlay(
     message: ChatMessage,
     replyTargetMessage: ChatMessage?,
+    quickReactions: List<String>,
     selectedReaction: String?,
     playbackState: PlaybackState,
     nowMs: Long,
     onDismiss: () -> Unit,
     onReact: (String) -> Unit,
+    onCustomizeReactions: () -> Unit,
     onReply: () -> Unit,
     onCopy: () -> Unit,
     onInfo: () -> Unit,
@@ -1654,11 +1720,13 @@ private fun MessageContextMenuOverlay(
                         )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DEFAULT_QUICK_REACTIONS.forEach { emoji ->
+                        quickReactions.forEach { emoji ->
                             val isSelected = selectedReaction == emoji
                             Box(
                                 modifier = Modifier
@@ -1678,6 +1746,24 @@ private fun MessageContextMenuOverlay(
                             ) {
                                 Text(text = emoji, fontSize = 20.sp)
                             }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(palette.surfaceVariant)
+                                .clickable {
+                                    haptics.tap()
+                                    onCustomizeReactions()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = strings.customizeReactionsAction,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 }

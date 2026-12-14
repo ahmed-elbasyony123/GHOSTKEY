@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostkey.app.data.ChatFolder
+import com.ghostkey.app.data.ChatFolderCodec
 import com.ghostkey.app.data.ChatSummary
 import com.ghostkey.app.data.ContactRequest
 import com.ghostkey.app.net.RelayStatus
@@ -82,7 +85,12 @@ import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private enum class ChatFilterTab { ALL, PRIVATE, GROUPS }
+private sealed interface ChatFolderSelection {
+    data object All : ChatFolderSelection
+    data object Private : ChatFolderSelection
+    data object Groups : ChatFolderSelection
+    data class Custom(val folderId: String) : ChatFolderSelection
+}
 
 /**
  * Telegram-authentic Chats Home:
@@ -98,6 +106,7 @@ fun ChatsListScreen(
     chats: List<ChatSummary>,
     relayStatus: RelayStatus,
     contactRequests: List<ContactRequest> = emptyList(),
+    chatFolders: List<ChatFolder> = emptyList(),
     onSelectChat: (ChatSummary) -> Unit,
     onNewDirectChat: () -> Unit,
     onQuickPairClick: () -> Unit = {},
@@ -111,7 +120,11 @@ fun ChatsListScreen(
     onToggleMuteChats: (Set<String>) -> Unit,
     onToggleArchiveChats: (Set<String>) -> Unit,
     onClearChatsHistory: (Set<String>) -> Unit,
-    onDeleteChats: (Set<String>) -> Unit
+    onDeleteChats: (Set<String>) -> Unit,
+    onCreateFolder: (name: String, chatIds: Set<String>) -> Unit = { _, _ -> },
+    onUpdateFolder: (folderId: String, name: String, chatIds: Set<String>) -> Unit = { _, _, _ -> },
+    onDeleteFolder: (folderId: String) -> Unit = {},
+    onToggleChatsInFolder: (folderId: String, chatIds: Set<String>, include: Boolean) -> Unit = { _, _, _ -> }
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -120,12 +133,17 @@ fun ChatsListScreen(
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var filterTab by remember { mutableStateOf(ChatFilterTab.ALL) }
+    var selectedFolder by remember { mutableStateOf<ChatFolderSelection>(ChatFolderSelection.All) }
     var viewingArchived by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var showSelectionMenu by remember { mutableStateOf(false) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showRequestsSheet by remember { mutableStateOf(false) }
+    var showManageFoldersSheet by remember { mutableStateOf(false) }
+    var editingFolderTarget by remember { mutableStateOf<ChatFolder?>(null) }
+    var showCreateFolderSheet by remember { mutableStateOf(false) }
+    var preselectedFolderChatIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showAddToFolderSheet by remember { mutableStateOf(false) }
 
     val inSelectionMode = selectedIds.isNotEmpty()
 
@@ -145,22 +163,20 @@ fun ChatsListScreen(
     val activeChats = remember(chats) { chats.filterNot { it.isArchived } }
     val hasPrivate = remember(activeChats) { activeChats.any { !it.isGroup } }
     val hasGroups = remember(activeChats) { activeChats.any { it.isGroup } }
-    val showSegmentToggle = !viewingArchived && hasPrivate && hasGroups
+    val showTypeFilters = hasPrivate && hasGroups
+    val showFolderStrip = !viewingArchived && activeChats.isNotEmpty()
 
-    val folderBadges = remember(activeChats) {
-        val allUnread = activeChats.sumOf { it.unreadCount }
-        val privateUnread = activeChats.filter { !it.isGroup }.sumOf { it.unreadCount }
-        val groupUnread = activeChats.filter { it.isGroup }.sumOf { it.unreadCount }
-        mapOf(
-            ChatFilterTab.ALL to allUnread,
-            ChatFilterTab.PRIVATE to privateUnread,
-            ChatFilterTab.GROUPS to groupUnread
-        )
-    }
+    val foldersById = remember(chatFolders) { chatFolders.associateBy { it.id } }
 
-    LaunchedEffect(showSegmentToggle) {
-        if (!showSegmentToggle && filterTab != ChatFilterTab.ALL) {
-            filterTab = ChatFilterTab.ALL
+    LaunchedEffect(showTypeFilters, chatFolders) {
+        when (val cur = selectedFolder) {
+            ChatFolderSelection.Private, ChatFolderSelection.Groups -> {
+                if (!showTypeFilters) selectedFolder = ChatFolderSelection.All
+            }
+            is ChatFolderSelection.Custom -> {
+                if (cur.folderId !in foldersById) selectedFolder = ChatFolderSelection.All
+            }
+            ChatFolderSelection.All -> Unit
         }
     }
 
@@ -171,12 +187,13 @@ fun ChatsListScreen(
     }
 
     val baseList = if (viewingArchived) archivedChats else activeChats
-    val visibleChats = remember(baseList, filterTab, searchQuery, showSegmentToggle) {
+    val visibleChats = remember(baseList, selectedFolder, foldersById, searchQuery, viewingArchived) {
         baseList.filter { chat ->
-            val matchesFilter = if (!showSegmentToggle) true else when (filterTab) {
-                ChatFilterTab.ALL -> true
-                ChatFilterTab.PRIVATE -> !chat.isGroup
-                ChatFilterTab.GROUPS -> chat.isGroup
+            val matchesFilter = if (viewingArchived) true else when (val cur = selectedFolder) {
+                ChatFolderSelection.All -> true
+                ChatFolderSelection.Private -> !chat.isGroup
+                ChatFolderSelection.Groups -> chat.isGroup
+                is ChatFolderSelection.Custom -> chat.chatId in (foldersById[cur.folderId]?.chatIds ?: emptySet())
             }
             val matchesSearch = if (searchQuery.isBlank()) true else {
                 chat.title.contains(searchQuery, ignoreCase = true) ||
@@ -218,6 +235,10 @@ fun ChatsListScreen(
                                 onToggleMuteChats(selectedIds)
                                 selectedIds = emptySet()
                             },
+                            onAddToFolder = {
+                                haptics.tap()
+                                showAddToFolderSheet = true
+                            },
                             onArchive = {
                                 haptics.tick()
                                 onToggleArchiveChats(selectedIds)
@@ -258,20 +279,32 @@ fun ChatsListScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = showSegmentToggle && !inSelectionMode && !searchActive,
+                    visible = showFolderStrip && !inSelectionMode && !searchActive,
                     enter = expandVertically(tween(200)) + fadeIn(tween(180)),
                     exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
                 ) {
-                    SegmentedPillToggle(
-                        options = listOf(
-                            ChatFilterTab.ALL to strings.segmentAll,
-                            ChatFilterTab.PRIVATE to strings.segmentPrivate,
-                            ChatFilterTab.GROUPS to strings.segmentGroup
-                        ),
-                        selected = filterTab,
-                        onSelect = { filterTab = it },
-                        badgeCounts = folderBadges,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    ChatFoldersStrip(
+                        activeChats = activeChats,
+                        showTypeFilters = showTypeFilters,
+                        chatFolders = chatFolders,
+                        selected = selectedFolder,
+                        onSelect = {
+                            haptics.tick()
+                            selectedFolder = it
+                        },
+                        onLongPressFolder = { folder ->
+                            haptics.heavy()
+                            editingFolderTarget = folder
+                        },
+                        onManageFolders = {
+                            haptics.tap()
+                            if (chatFolders.isEmpty()) {
+                                preselectedFolderChatIds = emptySet()
+                                showCreateFolderSheet = true
+                            } else {
+                                showManageFoldersSheet = true
+                            }
+                        }
                     )
                 }
 
@@ -567,6 +600,218 @@ fun ChatsListScreen(
             onDismiss = { showRequestsSheet = false }
         )
     }
+
+    if (showManageFoldersSheet) {
+        ManageChatFoldersSheet(
+            folders = chatFolders,
+            onCreateNew = {
+                showManageFoldersSheet = false
+                preselectedFolderChatIds = emptySet()
+                showCreateFolderSheet = true
+            },
+            onEditFolder = { folder ->
+                showManageFoldersSheet = false
+                editingFolderTarget = folder
+            },
+            onDeleteFolder = { folderId ->
+                onDeleteFolder(folderId)
+            },
+            onDismiss = { showManageFoldersSheet = false }
+        )
+    }
+
+    if (showCreateFolderSheet) {
+        ChatFolderEditorSheet(
+            existingFolder = null,
+            allChats = activeChats,
+            initialSelectedIds = preselectedFolderChatIds,
+            onSave = { name, chatIds ->
+                onCreateFolder(name, chatIds)
+                preselectedFolderChatIds = emptySet()
+                selectedIds = emptySet()
+            },
+            onDismiss = {
+                showCreateFolderSheet = false
+                preselectedFolderChatIds = emptySet()
+            }
+        )
+    }
+
+    editingFolderTarget?.let { target ->
+        ChatFolderEditorSheet(
+            existingFolder = target,
+            allChats = activeChats,
+            onSave = { name, chatIds ->
+                onUpdateFolder(target.id, name, chatIds)
+            },
+            onDelete = {
+                onDeleteFolder(target.id)
+            },
+            onDismiss = { editingFolderTarget = null }
+        )
+    }
+
+    if (showAddToFolderSheet && selectedIds.isNotEmpty()) {
+        AddToFolderSheet(
+            folders = chatFolders,
+            selectedChatIds = selectedIds,
+            onToggleFolder = { folderId, include ->
+                onToggleChatsInFolder(folderId, selectedIds, include)
+                showAddToFolderSheet = false
+                selectedIds = emptySet()
+            },
+            onCreateFolderWithSelected = {
+                showAddToFolderSheet = false
+                preselectedFolderChatIds = selectedIds
+                showCreateFolderSheet = true
+            },
+            onDismiss = { showAddToFolderSheet = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatFoldersStrip(
+    activeChats: List<ChatSummary>,
+    showTypeFilters: Boolean,
+    chatFolders: List<ChatFolder>,
+    selected: ChatFolderSelection,
+    onSelect: (ChatFolderSelection) -> Unit,
+    onLongPressFolder: (ChatFolder) -> Unit,
+    onManageFolders: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+
+    val allUnread = remember(activeChats) { activeChats.sumOf { it.unreadCount } }
+    val privateUnread = remember(activeChats) { activeChats.filter { !it.isGroup }.sumOf { it.unreadCount } }
+    val groupUnread = remember(activeChats) { activeChats.filter { it.isGroup }.sumOf { it.unreadCount } }
+    val unreadByChatId = remember(activeChats) { activeChats.associate { it.chatId to it.unreadCount } }
+
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        item(key = "folder_all") {
+            FolderTabPill(
+                label = strings.segmentAll,
+                unreadCount = allUnread,
+                isSelected = selected == ChatFolderSelection.All,
+                onClick = { onSelect(ChatFolderSelection.All) }
+            )
+        }
+        if (showTypeFilters) {
+            item(key = "folder_private") {
+                FolderTabPill(
+                    label = strings.segmentPrivate,
+                    unreadCount = privateUnread,
+                    isSelected = selected == ChatFolderSelection.Private,
+                    onClick = { onSelect(ChatFolderSelection.Private) }
+                )
+            }
+            item(key = "folder_groups") {
+                FolderTabPill(
+                    label = strings.segmentGroup,
+                    unreadCount = groupUnread,
+                    isSelected = selected == ChatFolderSelection.Groups,
+                    onClick = { onSelect(ChatFolderSelection.Groups) }
+                )
+            }
+        }
+        items(chatFolders, key = { "custom_${it.id}" }) { folder ->
+            val folderUnread = folder.chatIds.sumOf { unreadByChatId[it] ?: 0 }
+            FolderTabPill(
+                label = folder.name,
+                unreadCount = folderUnread,
+                isSelected = selected == ChatFolderSelection.Custom(folder.id),
+                onClick = { onSelect(ChatFolderSelection.Custom(folder.id)) },
+                onLongClick = { onLongPressFolder(folder) }
+            )
+        }
+        if (chatFolders.size < ChatFolderCodec.MAX_CHAT_FOLDERS || chatFolders.isNotEmpty()) {
+            item(key = "folder_manage_btn") {
+                Surface(
+                    onClick = onManageFolders,
+                    shape = CircleShape,
+                    color = palette.surfaceVariant,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (chatFolders.isEmpty()) Icons.Default.Add else ExtraIcons.Folder,
+                            contentDescription = strings.chatFoldersManageAction,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FolderTabPill(
+    label: String,
+    unreadCount: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val palette = GhostTheme.colors
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) palette.accent else palette.surfaceVariant,
+        animationSpec = tween(180),
+        label = "FolderTabBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) palette.accentText else palette.textSecondary,
+        animationSpec = tween(180),
+        label = "FolderTabFg"
+    )
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(bgColor)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (unreadCount > 0) {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) palette.accentText.copy(alpha = 0.22f) else palette.accent)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                    color = if (isSelected) palette.accentText else palette.accentText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -727,6 +972,7 @@ private fun SelectionTopBar(
     onClearSelection: () -> Unit,
     onPin: () -> Unit,
     onMute: () -> Unit,
+    onAddToFolder: () -> Unit,
     onArchive: () -> Unit,
     onClearHistory: () -> Unit,
     onDelete: () -> Unit,
@@ -759,6 +1005,9 @@ private fun SelectionTopBar(
         }
         IconButton(onClick = onMute) {
             Icon(ExtraIcons.NotificationsOff, contentDescription = strings.muteAction, tint = palette.textPrimary)
+        }
+        IconButton(onClick = onAddToFolder) {
+            Icon(ExtraIcons.Folder, contentDescription = strings.chatFoldersAddToFolderAction, tint = palette.textPrimary)
         }
         IconButton(onClick = onArchive) {
             Icon(ExtraIcons.Archive, contentDescription = strings.archiveAction, tint = palette.textPrimary)
