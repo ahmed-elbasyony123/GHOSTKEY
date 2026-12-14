@@ -57,6 +57,22 @@ const ROWS: CompareRow[] = [
     whatsapp: { state: "partial", noteAr: "Signal Protocol", noteEn: "Signal Proto" },
   },
   {
+    labelAr: "وسائط RAM المحمية (منع الحفظ افتراضياً) و Fail-Closed DNS/DoH",
+    labelEn: "Protected RAM-Only Media (No-Save Default) & Fail-Closed DNS/DoH",
+    ghostkey: { state: "yes", noteAr: "RAM-Only + DoH", noteEn: "RAM-Only + DoH" },
+    signal: { state: "no" },
+    telegram: { state: "no" },
+    whatsapp: { state: "no" },
+  },
+  {
+    labelAr: "خصوصية الصورة الشخصية للموثّقين فقط ومشاركة Share Target آمنة",
+    labelEn: "Verified-Only Profile Photo Privacy & Safe Share Target",
+    ghostkey: { state: "yes" },
+    signal: { state: "partial", noteAr: "خيارات محدودة", noteEn: "Basic controls" },
+    telegram: { state: "partial", noteAr: "خيارات محدودة", noteEn: "Basic controls" },
+    whatsapp: { state: "partial", noteAr: "خيارات محدودة", noteEn: "Basic controls" },
+  },
+  {
     labelAr: "Panic Wipe و Duress PIN للمسح الفوري",
     labelEn: "Panic Wipe & Silent Duress PIN",
     ghostkey: { state: "yes" },

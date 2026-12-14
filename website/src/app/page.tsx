@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   Flame,
+  Globe,
   Info,
   KeyRound,
   Lock,
@@ -39,6 +40,7 @@ const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
   physical: Flame,
   mesh: Bluetooth,
   media: Mic,
+  webclient: Globe,
 };
 
 export default function HomePage() {
@@ -184,8 +186,8 @@ export default function HomePage() {
           </h2>
           <p className="text-sm text-muted">
             {isAr
-              ? "جرّب المحادثة المشفّرة عبر Tor، ربط Quick Pair بدون رقم هاتف، وشبكة Mesh دون إنترنت مباشرة من هنا."
-              : "Interact with embedded Arti Tor chat, phone-free Quick Pair, and off-grid Mesh networking right here."}
+              ? "جرّب المحادثة المشفّرة بوسائط RAM المحمية والمشاركة المباشرة، ربط Quick Pair بدون رقم هاتف، وشبكة Mesh وGhost Relay بـ Arti المدمج."
+              : "Interact with RAM-protected Arti Tor chat & direct Share Target, phone-free Quick Pair, Off-Grid Mesh, and Embedded Arti Ghost Relay."}
           </p>
         </RevealBlock>
 

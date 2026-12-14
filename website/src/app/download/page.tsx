@@ -30,6 +30,8 @@ interface AbiAssetLink {
   name: string;
   url: string;
   sizeMb: string;
+  appLabel: string;
+  abiLabel: string;
 }
 
 interface ReleaseData {
@@ -144,11 +146,27 @@ export default function DownloadPage() {
               (lower.includes("armeabi-v7a") || lower.includes("x86_64") || lower.includes("-x86.apk"))
             );
           })
-          .map((a) => ({
-            name: a.name,
-            url: sanitizeSafeReleaseAssetUrl(a.browser_download_url),
-            sizeMb: `${(a.size / (1024 * 1024)).toFixed(1)} MB`,
-          }));
+          .map((a) => {
+            const lower = a.name.toLowerCase();
+            const appLabel = lower.includes("relay") ? "Ghost Relay" : "GhostKey";
+            const abiLabel = lower.includes("armeabi-v7a")
+              ? "armeabi-v7a"
+              : lower.includes("x86_64")
+                ? "x86_64"
+                : "x86";
+            return {
+              name: a.name,
+              url: sanitizeSafeReleaseAssetUrl(a.browser_download_url),
+              sizeMb: `${(a.size / (1024 * 1024)).toFixed(1)} MB`,
+              appLabel,
+              abiLabel,
+            };
+          })
+          .sort((a, b) => {
+            if (a.appLabel !== b.appLabel) return a.appLabel === "GhostKey" ? -1 : 1;
+            const order = ["armeabi-v7a", "x86_64", "x86"];
+            return order.indexOf(a.abiLabel) - order.indexOf(b.abiLabel);
+          });
         setRelease({
           tag: json.tag_name || "latest",
           publishedAt: json.published_at
@@ -444,7 +462,24 @@ export default function DownloadPage() {
                   rel="noopener noreferrer"
                   className="flex items-center justify-between gap-3 rounded-2xl bg-bg border border-border hover:border-accent px-4 py-3 transition-colors"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          item.appLabel === "Ghost Relay"
+                            ? "bg-ok/15 text-ok"
+                            : "bg-accent-soft text-accent"
+                        }`}
+                      >
+                        {item.appLabel}
+                      </span>
+                      <span
+                        dir="ltr"
+                        className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-surface border border-border text-muted"
+                      >
+                        {item.abiLabel}
+                      </span>
+                    </div>
                     <div dir="ltr" className="font-mono text-xs font-bold text-text truncate">
                       {item.name}
                     </div>

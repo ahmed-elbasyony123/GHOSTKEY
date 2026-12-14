@@ -61,6 +61,7 @@ export function AppShowcase() {
   const [copiedPair, setCopiedPair] = useState(false);
   const [activeMeshPeer, setActiveMeshPeer] = useState<"ble" | "p2p" | "lan">("ble");
   const [ghostRelayRunning, setGhostRelayRunning] = useState(true);
+  const [relayProMode, setRelayProMode] = useState(false);
   const [copiedRelayAddr, setCopiedRelayAddr] = useState(false);
 
   const tabs: Array<{
@@ -74,12 +75,12 @@ export function AppShowcase() {
     {
       id: "chat",
       icon: MessageSquareLock,
-      titleAr: "تراسل مشفّر عبر Arti Tor + تحصين Anti-Replay",
-      titleEn: "Arti Tor E2EE Chat + Anti-Replay",
+      titleAr: "تراسل Arti Tor + وسائط RAM والمشاركة المباشرة",
+      titleEn: "Arti Tor Chat + RAM Media & Share Target",
       descAr:
-        "محادثات OpenPGP (Ed25519/X25519) عبر 3 قفزات Tor مع عدادات seq ضد إعادة البث، إيصالات E2EE موقّعة، تنبيه تغيّر المفاتيح، وتبديل احتياطي للخوادم.",
+        "محادثات OpenPGP عبر Arti (Fail-Closed DoH وKeep-Alive) مع وسائط محمية في RAM، مشاركة أندرويد مباشرة، رسائل مجدولة ومجلدات محادثات.",
       descEn:
-        "OpenPGP (Ed25519/X25519) over 3-hop Arti Tor with monotonic seq anti-replay, signed E2EE receipts, key-change alerts, and split/backup relay failover.",
+        "OpenPGP over Arti Tor (Fail-Closed DoH & Keep-Alive) with RAM-only protected media, direct Android Share Target, scheduled send, and chat folders.",
     },
     {
       id: "pair",
@@ -104,12 +105,12 @@ export function AppShowcase() {
     {
       id: "relay",
       icon: Server,
-      titleAr: "Ghost Relay — خادم .onion بلا VPS",
-      titleEn: "Ghost Relay — Zero-VPS Companion App",
+      titleAr: "Ghost Relay — Arti مدمج وأوضاع Simple/Pro",
+      titleEn: "Ghost Relay — Embedded Arti & Simple/Pro Modes",
       descAr:
-        "حوّل أي هاتف أندرويد احتياطي إلى خادم Tor v3 أعمى في الذاكرة فقط مع قياس صفري للمحتوى، أو انشر خادمك بـ Docker Compose وامسح QR.",
+        "حوّل أي هاتف أندرويد إلى خادم Tor v3 أعمى في RAM فقط عبر libarti_relay.so مع وضع Simple (تشغيل + جدولة) أو Pro (WakeLock + عميل ويب اختياري).",
       descEn:
-        "Turn any spare Android phone into a RAM-only Tor v3 blind relay with zero-inspection telemetry — or deploy with Docker Compose and scan the startup QR.",
+        "Turn any Android phone into a RAM-only Tor v3 blind relay via libarti_relay.so with Simple Mode (Start/Stop + Schedule) or Pro Mode (WakeLock + opt-in Web UI).",
     },
   ];
 
@@ -431,9 +432,18 @@ export function AppShowcase() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="leading-tight">
-                      <div className="text-xs font-extrabold text-white">Ghost Relay</div>
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <span>Ghost Relay</span>
+                        <button
+                          type="button"
+                          onClick={() => setRelayProMode((v) => !v)}
+                          className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-mono text-sky-200 hover:bg-white/20 transition-colors"
+                        >
+                          {relayProMode ? "PRO" : "SIMPLE"}
+                        </button>
+                      </div>
                       <div dir="ltr" className="text-[9px] font-mono text-[#22B2F5]">
-                        TOR V3 BLIND RELAY · 127.0.0.1
+                        EMBEDDED ARTI V3 · 127.0.0.1
                       </div>
                     </div>
                     <button
@@ -490,9 +500,15 @@ export function AppShowcase() {
                   {/* Zero-Inspection Aggregate Telemetry */}
                   <div dir="ltr" className="grid grid-cols-2 gap-2 font-mono text-[9px]">
                     <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
-                      <div className="text-sky-200/60">TOR STATE</div>
+                      <div className="text-sky-200/60">
+                        {relayProMode ? "ARTI + WEB UI" : "BATTERY / SCHED"}
+                      </div>
                       <div className="text-ok font-bold mt-0.5">
-                        {ghostRelayRunning ? "Onion Published" : "Stopped (0x0)"}
+                        {relayProMode
+                          ? "Arti v3 · Web OFF"
+                          : ghostRelayRunning
+                            ? "Unrestricted · 08:00"
+                            : "Stopped (0x0)"}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
@@ -585,91 +601,6 @@ export function AppShowcase() {
                         </button>
                       );
                     })}
-                  </div>
-                </motion.div>
-              )}
-
-              {screen === "relay" && (
-                <motion.div
-                  key="screen-relay"
-                  initial={{ opacity: 0, x: 14 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -14 }}
-                  transition={{ duration: 0.22 }}
-                  className="flex-1 flex flex-col justify-between p-4 bg-[#08131E] text-white space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="leading-tight">
-                      <div className="text-xs font-extrabold text-white">Ghost Relay</div>
-                      <div dir="ltr" className="text-[9px] font-mono text-[#22B2F5]">
-                        TOR V3 BLIND RELAY · 127.0.0.1
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setGhostRelayRunning((v) => !v)}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${
-                        ghostRelayRunning
-                          ? "bg-ok/20 text-ok border border-ok/40"
-                          : "bg-danger/20 text-danger border border-danger/40"
-                      }`}
-                    >
-                      {ghostRelayRunning ? (isAr ? "إيقاف" : "STOP") : isAr ? "تشغيل" : "START"}
-                    </button>
-                  </div>
-
-                  {/* Private .onion QR & Address */}
-                  <div className="rounded-2xl bg-[#0F1E30] border border-[#22B2F5]/30 p-3.5 text-center space-y-2.5">
-                    <div className="mx-auto w-20 h-20 rounded-xl bg-white p-1.5 flex items-center justify-center">
-                      <QrCode className="w-16 h-16 text-[#08131E]" />
-                    </div>
-                    <div
-                      dir="ltr"
-                      className="rounded-lg bg-[#08131E] border border-[#253444] px-2 py-1.5 font-mono text-[9px] text-sky-300 truncate"
-                    >
-                      {ghostRelayRunning
-                        ? "http://vww6ybal4bd7sz...copnpyyd.onion"
-                        : isAr
-                          ? "تم إيقاف الخدمة ومسح RAM"
-                          : "Service Stopped · RAM Wiped"}
-                    </div>
-                    <div dir="ltr" className="grid grid-cols-3 gap-1.5 text-[10px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCopiedRelayAddr(true);
-                          setTimeout(() => setCopiedRelayAddr(false), 1400);
-                        }}
-                        className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#16293E] text-sky-200 hover:bg-[#1D3550]"
-                      >
-                        {copiedRelayAddr ? <Check className="w-3 h-3 text-ok" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedRelayAddr ? "OK" : "Copy"}</span>
-                      </button>
-                      <span className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-accent text-white">
-                        <Send className="w-3 h-3" />
-                        <span>Send</span>
-                      </span>
-                      <span className="inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#16293E] text-sky-200">
-                        <Share2 className="w-3 h-3" />
-                        <span>Share</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Zero-Inspection Aggregate Telemetry */}
-                  <div dir="ltr" className="grid grid-cols-2 gap-2 font-mono text-[9px]">
-                    <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
-                      <div className="text-sky-200/60">TOR STATE</div>
-                      <div className="text-ok font-bold mt-0.5">
-                        {ghostRelayRunning ? "Onion Published" : "Stopped (0x0)"}
-                      </div>
-                    </div>
-                    <div className="rounded-xl bg-[#0D1B2A] border border-white/10 p-2">
-                      <div className="text-sky-200/60">RAM QUEUE</div>
-                      <div className="text-[#F5A623] font-bold mt-0.5">
-                        {ghostRelayRunning ? "12 msgs · 1.4/64 MB" : "0 msgs · 0/64 MB"}
-                      </div>
-                    </div>
                   </div>
                 </motion.div>
               )}
