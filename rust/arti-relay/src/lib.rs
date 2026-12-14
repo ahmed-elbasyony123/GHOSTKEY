@@ -13,7 +13,7 @@ use safelog::DisplayRedacted;
 use tokio::net::TcpStream;
 use tokio::sync::{oneshot, Semaphore};
 use tokio_util::compat::FuturesAsyncReadCompatExt;
-use tor_cell::relaycell::msg::{Connected, End};
+use tor_cell::relaycell::msg::{Connected, End, EndReason};
 use tor_hsservice::handle_rend_requests;
 use tor_hsservice::StreamRequest;
 use tor_proto::stream::IncomingStreamRequest;
@@ -125,10 +125,12 @@ fn update_hs_status(state: &tor_hsservice::status::State) {
 async fn handle_hs_stream(stream_req: StreamRequest, target_port: u16) {
     let allowed = matches!(
         stream_req.request(),
-        IncomingStreamRequest::Begin(begin) if begin.port() == 80 || begin.port() == 443
+        IncomingStreamRequest::Begin(begin) if begin.port() == 80
     );
     if !allowed {
-        let _ = stream_req.reject(End::new_misc()).await;
+        let _ = stream_req
+            .reject(End::new_with_reason(EndReason::CONNECTREFUSED))
+            .await;
         return;
     }
 
