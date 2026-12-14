@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,10 +47,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
+import com.ghostkey.app.util.MediaExporter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,15 +66,21 @@ internal sealed interface InAppDocument {
     val filename: String
     val mimeType: String
     val bytes: ByteArray
+    val allowSave: Boolean
 
-    data class Pdf(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
-    data class TextDoc(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
-    data class Pptx(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
-    data class Docx(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
-    data class BinaryFile(override val filename: String, override val mimeType: String, override val bytes: ByteArray) : InAppDocument
+    data class Pdf(override val filename: String, override val mimeType: String, override val bytes: ByteArray, override val allowSave: Boolean = false) : InAppDocument
+    data class TextDoc(override val filename: String, override val mimeType: String, override val bytes: ByteArray, override val allowSave: Boolean = false) : InAppDocument
+    data class Pptx(override val filename: String, override val mimeType: String, override val bytes: ByteArray, override val allowSave: Boolean = false) : InAppDocument
+    data class Docx(override val filename: String, override val mimeType: String, override val bytes: ByteArray, override val allowSave: Boolean = false) : InAppDocument
+    data class BinaryFile(override val filename: String, override val mimeType: String, override val bytes: ByteArray, override val allowSave: Boolean = false) : InAppDocument
 }
 
-internal fun resolveInAppDocument(filename: String, mimeType: String, bytes: ByteArray?): InAppDocument? {
+internal fun resolveInAppDocument(
+    filename: String,
+    mimeType: String,
+    bytes: ByteArray?,
+    allowSave: Boolean = false
+): InAppDocument? {
     if (bytes == null || bytes.isEmpty()) return null
     val lowerName = filename.lowercase()
     val lowerMime = mimeType.lowercase()
@@ -79,27 +89,29 @@ internal fun resolveInAppDocument(filename: String, mimeType: String, bytes: Byt
     if (lowerMime == "application/pdf" || lowerName.endsWith(".pdf") ||
         (bytes.size >= 4 && bytes[0] == '%'.code.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'D'.code.toByte() && bytes[3] == 'F'.code.toByte())
     ) {
-        return InAppDocument.Pdf(filename, "application/pdf", bytes)
+        return InAppDocument.Pdf(filename, "application/pdf", bytes, allowSave = allowSave)
     }
     if (lowerName.endsWith(".pptx") || lowerMime.contains("presentationml")) {
         return InAppDocument.Pptx(
             filename,
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            bytes
+            bytes,
+            allowSave = allowSave
         )
     }
     if (lowerName.endsWith(".docx") || lowerMime.contains("wordprocessingml")) {
         return InAppDocument.Docx(
             filename,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            bytes
+            bytes,
+            allowSave = allowSave
         )
     }
     val textExtensions = listOf(".txt", ".md", ".json", ".log", ".csv", ".xml", ".asc", ".pgp", ".key", ".kt", ".java", ".py", ".js", ".ts", ".html", ".css", ".yaml", ".yml", ".ini")
     if (lowerMime.startsWith("text/") || lowerMime == "application/json" || textExtensions.any { lowerName.endsWith(it) }) {
-        return InAppDocument.TextDoc(filename, effectiveMime, bytes)
+        return InAppDocument.TextDoc(filename, effectiveMime, bytes, allowSave = allowSave)
     }
-    return InAppDocument.BinaryFile(filename, effectiveMime, bytes)
+    return InAppDocument.BinaryFile(filename, effectiveMime, bytes, allowSave = allowSave)
 }
 
 private fun guessMimeFromName(lowerName: String): String = when {
@@ -124,10 +136,13 @@ private fun guessMimeFromName(lowerName: String): String = when {
 internal fun InAppDocumentViewerOverlay(
     document: InAppDocument,
     onCopyText: (String, String) -> Unit,
+    onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptics = rememberGhostHaptics()
     val isRtl = GhostTheme.isRtl
 
@@ -188,6 +203,43 @@ internal fun InAppDocumentViewerOverlay(
                 }) {
                     Icon(AppIcons.ContentCopy, contentDescription = strings.copyAction, tint = palette.accent)
                 }
+            }
+            if (document.allowSave) {
+                IconButton(onClick = {
+                    haptics.confirm()
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            MediaExporter.saveToDevice(context, document.bytes, document.filename, document.mimeType)
+                        }
+                        if (res.isSuccess) {
+                            onShowToast(strings.mediaSavedNotice, false)
+                        } else {
+                            onShowToast(strings.mediaSaveFailedNotice, true)
+                        }
+                    }
+                }) {
+                    Icon(ExtraIcons.Download, contentDescription = strings.mediaSaveBtn, tint = palette.accent)
+                }
+                IconButton(onClick = {
+                    haptics.tap()
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            MediaExporter.shareExternally(context, document.bytes, document.filename, document.mimeType)
+                        }
+                        if (res.isFailure) {
+                            onShowToast(strings.mediaSaveFailedNotice, true)
+                        }
+                    }
+                }) {
+                    Icon(Icons.Default.Share, contentDescription = strings.mediaShareBtn, tint = palette.textPrimary)
+                }
+            } else {
+                Icon(
+                    imageVector = AppIcons.Shield,
+                    contentDescription = strings.mediaProtectedRamOnlyChip,
+                    tint = palette.connected,
+                    modifier = Modifier.padding(end = 8.dp).size(18.dp)
+                )
             }
         }
         HorizontalDivider(color = palette.divider, thickness = 0.5.dp)

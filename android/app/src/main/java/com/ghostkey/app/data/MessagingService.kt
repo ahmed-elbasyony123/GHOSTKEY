@@ -157,11 +157,15 @@ internal class MessagingService(
                     val filename = wire.filename ?: "attachment"
                     val raw = runCatching { WireFormat.decodeMediaData(wire) }.getOrDefault(ByteArray(0))
                     when {
-                        mimeType.startsWith("image/") -> MessageContent.ImageMedia(mimeType, filename, raw)
-                        mimeType.startsWith("audio/") -> MessageContent.AudioNote(
-                            mimeType, filename, raw, MediaSanitizer.extractAudioDurationMs(raw)
+                        mimeType.startsWith("image/") -> MessageContent.ImageMedia(
+                            mimeType, filename, raw, allowSave = wire.allowSave
                         )
-                        else -> MessageContent.FileMedia(mimeType, filename, raw.size, raw)
+                        mimeType.startsWith("audio/") -> MessageContent.AudioNote(
+                            mimeType, filename, raw, MediaSanitizer.extractAudioDurationMs(raw), allowSave = wire.allowSave
+                        )
+                        else -> MessageContent.FileMedia(
+                            mimeType, filename, raw.size, raw, allowSave = wire.allowSave
+                        )
                     }
                 }
                 else -> MessageContent.Text(wire.text ?: String(rawPlainBytes, Charsets.UTF_8))
@@ -574,7 +578,7 @@ internal class MessagingService(
             }
             val isPolicyOnlyUpdate = wire?.isProfileUpdate == true &&
                 wire.contactPolicy != null && wire.profileAlias == null &&
-                wire.avatarHash == null && wire.avatarBase64 == null
+                wire.avatarHash == null && wire.avatarBase64 == null && !wire.avatarCleared
             if (isPolicyOnlyUpdate) {
                 _messages.update { list -> list.filterNot { it.id == msg.id } }
                 ackRecord(msg.id, dropId, fromRelay)
@@ -725,7 +729,9 @@ internal class MessagingService(
             }
             is MessageContent.ProfileUpdate -> {
                 if (verifiedContactDrop != null) {
-                    onProfileUpdated(verifiedContactDrop, content.alias, wire?.avatarBase64, content.avatarHash)
+                    val nextAvatarB64 = if (wire?.avatarCleared == true) "" else wire?.avatarBase64
+                    val nextAvatarHash = if (wire?.avatarCleared == true) "" else content.avatarHash
+                    onProfileUpdated(verifiedContactDrop, content.alias, nextAvatarB64, nextAvatarHash)
                 }
             }
             is MessageContent.GroupControl -> {
@@ -877,7 +883,8 @@ internal class MessagingService(
         target: ChatTarget,
         uri: Uri,
         myKeys: PgpKeyPairArmored,
-        userAlias: String
+        userAlias: String,
+        allowSave: Boolean = false
     ): Result<DeliveryState> {
         val temporaryFile = uri.takeIf { it.scheme == "file" }?.path?.let(::File)
         val loaded = withContext(Dispatchers.IO) {
@@ -910,7 +917,7 @@ internal class MessagingService(
             val groupId = (target as? ChatTarget.Group)?.group?.id
             val seqScope = groupId?.let { "group:$it" } ?: target.recipientDropId()
             val msgId = WireFormat.randomHex16()
-            val prepared = prepareOutgoingMedia(origMime, origName, origBytes)
+            val prepared = prepareOutgoingMedia(origMime, origName, origBytes, allowSave)
                 .getOrElse { return@withContext Result.failure(it) }
             val payload = WireFormat.buildMedia(
                 mimeType = prepared.mimeType,
@@ -921,13 +928,19 @@ internal class MessagingService(
                 ttlSeconds = ttl,
                 msgId = msgId,
                 recipientDropId = target.recipientDropId(),
-                seq = nextSeq(seqScope)
+                seq = nextSeq(seqScope),
+                allowSave = allowSave
             )
             sendBuiltPayload(target, payload, prepared.content, myKeys, userAlias, msgId, ttlSeconds = ttl)
         }
     }
 
-    private fun prepareOutgoingMedia(origMime: String, origName: String, origBytes: ByteArray): Result<PreparedMedia> {
+    private fun prepareOutgoingMedia(
+        origMime: String,
+        origName: String,
+        origBytes: ByteArray,
+        allowSave: Boolean = false
+    ): Result<PreparedMedia> {
         val detectedImgMime = if (origMime.isBlank() || origMime == "application/octet-stream") {
             MediaSanitizer.detectImageMimeType(origBytes)
         } else {
@@ -947,7 +960,14 @@ internal class MessagingService(
                             sanitized.mimeType,
                             safeName,
                             sanitized.bytes,
-                            MessageContent.ImageMedia(sanitized.mimeType, safeName, sanitized.bytes, sanitized.width, sanitized.height)
+                            MessageContent.ImageMedia(
+                                sanitized.mimeType,
+                                safeName,
+                                sanitized.bytes,
+                                sanitized.width,
+                                sanitized.height,
+                                allowSave = allowSave
+                            )
                         )
                     )
                 }
@@ -958,15 +978,36 @@ internal class MessagingService(
                     ?: if (effectiveMime.contains("mp4") || effectiveMime.contains("m4a")) "m4a" else "ogg"
                 val safeName = "voice.$ext"
                 val duration = MediaSanitizer.extractAudioDurationMs(origBytes)
-                Result.success(PreparedMedia(effectiveMime, safeName, origBytes, MessageContent.AudioNote(effectiveMime, safeName, origBytes, duration)))
+                Result.success(
+                    PreparedMedia(
+                        effectiveMime,
+                        safeName,
+                        origBytes,
+                        MessageContent.AudioNote(effectiveMime, safeName, origBytes, duration, allowSave = allowSave)
+                    )
+                )
             }
             effectiveMime.startsWith("video/") -> {
                 val ext = origName.substringAfterLast('.', "").lowercase()
                     .takeIf { it in setOf("mp4", "mov", "webm", "mkv", "3gp") } ?: "mp4"
                 val safeName = "video.$ext"
-                Result.success(PreparedMedia(effectiveMime, safeName, origBytes, MessageContent.FileMedia(effectiveMime, safeName, origBytes.size, origBytes)))
+                Result.success(
+                    PreparedMedia(
+                        effectiveMime,
+                        safeName,
+                        origBytes,
+                        MessageContent.FileMedia(effectiveMime, safeName, origBytes.size, origBytes, allowSave = allowSave)
+                    )
+                )
             }
-            else -> Result.success(PreparedMedia(effectiveMime, origName, origBytes, MessageContent.FileMedia(effectiveMime, origName, origBytes.size, origBytes)))
+            else -> Result.success(
+                PreparedMedia(
+                    effectiveMime,
+                    origName,
+                    origBytes,
+                    MessageContent.FileMedia(effectiveMime, origName, origBytes.size, origBytes, allowSave = allowSave)
+                )
+            )
         }
     }
 
@@ -974,7 +1015,8 @@ internal class MessagingService(
         target: ChatTarget,
         result: AudioRecordResult,
         myKeys: PgpKeyPairArmored,
-        userAlias: String
+        userAlias: String,
+        allowSave: Boolean = false
     ): Result<DeliveryState> = withContext(Dispatchers.Default) {
         val ttl = (target as? ChatTarget.Direct)?.contact?.disappearingTtlSeconds
         val groupId = (target as? ChatTarget.Group)?.group?.id
@@ -990,12 +1032,13 @@ internal class MessagingService(
             ttlSeconds = ttl,
             msgId = msgId,
             recipientDropId = target.recipientDropId(),
-            seq = nextSeq(seqScope)
+            seq = nextSeq(seqScope),
+            allowSave = allowSave
         )
         sendBuiltPayload(
             target,
             payload,
-            MessageContent.AudioNote(result.mimeType, safeName, result.bytes, result.durationMs),
+            MessageContent.AudioNote(result.mimeType, safeName, result.bytes, result.durationMs, allowSave = allowSave),
             myKeys,
             userAlias,
             msgId,

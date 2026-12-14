@@ -348,6 +348,7 @@ fun MessageBubble(
                                     mimeType = content.mimeType,
                                     sizeBytes = content.sizeBytes,
                                     isOutgoing = isOut,
+                                    isProtectedRamOnly = !isOut && !content.allowSave,
                                     onClick = if (isInteractive) {
                                         {
                                             haptics.tap()
@@ -931,6 +932,23 @@ private fun AsyncImageBubbleContent(
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
             )
+        }
+        if (!isOut && !content.allowSave) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(4.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Shield,
+                    contentDescription = GhostTheme.strings.mediaProtectedRamOnlyChip,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
         }
     }
 }
@@ -1542,6 +1560,7 @@ private fun FileAttachmentChip(
     mimeType: String,
     sizeBytes: Int,
     isOutgoing: Boolean,
+    isProtectedRamOnly: Boolean = false,
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -1598,6 +1617,15 @@ private fun FileAttachmentChip(
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (isProtectedRamOnly) {
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = AppIcons.Shield,
+                contentDescription = strings.mediaProtectedRamOnlyChip,
+                tint = palette.connected,
+                modifier = Modifier.size(14.dp)
             )
         }
     }

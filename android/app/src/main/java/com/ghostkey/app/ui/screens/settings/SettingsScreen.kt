@@ -43,6 +43,8 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.data.AvatarPrivacyConfig
+import com.ghostkey.app.data.Contact
 import com.ghostkey.app.net.ArtiTorManager
 import com.ghostkey.app.net.ArtiTorState
 import com.ghostkey.app.net.RelayInfo
@@ -100,12 +102,17 @@ fun SettingsScreen(
     relayErrorDetail: String?,
     relayFailureCategory: String? = null,
     artiState: ArtiTorState = ArtiTorManager.state.value,
+    persistScheduledMessages: Boolean = false,
+    avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig(),
+    contacts: List<Contact> = emptyList(),
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onToggleAllowContactRequests: (Boolean) -> Unit = {},
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit = {},
     onToggleScrambleKeypad: (Boolean) -> Unit = {},
     onToggleBiometricUnlock: (Boolean) -> Unit = {},
+    onTogglePersistScheduledMessages: (Boolean) -> Unit = {},
+    onUpdateAvatarPrivacy: (AvatarPrivacyConfig) -> Unit = {},
     onBackupRelayUrlChange: (String) -> Unit = {},
     onToggleSplitRouting: (Boolean) -> Unit = {},
     onToggleE2eeReceipts: (Boolean) -> Unit = {},
@@ -181,6 +188,7 @@ fun SettingsScreen(
     var showRelayTrustSheet by remember { mutableStateOf(false) }
     var showShareRelayQrSheet by remember { mutableStateOf(false) }
     var showGhostRelaySheet by remember { mutableStateOf(false) }
+    var showAvatarPrivacySheet by remember { mutableStateOf(false) }
 
     val ghostRelayLaunchIntent = remember(context) {
         context.packageManager.getLaunchIntentForPackage("com.ghostkey.relay")
@@ -319,6 +327,8 @@ fun SettingsScreen(
                     allowContactRequests = allowContactRequests,
                     allowUnverifiedMessages = allowUnverifiedMessages,
                     ephemeralMode = ephemeralMode,
+                    persistScheduledMessages = persistScheduledMessages,
+                    avatarPrivacy = avatarPrivacy,
                     onBack = { activePage = SettingsPage.HUB },
                     onLockEnabledChange = {
                         lockEnabled = it
@@ -332,6 +342,8 @@ fun SettingsScreen(
                         ephemeralMode = it
                         commitSettings(showFeedback = false)
                     },
+                    onTogglePersistScheduledMessages = onTogglePersistScheduledMessages,
+                    onOpenAvatarPrivacy = { showAvatarPrivacySheet = true },
                     onOpenAppPin = { showAppPinSheet = true },
                     onOpenDuressPin = { showDuressPinSheet = true },
                     onOpenStealth = { showStealthSheet = true }
@@ -405,6 +417,18 @@ fun SettingsScreen(
             relayInfoLoading = relayInfoLoading,
             onRefresh = onRefreshRelayInfo,
             onDismiss = { showRelayTrustSheet = false }
+        )
+    }
+
+    if (showAvatarPrivacySheet) {
+        com.ghostkey.app.ui.screens.profile.AvatarPrivacySheet(
+            currentConfig = avatarPrivacy,
+            contacts = contacts,
+            onSave = { updated ->
+                onUpdateAvatarPrivacy(updated)
+                onShowToast(strings.avatarPrivacySavedNotice, false)
+            },
+            onDismiss = { showAvatarPrivacySheet = false }
         )
     }
 

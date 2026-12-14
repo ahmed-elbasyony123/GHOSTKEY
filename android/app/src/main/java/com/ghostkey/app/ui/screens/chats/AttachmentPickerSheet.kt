@@ -99,7 +99,7 @@ private data class GalleryAsset(
 @Composable
 fun AttachmentPickerSheet(
     onDismiss: () -> Unit,
-    onSendMedia: (List<Uri>, String) -> Unit,
+    onSendMedia: (List<Uri>, String, Boolean) -> Unit,
     canShareContacts: Boolean,
     canCreatePoll: Boolean = true,
     onOpenFiles: () -> Unit,
@@ -116,6 +116,7 @@ fun AttachmentPickerSheet(
     var selectedUris by remember { mutableStateOf(emptyList<Uri>()) }
     var capturedCameraUris by remember { mutableStateOf(emptySet<Uri>()) }
     var captionText by remember { mutableStateOf("") }
+    var allowRecipientSave by remember { mutableStateOf(false) }
     var selectedAlbum by remember { mutableStateOf(strings.attachmentAllMedia) }
     var albumMenuExpanded by remember { mutableStateOf(false) }
     var sheetMode by remember { mutableStateOf(AttachmentSheetMode.GALLERY) }
@@ -541,51 +542,103 @@ fun AttachmentPickerSheet(
                     label = "BottomAttachmentOrSend"
                 ) { hasSelection ->
                     if (hasSelection) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(palette.surface)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedTextField(
-                                value = captionText,
-                                onValueChange = { captionText = it },
-                                placeholder = {
-                                    Text(
-                                        strings.captionPlaceholder,
-                                        color = palette.textTertiary,
-                                        fontSize = 14.sp,
-                                        style = TextStyle(textDirection = TextDirection.Content)
-                                    )
-                                },
-                                textStyle = TextStyle(fontSize = 14.5.sp, textDirection = TextDirection.Content),
-                                maxLines = 3,
-                                shape = RoundedCornerShape(22.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = palette.surfaceVariant.copy(alpha = 0.55f),
-                                    unfocusedContainerColor = palette.surfaceVariant.copy(alpha = 0.55f),
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                    focusedTextColor = palette.textPrimary,
-                                    unfocusedTextColor = palette.textPrimary
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Box(contentAlignment = Alignment.TopEnd) {
-                                val sendInteraction = remember { MutableInteractionSource() }
-                                IconButton(
-                                    onClick = {
-                                        haptics.confirm()
-                                        val uris = selectedUris
-                                        val cap = captionText
-                                        selectedUris = emptyList()
-                                        capturedCameraUris = emptySet()
-                                        captionText = ""
-                                        onSendMedia(uris, cap)
-                                        onDismiss()
+                            // View-Once-style RAM protection toggle row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (allowRecipientSave) palette.accentSoft else palette.connectedSoft,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            haptics.tick()
+                                            allowRecipientSave = !allowRecipientSave
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (allowRecipientSave) com.ghostkey.app.ui.icons.ExtraIcons.Download else AppIcons.Shield,
+                                            contentDescription = null,
+                                            tint = if (allowRecipientSave) palette.accent else palette.connected,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (allowRecipientSave) strings.mediaAllowSaveChip else strings.mediaProtectedRamOnlyChip,
+                                            color = if (allowRecipientSave) palette.accent else palette.connected,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (allowRecipientSave) strings.mediaAllowSaveHint else strings.mediaProtectedHint,
+                                    color = palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = captionText,
+                                    onValueChange = { captionText = it },
+                                    placeholder = {
+                                        Text(
+                                            strings.captionPlaceholder,
+                                            color = palette.textTertiary,
+                                            fontSize = 14.sp,
+                                            style = TextStyle(textDirection = TextDirection.Content)
+                                        )
                                     },
+                                    textStyle = TextStyle(fontSize = 14.5.sp, textDirection = TextDirection.Content),
+                                    maxLines = 3,
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = palette.surfaceVariant.copy(alpha = 0.55f),
+                                        unfocusedContainerColor = palette.surfaceVariant.copy(alpha = 0.55f),
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    val sendInteraction = remember { MutableInteractionSource() }
+                                    IconButton(
+                                        onClick = {
+                                            haptics.confirm()
+                                            val uris = selectedUris
+                                            val cap = captionText
+                                            val allowSave = allowRecipientSave
+                                            selectedUris = emptyList()
+                                            capturedCameraUris = emptySet()
+                                            captionText = ""
+                                            allowRecipientSave = false
+                                            onSendMedia(uris, cap, allowSave)
+                                            onDismiss()
+                                        },
                                     interactionSource = sendInteraction,
                                     modifier = Modifier
                                         .size(48.dp)
@@ -616,6 +669,7 @@ fun AttachmentPickerSheet(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                            }
                             }
                         }
                     } else {

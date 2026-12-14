@@ -15,6 +15,7 @@ import com.ghostkey.app.crypto.InPersonPairing
 import com.ghostkey.app.crypto.PgpKeyPairArmored
 import com.ghostkey.app.crypto.RendezvousPairing
 import com.ghostkey.app.crypto.StandalonePgpEngine
+import com.ghostkey.app.crypto.WireFormat
 import com.ghostkey.app.crypto.WireMessage
 import com.ghostkey.app.data.*
 import com.ghostkey.app.net.*
@@ -25,6 +26,7 @@ import com.ghostkey.app.service.TorForegroundService
 import com.ghostkey.app.ui.strings.ArStrings
 import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.MediaExporter
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import com.ghostkey.app.util.shredCameraCacheDirectory
 import kotlinx.coroutines.Dispatchers
@@ -151,7 +153,10 @@ internal data class MainUiState(
     val offlineWifiDirectEnabled: Boolean = false,
     val offlineShareState: OfflineShareState = OfflineShareState(),
     val language: AppLanguage = AppLanguage.defaultForDevice(),
-    val themeMode: AppThemeMode = AppThemeMode.LIGHT
+    val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+    val persistScheduledMessages: Boolean = false,
+    val scheduledMessages: List<ScheduledMessage> = emptyList(),
+    val avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig()
 )
 
 /**
@@ -237,7 +242,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             allowContactRequests = prefs.allowContactRequests,
             allowUnverifiedMessages = prefs.allowUnverifiedMessages,
             language = AppLanguage.fromCode(prefs.languageCode),
-            themeMode = AppThemeMode.fromCode(prefs.themeMode)
+            themeMode = AppThemeMode.fromCode(prefs.themeMode),
+            persistScheduledMessages = prefs.persistScheduledMessages && !prefs.ephemeralMode,
+            avatarPrivacy = AvatarPrivacyConfig(
+                mode = AvatarPrivacyMode.fromCode(prefs.avatarPrivacyMode),
+                selectedDropIds = prefs.avatarPrivacyDropIds
+            )
         )
 
         torCoordinator = TorConnectionCoordinator(
@@ -283,6 +293,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
         viewModelScope.launch(Dispatchers.IO) {
             shredCameraCacheDirectory(appContext)
+            MediaExporter.purgeSharedExports(appContext)
             AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         }
         PushNotificationManager.init(appContext)
@@ -292,6 +303,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         if (prefs.keepAlive) TorForegroundService.start(appContext)
         observeForegroundServiceState()
         startDisappearingMessagesReaper()
+        startScheduledMessagesDispatcher()
     }
 
     override fun onCleared() {
@@ -574,6 +586,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val contactsWithSelfChat = withSelfChatContact(stored.mine, loadedContacts)
         val effectiveUseTor = _uiState.value.useTorSocks ||
             torCoordinator.requiresTor(false, resolvedRelay, resolvedBackup)
+        val curState = _uiState.value
+        val persistedQueue = identityRepo.loadScheduledQueue(curState.ephemeralMode, curState.persistScheduledMessages)
         _uiState.update {
             it.copy(
                 myPgpKeys = stored.mine,
@@ -587,7 +601,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 contacts = contactsWithSelfChat,
                 groups = stored.groups,
                 appPinConfigured = lockManager.hasAppPin,
-                duressPinConfigured = lockManager.hasDuressPin
+                duressPinConfigured = lockManager.hasDuressPin,
+                scheduledMessages = if (it.scheduledMessages.isEmpty()) persistedQueue else it.scheduledMessages,
+                avatarPrivacy = AvatarPrivacyConfig(
+                    mode = AvatarPrivacyMode.fromCode(prefs.avatarPrivacyMode),
+                    selectedDropIds = prefs.avatarPrivacyDropIds
+                )
             )
         }
         torCoordinator.applyNetworkConfig()
@@ -904,7 +923,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun sendMessageToActiveChat(text: String, replyToId: String? = null) =
         launchSendToActiveChat { t, k, a -> messagingService.sendText(t, text, k, a, replyToId) }
-    fun sendMediaToActiveChat(uris: List<Uri>, caption: String = "") {
+    fun sendMediaToActiveChat(uris: List<Uri>, caption: String = "", allowSave: Boolean = false) {
         if (uris.isEmpty()) return
         val cleanCaption = caption.trim()
         launchSendToActiveChat(
@@ -915,7 +934,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             var nextUriIndex = 0
             try {
                 while (nextUriIndex < uris.size) {
-                    val result = messagingService.sendMediaUri(target, uris[nextUriIndex], keys, alias)
+                    val result = messagingService.sendMediaUri(target, uris[nextUriIndex], keys, alias, allowSave = allowSave)
                     nextUriIndex++
                     result.fold(
                         onSuccess = { lastState = it },
@@ -1180,11 +1199,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         persistIdentityAsync()
         val after = _uiState.value
         if (isNew && (after.myAvatarBase64 != null || after.userAlias.isNotBlank())) {
-            after.myPgpKeys?.let { keys ->
-                viewModelScope.launch {
-                    messagingService.broadcastProfileUpdate(listOf(resolved), keys, after.userAlias, after.myAvatarBase64, after.myAvatarHash)
-                }
-            }
+            broadcastProfileRespectingPrivacy(listOf(resolved))
         }
     }
 
@@ -1199,6 +1214,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun setContactVerified(contactDropId: String, verified: Boolean) {
+        val beforeContact = _uiState.value.contacts.find { it.dropId == contactDropId }
         _uiState.update { st ->
             val updated = st.contacts.map { if (it.dropId == contactDropId) it.copy(isVerified = verified, keyChangedWarning = false) else it }
             st.copy(
@@ -1208,6 +1224,21 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         persistIdentityAsync()
+        val afterContact = _uiState.value.contacts.find { it.dropId == contactDropId }
+        val privacy = _uiState.value.avatarPrivacy
+        if (beforeContact != null && afterContact != null && !afterContact.isSelfChat) {
+            if (verified && privacy.canContactSeeAvatar(afterContact)) {
+                broadcastProfileRespectingPrivacy(listOf(afterContact))
+            } else if (!verified && privacy.canContactSeeAvatar(beforeContact)) {
+                val keys = _uiState.value.myPgpKeys
+                if (keys != null) {
+                    val alias = _uiState.value.userAlias
+                    viewModelScope.launch {
+                        messagingService.broadcastProfileUpdate(listOf(afterContact), keys, alias, "", "")
+                    }
+                }
+            }
+        }
     }
 
     fun setDisappearingTimerForActiveContact(ttlSeconds: Long?) {
@@ -1227,11 +1258,48 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             if (hash == _uiState.value.myAvatarHash) return@launch
             _uiState.update { it.copy(myAvatarBase64 = b64, myAvatarHash = hash) }
             persistIdentityAsync()
-            val st = _uiState.value
-            st.myPgpKeys?.let { keys ->
-                messagingService.broadcastProfileUpdate(st.contacts.filterNot { it.isSelfChat }, keys, st.userAlias, b64, hash)
-            }
+            broadcastProfileRespectingPrivacy(_uiState.value.contacts.filterNot { it.isSelfChat })
             toast("Profile picture updated (EXIF stripped)", Toast.LENGTH_SHORT)
+        }
+    }
+
+    fun updateAvatarPrivacy(newConfig: AvatarPrivacyConfig) {
+        val oldConfig = _uiState.value.avatarPrivacy
+        _uiState.update { it.copy(avatarPrivacy = newConfig) }
+        identityRepo.saveAvatarPrivacy(newConfig, _uiState.value.ephemeralMode)
+        broadcastProfileRespectingPrivacy(
+            targets = _uiState.value.contacts.filterNot { it.isSelfChat },
+            previousConfig = oldConfig
+        )
+    }
+
+    private fun broadcastProfileRespectingPrivacy(
+        targets: List<Contact>,
+        previousConfig: AvatarPrivacyConfig? = null
+    ) {
+        val st = _uiState.value
+        val keys = st.myPgpKeys ?: return
+        val nonSelf = targets.filterNot { it.isSelfChat }
+        if (nonSelf.isEmpty()) return
+
+        val allowed = nonSelf.filter { st.avatarPrivacy.canContactSeeAvatar(it) }
+        val revoked = if (previousConfig != null) {
+            nonSelf.filter { previousConfig.canContactSeeAvatar(it) && !st.avatarPrivacy.canContactSeeAvatar(it) }
+        } else {
+            emptyList()
+        }
+        val aliasOnly = nonSelf.filter { c -> c !in allowed && c !in revoked && previousConfig == null }
+
+        viewModelScope.launch {
+            if (allowed.isNotEmpty() && (st.myAvatarBase64 != null || st.userAlias.isNotBlank())) {
+                messagingService.broadcastProfileUpdate(allowed, keys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
+            }
+            if (revoked.isNotEmpty()) {
+                messagingService.broadcastProfileUpdate(revoked, keys, st.userAlias, "", "")
+            }
+            if (aliasOnly.isNotEmpty() && st.userAlias.isNotBlank()) {
+                messagingService.broadcastProfileUpdate(aliasOnly, keys, st.userAlias, null, null)
+            }
         }
     }
 
@@ -1415,13 +1483,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 keepAlive = newKeepAlive,
                 ephemeralMode = newEphemeral,
                 lockEnabled = effectiveLock,
-                userAlias = cleanAlias
+                userAlias = cleanAlias,
+                persistScheduledMessages = if (newEphemeral) false else it.persistScheduledMessages
             )
         }
 
         identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, newKeepAlive, newEphemeral, effectiveLock)
         identityRepo.saveBackupRelayPref(current.backupRelayUrl, newEphemeral)
         if (newEphemeral && !current.ephemeralMode) {
+            identityRepo.savePersistScheduledMessages(false)
+            identityRepo.saveAvatarPrivacy(_uiState.value.avatarPrivacy, ephemeralMode = true)
             viewModelScope.launch { identityRepo.wipeStorageOnly() }
         } else if (!newEphemeral) {
             persistCurrentStateSync()
@@ -1761,7 +1832,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { cur -> cur.copy(contacts = vault.upsertContact(cur.contacts, requestContact)) }
         persistIdentityAsync()
         viewModelScope.launch {
-            messagingService.sendContactRequest(requestContact, myKeys, st.userAlias, st.myAvatarBase64, st.myAvatarHash)
+            // Never leak profile photo to unverified outgoing contact requests
+            messagingService.sendContactRequest(requestContact, myKeys, st.userAlias, null, null)
         }
     }
 
@@ -2205,11 +2277,111 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         toast("$label copied! (auto-clears in 45s) 📋", Toast.LENGTH_SHORT)
     }
 
+    fun scheduleMessageForActiveChat(text: String, replyToId: String?, scheduledAtMs: Long) {
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (scheduledAtMs <= now + 5_000L) {
+            toast("Choose a future time", Toast.LENGTH_SHORT)
+            return
+        }
+        val st = _uiState.value
+        val activeGroup = st.activeChatGroup
+        val activeContact = st.activeChatContact
+        val chatId = activeGroup?.id ?: activeContact?.dropId ?: return
+        val targetName = activeGroup?.name ?: activeContact?.alias ?: "Chat"
+        if (st.scheduledMessages.size >= ScheduledMessageCodec.MAX_SCHEDULED_MESSAGES) {
+            toast("Scheduled queue limit reached (${ScheduledMessageCodec.MAX_SCHEDULED_MESSAGES})", Toast.LENGTH_SHORT)
+            return
+        }
+        val item = ScheduledMessage(
+            id = WireFormat.randomHex16(),
+            chatId = chatId,
+            isGroup = activeGroup != null,
+            targetName = targetName,
+            text = cleanText,
+            replyToId = replyToId,
+            scheduledAtMs = scheduledAtMs,
+            createdAtMs = now
+        )
+        _uiState.update { cur ->
+            cur.copy(scheduledMessages = (cur.scheduledMessages + item).sortedBy { it.scheduledAtMs })
+        }
+        syncScheduledQueueToDisk()
+    }
+
+    fun cancelScheduledMessage(id: String) {
+        _uiState.update { cur ->
+            cur.copy(scheduledMessages = cur.scheduledMessages.filterNot { it.id == id })
+        }
+        syncScheduledQueueToDisk()
+    }
+
+    fun sendScheduledMessageNow(id: String) {
+        val item = _uiState.value.scheduledMessages.firstOrNull { it.id == id } ?: return
+        _uiState.update { cur ->
+            cur.copy(scheduledMessages = cur.scheduledMessages.filterNot { it.id == id })
+        }
+        syncScheduledQueueToDisk()
+        dispatchScheduledItem(item)
+    }
+
+    fun setPersistScheduledMessages(enabled: Boolean) {
+        val effective = enabled && !_uiState.value.ephemeralMode
+        _uiState.update { it.copy(persistScheduledMessages = effective) }
+        identityRepo.savePersistScheduledMessages(effective)
+        syncScheduledQueueToDisk()
+    }
+
+    private fun syncScheduledQueueToDisk() {
+        val st = _uiState.value
+        viewModelScope.launch(Dispatchers.IO) {
+            identityRepo.saveScheduledQueue(st.scheduledMessages, st.ephemeralMode, st.persistScheduledMessages)
+        }
+    }
+
+    private fun dispatchScheduledItem(item: ScheduledMessage) {
+        val st = _uiState.value
+        val keys = st.myPgpKeys ?: return
+        val target: ChatTarget = if (item.isGroup) {
+            val group = st.groups.find { it.id == item.chatId } ?: return
+            ChatTarget.Group(group)
+        } else {
+            val contact = st.contacts.find { it.dropId == item.chatId } ?: return
+            ChatTarget.Direct(contact)
+        }
+        viewModelScope.launch {
+            messagingService.sendText(target, item.text, keys, st.userAlias, item.replyToId)
+                .onFailure { toast(messagingService.formatFriendlySendError(it), Toast.LENGTH_LONG) }
+        }
+    }
+
+    private fun startScheduledMessagesDispatcher() {
+        viewModelScope.launch {
+            while (true) {
+                delay(1_000L)
+                val st = _uiState.value
+                if (st.isLocked || st.myPgpKeys == null || st.scheduledMessages.isEmpty()) continue
+                val now = System.currentTimeMillis()
+                val due = st.scheduledMessages.filter { it.scheduledAtMs <= now }
+                if (due.isEmpty()) continue
+                val dueIds = due.map { it.id }.toSet()
+                _uiState.update { cur ->
+                    cur.copy(scheduledMessages = cur.scheduledMessages.filterNot { it.id in dueIds })
+                }
+                syncScheduledQueueToDisk()
+                due.forEach { dispatchScheduledItem(it) }
+            }
+        }
+    }
+
     fun executePanicWipe() {
         shredCameraCacheDirectory(appContext)
+        MediaExporter.purgeSharedExports(appContext)
         PushNotificationManager.clearMessageNotifications(appContext)
         messagingService.clearAllMessages()
         identityRepo.clearOutgoingSeqs()
+        identityRepo.wipeScheduledQueue()
         transport.wipeAll()
         audioCoordinator.wipe()
         lockManager.clearClipboardAndSecrets()

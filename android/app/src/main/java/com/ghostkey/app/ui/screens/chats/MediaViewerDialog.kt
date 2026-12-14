@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +63,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -77,10 +79,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.MediaExporter
 import com.ghostkey.app.util.MemoryMediaDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -93,18 +97,32 @@ import kotlin.math.min
 import kotlin.math.sign
 
 sealed interface MediaViewerContent {
-    data class Image(val bytes: ByteArray, val title: String, val subtitle: String? = null) : MediaViewerContent
-    data class Video(val bytes: ByteArray, val title: String, val subtitle: String? = null) : MediaViewerContent
+    data class Image(
+        val bytes: ByteArray,
+        val title: String,
+        val subtitle: String? = null,
+        val mimeType: String = "image/webp",
+        val allowSave: Boolean = false
+    ) : MediaViewerContent
+    data class Video(
+        val bytes: ByteArray,
+        val title: String,
+        val subtitle: String? = null,
+        val mimeType: String = "video/mp4",
+        val allowSave: Boolean = false
+    ) : MediaViewerContent
 }
 
 @Composable
 fun MediaViewerDialog(
     content: MediaViewerContent,
+    onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     MediaViewerDialog(
         items = listOf(content),
         initialIndex = 0,
+        onShowToast = onShowToast,
         onDismiss = onDismiss
     )
 }
@@ -121,6 +139,7 @@ fun MediaViewerDialog(
 fun MediaViewerDialog(
     items: List<MediaViewerContent>,
     initialIndex: Int = 0,
+    onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     if (items.isEmpty()) return
@@ -308,16 +327,53 @@ fun MediaViewerDialog(
                     }
                 }
 
+                val context = LocalContext.current
+                val strings = GhostTheme.strings
                 AnimatedVisibility(
                     visible = chromeVisible && dragDistance < 12f && !isDismissing,
                     modifier = Modifier.align(Alignment.TopCenter),
                     enter = fadeIn(tween(150)),
                     exit = fadeOut(tween(150))
                 ) {
+                    val itemAllowSave = when (activeItem) {
+                        is MediaViewerContent.Image -> activeItem.allowSave
+                        is MediaViewerContent.Video -> activeItem.allowSave
+                    }
                     MediaViewerTopBar(
                         title = title,
                         subtitle = subtitle,
                         pageCounter = pageCounter,
+                        allowSave = itemAllowSave,
+                        onSave = {
+                            scope.launch {
+                                val (bytes, name, mime) = when (activeItem) {
+                                    is MediaViewerContent.Image -> Triple(activeItem.bytes, activeItem.title, activeItem.mimeType)
+                                    is MediaViewerContent.Video -> Triple(activeItem.bytes, activeItem.title, activeItem.mimeType)
+                                }
+                                val res = withContext(Dispatchers.IO) {
+                                    MediaExporter.saveToDevice(context, bytes, name, mime)
+                                }
+                                if (res.isSuccess) {
+                                    onShowToast(strings.mediaSavedNotice, false)
+                                } else {
+                                    onShowToast(strings.mediaSaveFailedNotice, true)
+                                }
+                            }
+                        },
+                        onShare = {
+                            scope.launch {
+                                val (bytes, name, mime) = when (activeItem) {
+                                    is MediaViewerContent.Image -> Triple(activeItem.bytes, activeItem.title, activeItem.mimeType)
+                                    is MediaViewerContent.Video -> Triple(activeItem.bytes, activeItem.title, activeItem.mimeType)
+                                }
+                                val res = withContext(Dispatchers.IO) {
+                                    MediaExporter.shareExternally(context, bytes, name, mime)
+                                }
+                                if (res.isFailure) {
+                                    onShowToast(strings.mediaSaveFailedNotice, true)
+                                }
+                            }
+                        },
                         onDismiss = dismissNow
                     )
                 }
@@ -360,8 +416,13 @@ private fun MediaViewerTopBar(
     title: String,
     subtitle: String?,
     pageCounter: String?,
+    allowSave: Boolean,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -408,7 +469,48 @@ private fun MediaViewerTopBar(
                     )
                 }
             }
+            if (allowSave) {
+                IconButton(onClick = onSave) {
+                    Icon(
+                        imageVector = ExtraIcons.Download,
+                        contentDescription = strings.mediaSaveBtn,
+                        tint = Color.White
+                    )
+                }
+                IconButton(onClick = onShare) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = strings.mediaShareBtn,
+                        tint = Color.White
+                    )
+                }
+            } else {
+                MaterialSurface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.connected.copy(alpha = 0.25f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Shield,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = strings.mediaProtectedRamOnlyChip,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             if (!pageCounter.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(6.dp))
                 MaterialSurface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color.White.copy(alpha = 0.16f)

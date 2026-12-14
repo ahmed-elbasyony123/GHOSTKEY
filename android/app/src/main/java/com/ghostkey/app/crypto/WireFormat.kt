@@ -51,7 +51,9 @@ class WireMessage(
     val reactionEmoji: String? = null,
     val seq: Long? = null,
     val receiptMsgId: String? = null,
-    val receiptStatus: String? = null
+    val receiptStatus: String? = null,
+    val allowSave: Boolean = false,
+    val avatarCleared: Boolean = false
 ) {
     val isMedia: Boolean get() = type == TYPE_MEDIA
     val isGroupInvite: Boolean get() = type == TYPE_GROUP_INVITE
@@ -161,11 +163,13 @@ object WireFormat {
         replyTo: String? = null,
         msgId: String? = null,
         recipientDropId: String? = null,
-        seq: Long? = null
+        seq: Long? = null,
+        allowSave: Boolean = false
     ): ByteArray = buildEnvelope(WireMessage.TYPE_MEDIA, senderAlias, groupId, ttlSeconds, replyTo, msgId, recipientDropId, seq) {
         put("mimeType", mimeType)
         put("filename", sanitizeFilename(filename))
         put("data", Base64.getEncoder().encodeToString(bytes))
+        if (allowSave) put("allowSave", true)
     }
 
     fun buildPoll(
@@ -296,8 +300,13 @@ object WireFormat {
         seq: Long? = null
     ): ByteArray = buildEnvelope(WireMessage.TYPE_PROFILE_UPDATE, senderAlias, msgId = msgId, recipientDropId = recipientDropId, seq = seq) {
         if (!profileAlias.isNullOrBlank()) put("profileAlias", profileAlias.trim())
-        if (!avatarHash.isNullOrBlank()) put("avatarHash", avatarHash.trim())
-        if (!avatarBase64.isNullOrBlank()) put("avatarData", avatarBase64.trim())
+        val clearAvatar = (avatarBase64 != null && avatarBase64.isEmpty()) || (avatarHash != null && avatarHash.isEmpty())
+        if (clearAvatar) {
+            put("avatarClear", true)
+        } else {
+            if (!avatarHash.isNullOrBlank()) put("avatarHash", avatarHash.trim())
+            if (!avatarBase64.isNullOrBlank()) put("avatarData", avatarBase64.trim())
+        }
         if (!contactPolicy.isNullOrBlank()) {
             require(contactPolicy in setOf("allow", "deny", "accepted"))
             require(!policyForDropId.isNullOrBlank() && StandalonePgpEngine.isValidHex32(policyForDropId))
@@ -413,7 +422,7 @@ object WireFormat {
         return trimmed
     }
 
-    private fun sanitizeFilename(raw: String?): String =
+    fun sanitizeFilename(raw: String?): String =
         (raw ?: "file")
             .replace(BIDI_CONTROL_CHARS, "")
             .replace("/", "_")
@@ -472,7 +481,8 @@ object WireFormat {
                         recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds,
-                        seq = seq
+                        seq = seq,
+                        allowSave = obj.optBoolean("allowSave", false)
                     )
                 }
                 WireMessage.TYPE_MEDIA -> {
@@ -492,7 +502,8 @@ object WireFormat {
                         recipientDropId = recipientDropId,
                         groupId = groupId,
                         ttlSeconds = ttlSeconds,
-                        seq = seq
+                        seq = seq,
+                        allowSave = obj.optBoolean("allowSave", false)
                     )
                 }
                 WireMessage.TYPE_GROUP_INVITE -> {
@@ -605,7 +616,8 @@ object WireFormat {
                         avatarBase64 = avatarData,
                         contactPolicy = contactPolicy,
                         policyForDropId = policyForDropId,
-                        seq = seq
+                        seq = seq,
+                        avatarCleared = obj.optBoolean("avatarClear", false)
                     )
                 }
                 WireMessage.TYPE_GROUP_CONTROL -> {

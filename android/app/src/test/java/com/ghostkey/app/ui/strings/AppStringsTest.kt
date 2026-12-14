@@ -65,5 +65,17 @@ class AppStringsTest {
         assertTrue(ArStrings.reconnectNowBtn.isNotBlank())
         assertTrue(EnStrings.backupSameAsPrimaryHint.isNotBlank())
         assertTrue(ArStrings.backupSameAsPrimaryHint.isNotBlank())
+        assertTrue(EnStrings.mediaProtectedRamOnlyChip.isNotBlank())
+        assertTrue(ArStrings.mediaProtectedRamOnlyChip.isNotBlank())
+        assertTrue(EnStrings.mediaAllowSaveChip.isNotBlank())
+        assertTrue(ArStrings.mediaAllowSaveChip.isNotBlank())
+        assertTrue(EnStrings.scheduleMessageTitle.isNotBlank())
+        assertTrue(ArStrings.scheduleMessageTitle.isNotBlank())
+        assertTrue(EnStrings.persistScheduledTitle.isNotBlank())
+        assertTrue(ArStrings.persistScheduledTitle.isNotBlank())
+        assertTrue(EnStrings.avatarPrivacyTitle.isNotBlank())
+        assertTrue(ArStrings.avatarPrivacyTitle.isNotBlank())
+        assertTrue(EnStrings.avatarPrivacyUnverifiedNote.isNotBlank())
+        assertTrue(ArStrings.avatarPrivacyUnverifiedNote.isNotBlank())
     }
 }

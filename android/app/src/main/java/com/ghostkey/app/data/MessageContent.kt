@@ -30,7 +30,8 @@ sealed interface MessageContent {
         val filename: String,
         val imageBytes: ByteArray,
         val width: Int = 0,
-        val height: Int = 0
+        val height: Int = 0,
+        val allowSave: Boolean = false
     ) : MessageContent {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -39,6 +40,7 @@ sealed interface MessageContent {
                 filename == other.filename &&
                 width == other.width &&
                 height == other.height &&
+                allowSave == other.allowSave &&
                 imageBytes.contentEquals(other.imageBytes)
         }
 
@@ -48,6 +50,7 @@ sealed interface MessageContent {
             r = 31 * r + imageBytes.contentHashCode()
             r = 31 * r + width
             r = 31 * r + height
+            r = 31 * r + allowSave.hashCode()
             return r
         }
     }
@@ -57,7 +60,8 @@ sealed interface MessageContent {
         val mimeType: String,
         val filename: String,
         val sizeBytes: Int = 0,
-        val dataBytes: ByteArray? = null
+        val dataBytes: ByteArray? = null,
+        val allowSave: Boolean = false
     ) : MessageContent {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -65,6 +69,7 @@ sealed interface MessageContent {
             return mimeType == other.mimeType &&
                 filename == other.filename &&
                 sizeBytes == other.sizeBytes &&
+                allowSave == other.allowSave &&
                 ((dataBytes == null && other.dataBytes == null) ||
                     (dataBytes != null && other.dataBytes != null && dataBytes.contentEquals(other.dataBytes)))
         }
@@ -73,6 +78,7 @@ sealed interface MessageContent {
             var r = mimeType.hashCode()
             r = 31 * r + filename.hashCode()
             r = 31 * r + sizeBytes
+            r = 31 * r + allowSave.hashCode()
             r = 31 * r + (dataBytes?.contentHashCode() ?: 0)
             return r
         }
@@ -83,7 +89,8 @@ sealed interface MessageContent {
         val mimeType: String,
         val filename: String,
         val audioBytes: ByteArray,
-        val durationMs: Long
+        val durationMs: Long,
+        val allowSave: Boolean = false
     ) : MessageContent {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -91,6 +98,7 @@ sealed interface MessageContent {
             return mimeType == other.mimeType &&
                 filename == other.filename &&
                 durationMs == other.durationMs &&
+                allowSave == other.allowSave &&
                 audioBytes.contentEquals(other.audioBytes)
         }
 
@@ -99,6 +107,7 @@ sealed interface MessageContent {
             r = 31 * r + filename.hashCode()
             r = 31 * r + audioBytes.contentHashCode()
             r = 31 * r + durationMs.hashCode()
+            r = 31 * r + allowSave.hashCode()
             return r
         }
     }

@@ -37,7 +37,10 @@ internal data class AppPreferencesSnapshot(
     val biometricUnlockEnabled: Boolean = true,
     val backupRelayUrl: String = "",
     val splitRoutingEnabled: Boolean = false,
-    val e2eeReceiptsEnabled: Boolean = true
+    val e2eeReceiptsEnabled: Boolean = true,
+    val persistScheduledMessages: Boolean = false,
+    val avatarPrivacyMode: String = AvatarPrivacyMode.ALL_VERIFIED.code,
+    val avatarPrivacyDropIds: Set<String> = emptySet()
 )
 
 /**
@@ -87,7 +90,11 @@ internal class IdentityRepository(context: Context) {
         biometricUnlockEnabled = prefs.getBoolean("biometric_unlock_enabled", true),
         backupRelayUrl = prefs.getString("backup_relay_url", "") ?: "",
         splitRoutingEnabled = prefs.getBoolean("split_routing_enabled", false),
-        e2eeReceiptsEnabled = prefs.getBoolean("e2ee_receipts_enabled", true)
+        e2eeReceiptsEnabled = prefs.getBoolean("e2ee_receipts_enabled", true),
+        persistScheduledMessages = prefs.getBoolean("persist_scheduled_messages", false),
+        avatarPrivacyMode = prefs.getString("avatar_privacy_mode", AvatarPrivacyMode.ALL_VERIFIED.code)
+            ?: AvatarPrivacyMode.ALL_VERIFIED.code,
+        avatarPrivacyDropIds = prefs.getStringSet("avatar_privacy_drop_ids", emptySet())?.toSet() ?: emptySet()
     )
 
     fun hasStoredIdentity(): Boolean = secureStore.hasIdentity()
@@ -272,6 +279,41 @@ internal class IdentityRepository(context: Context) {
         prefs.edit().putBoolean("biometric_unlock_enabled", enabled).apply()
     }
 
+    fun savePersistScheduledMessages(enabled: Boolean) {
+        prefs.edit().putBoolean("persist_scheduled_messages", enabled).commit()
+        if (!enabled) {
+            secureStore.wipeScheduledMessages()
+        }
+    }
+
+    fun saveScheduledQueue(items: List<ScheduledMessage>, ephemeralMode: Boolean, persistEnabled: Boolean) {
+        if (ephemeralMode || !persistEnabled || items.isEmpty()) {
+            secureStore.wipeScheduledMessages()
+        } else {
+            runCatching { secureStore.saveScheduledMessages(items) }
+        }
+    }
+
+    fun loadScheduledQueue(ephemeralMode: Boolean, persistEnabled: Boolean): List<ScheduledMessage> {
+        if (ephemeralMode || !persistEnabled) return emptyList()
+        return runCatching { secureStore.loadScheduledMessages() }.getOrDefault(emptyList())
+    }
+
+    fun wipeScheduledQueue() {
+        secureStore.wipeScheduledMessages()
+    }
+
+    fun saveAvatarPrivacy(config: AvatarPrivacyConfig, ephemeralMode: Boolean) {
+        val editor = prefs.edit()
+        if (ephemeralMode) {
+            editor.remove("avatar_privacy_mode").remove("avatar_privacy_drop_ids")
+        } else {
+            editor.putString("avatar_privacy_mode", config.mode.code)
+                .putStringSet("avatar_privacy_drop_ids", config.selectedDropIds.toSet())
+        }
+        editor.apply()
+    }
+
     fun saveOnboardingCompletion(
         alias: String,
         ephemeralMode: Boolean,
@@ -353,6 +395,12 @@ internal class IdentityRepository(context: Context) {
 
     suspend fun wipeStorageOnly() {
         clearOutgoingSeqs()
+        secureStore.wipeScheduledMessages()
+        prefs.edit()
+            .remove("persist_scheduled_messages")
+            .remove("avatar_privacy_mode")
+            .remove("avatar_privacy_drop_ids")
+            .apply()
         withContext(persistDispatcher) {
             secureStore.wipe()
         }

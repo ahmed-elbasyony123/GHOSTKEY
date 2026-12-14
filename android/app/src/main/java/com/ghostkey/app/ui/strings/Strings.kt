@@ -484,6 +484,46 @@ class AppStrings(values: Map<String, String>) {
     val settingsSummaryPinSet: String get() = values.getValue("settingsSummaryPinSet")
     val settingsSummaryActive: String get() = values.getValue("settingsSummaryActive")
     val settingsSummaryNotConfigured: String get() = values.getValue("settingsSummaryNotConfigured")
+
+    // Protected Media (Batch 2)
+    val mediaProtectedRamOnlyChip: String get() = values.getValue("mediaProtectedRamOnlyChip")
+    val mediaAllowSaveChip: String get() = values.getValue("mediaAllowSaveChip")
+    val mediaProtectedHint: String get() = values.getValue("mediaProtectedHint")
+    val mediaAllowSaveHint: String get() = values.getValue("mediaAllowSaveHint")
+    val mediaSaveBtn: String get() = values.getValue("mediaSaveBtn")
+    val mediaShareBtn: String get() = values.getValue("mediaShareBtn")
+    val mediaSavedNotice: String get() = values.getValue("mediaSavedNotice")
+    val mediaSaveFailedNotice: String get() = values.getValue("mediaSaveFailedNotice")
+
+    // Scheduled Messages (Batch 2)
+    val scheduleMessageTitle: String get() = values.getValue("scheduleMessageTitle")
+    val schedulePreset15m: String get() = values.getValue("schedulePreset15m")
+    val schedulePreset1h: String get() = values.getValue("schedulePreset1h")
+    val schedulePreset3h: String get() = values.getValue("schedulePreset3h")
+    val schedulePresetTomorrow9: String get() = values.getValue("schedulePresetTomorrow9")
+    val scheduleTodayLabel: String get() = values.getValue("scheduleTodayLabel")
+    val scheduleTomorrowLabel: String get() = values.getValue("scheduleTomorrowLabel")
+    val scheduleConfirmBtn: String get() = values.getValue("scheduleConfirmBtn")
+    val scheduleQueueTitle: String get() = values.getValue("scheduleQueueTitle")
+    val scheduleSendNowBtn: String get() = values.getValue("scheduleSendNowBtn")
+    val scheduleRamOnlyNote: String get() = values.getValue("scheduleRamOnlyNote")
+    val scheduleEncryptedNote: String get() = values.getValue("scheduleEncryptedNote")
+    val persistScheduledTitle: String get() = values.getValue("persistScheduledTitle")
+    val persistScheduledSubtitle: String get() = values.getValue("persistScheduledSubtitle")
+    val scheduleMustBeFutureError: String get() = values.getValue("scheduleMustBeFutureError")
+    val scheduledQueuedNotice: String get() = values.getValue("scheduledQueuedNotice")
+
+    // Profile Photo Privacy (Batch 2)
+    val avatarPrivacyTitle: String get() = values.getValue("avatarPrivacyTitle")
+    val avatarPrivacySubtitle: String get() = values.getValue("avatarPrivacySubtitle")
+    val avatarPrivacyUnverifiedNote: String get() = values.getValue("avatarPrivacyUnverifiedNote")
+    val avatarPrivacyAllVerified: String get() = values.getValue("avatarPrivacyAllVerified")
+    val avatarPrivacyAllowList: String get() = values.getValue("avatarPrivacyAllowList")
+    val avatarPrivacyBlockList: String get() = values.getValue("avatarPrivacyBlockList")
+    val avatarPrivacyNobody: String get() = values.getValue("avatarPrivacyNobody")
+    val avatarPrivacyNoVerifiedHint: String get() = values.getValue("avatarPrivacyNoVerifiedHint")
+    val avatarPrivacySelectedSuffix: String get() = values.getValue("avatarPrivacySelectedSuffix")
+    val avatarPrivacySavedNotice: String get() = values.getValue("avatarPrivacySavedNotice")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -947,7 +987,44 @@ val EnStrings = AppStrings(mapOf(
     "settingsSummaryRamOnly" to "RAM-Only",
     "settingsSummaryPinSet" to "PIN",
     "settingsSummaryActive" to "Active",
-    "settingsSummaryNotConfigured" to "Not configured"
+    "settingsSummaryNotConfigured" to "Not configured",
+
+    "mediaProtectedRamOnlyChip" to "RAM-Only",
+    "mediaAllowSaveChip" to "Allow Save",
+    "mediaProtectedHint" to "Protected: recipient views in RAM only",
+    "mediaAllowSaveHint" to "Recipient can save & share externally",
+    "mediaSaveBtn" to "Save to Device",
+    "mediaShareBtn" to "Share",
+    "mediaSavedNotice" to "Saved to device",
+    "mediaSaveFailedNotice" to "Could not save file",
+
+    "scheduleMessageTitle" to "Schedule Message",
+    "schedulePreset15m" to "+15 min",
+    "schedulePreset1h" to "+1 hour",
+    "schedulePreset3h" to "+3 hours",
+    "schedulePresetTomorrow9" to "Tomorrow 09:00",
+    "scheduleTodayLabel" to "Today",
+    "scheduleTomorrowLabel" to "Tomorrow",
+    "scheduleConfirmBtn" to "Schedule",
+    "scheduleQueueTitle" to "Scheduled Messages",
+    "scheduleSendNowBtn" to "Send Now",
+    "scheduleRamOnlyNote" to "Queued in volatile RAM only; cleared if app is closed or restarted.",
+    "scheduleEncryptedNote" to "Encrypted in Android Keystore until sent, then immediately wiped.",
+    "persistScheduledTitle" to "Persist Scheduled Queue",
+    "persistScheduledSubtitle" to "Off (default): queued in RAM only. On: stored encrypted via AndroidKeyStore until sent (disabled in Ephemeral mode).",
+    "scheduleMustBeFutureError" to "Choose a time at least 1 minute in the future.",
+    "scheduledQueuedNotice" to "Message scheduled",
+
+    "avatarPrivacyTitle" to "Profile Photo Privacy",
+    "avatarPrivacySubtitle" to "Control which verified contacts can see your photo",
+    "avatarPrivacyUnverifiedNote" to "Unverified contacts are always blocked from seeing your profile photo automatically.",
+    "avatarPrivacyAllVerified" to "All Verified Contacts",
+    "avatarPrivacyAllowList" to "Only Selected Verified Contacts",
+    "avatarPrivacyBlockList" to "All Verified Except...",
+    "avatarPrivacyNobody" to "Nobody",
+    "avatarPrivacyNoVerifiedHint" to "No verified contacts yet. Verify a contact's safety number first.",
+    "avatarPrivacySelectedSuffix" to "selected",
+    "avatarPrivacySavedNotice" to "Profile photo privacy updated"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -1411,5 +1488,42 @@ val ArStrings = AppStrings(mapOf(
     "settingsSummaryRamOnly" to "RAM فقط",
     "settingsSummaryPinSet" to "رمز PIN",
     "settingsSummaryActive" to "نشط",
-    "settingsSummaryNotConfigured" to "غير مُعدّ"
+    "settingsSummaryNotConfigured" to "غير مُعدّ",
+
+    "mediaProtectedRamOnlyChip" to "بالرام فقط",
+    "mediaAllowSaveChip" to "السماح بالحفظ",
+    "mediaProtectedHint" to "محمي: يُعرض للمستقبل في الرام فقط بدون حفظ",
+    "mediaAllowSaveHint" to "يُسمح للمستقبل بالحفظ والمشاركة خارج التطبيق",
+    "mediaSaveBtn" to "حفظ على الجهاز",
+    "mediaShareBtn" to "مشاركة",
+    "mediaSavedNotice" to "تم الحفظ على الجهاز",
+    "mediaSaveFailedNotice" to "تعذر حفظ الملف",
+
+    "scheduleMessageTitle" to "جدولة رسالة",
+    "schedulePreset15m" to "+15 دقيقة",
+    "schedulePreset1h" to "+1 ساعة",
+    "schedulePreset3h" to "+3 ساعات",
+    "schedulePresetTomorrow9" to "غداً 09:00",
+    "scheduleTodayLabel" to "اليوم",
+    "scheduleTomorrowLabel" to "غداً",
+    "scheduleConfirmBtn" to "جدولة",
+    "scheduleQueueTitle" to "الرسائل المجدولة",
+    "scheduleSendNowBtn" to "إرسال الآن",
+    "scheduleRamOnlyNote" to "تُحفظ بالرام فقط؛ وتُمسح تلقائياً عند إغلاق التطبيق أو إعادة تشغيل الهاتف.",
+    "scheduleEncryptedNote" to "محفوظة ومشفرة محلياً عبر Keystore حتى موعد الإرسال ثم تُمسح فوراً.",
+    "persistScheduledTitle" to "حفظ الرسائل المجدولة مشفرة",
+    "persistScheduledSubtitle" to "معطّل (افتراضي): بالرام فقط. مفعّل: تُحفظ مشفرة مؤقتاً حتى موعد الإرسال ثم تُمسح فوراً (معطّل في وضع الرام المؤقت).",
+    "scheduleMustBeFutureError" to "اختر وقتاً مستقبلياً بعد دقيقة على الأقل.",
+    "scheduledQueuedNotice" to "تمت جدولة الرسالة",
+
+    "avatarPrivacyTitle" to "خصوصية صورة الملف الشخصي",
+    "avatarPrivacySubtitle" to "تحكم في جهات الاتصال الموثقة التي ترى صورتك",
+    "avatarPrivacyUnverifiedNote" to "جهات الاتصال غير الموثقة محجوبة تلقائياً عن رؤية صورتك في جميع الأوضاع.",
+    "avatarPrivacyAllVerified" to "جميع الموثقين",
+    "avatarPrivacyAllowList" to "جهات اتصال موثقة محددة فقط",
+    "avatarPrivacyBlockList" to "الجميع عدا المستبعدين...",
+    "avatarPrivacyNobody" to "لا أحد",
+    "avatarPrivacyNoVerifiedHint" to "لا توجد جهات اتصال موثقة بعد. وثّق رقم الأمان أولاً.",
+    "avatarPrivacySelectedSuffix" to "محدد",
+    "avatarPrivacySavedNotice" to "تم تحديث خصوصية صورة الملف الشخصي"
 ))

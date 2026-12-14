@@ -72,8 +72,9 @@ internal class IdentityAndContactsVault(
         if (idx < 0) return contacts
         val current = contacts[idx]
         val nextAlias = alias?.takeIf { it.isNotBlank() }?.let { GhostKeyUtils.sanitizeAlias(it) } ?: current.alias
-        val nextAvatar = avatarBase64?.takeIf { it.isNotBlank() } ?: current.avatarBase64
-        val nextHash = avatarHash?.takeIf { it.isNotBlank() } ?: current.avatarHash
+        val shouldClearAvatar = avatarHash == "" || (avatarBase64 != null && avatarBase64.isEmpty())
+        val nextAvatar = if (shouldClearAvatar) null else (avatarBase64?.takeIf { it.isNotBlank() } ?: current.avatarBase64)
+        val nextHash = if (shouldClearAvatar) null else (avatarHash?.takeIf { it.isNotBlank() } ?: current.avatarHash)
         if (nextAlias == current.alias && nextHash == current.avatarHash && nextAvatar == current.avatarBase64) {
             return contacts
         }

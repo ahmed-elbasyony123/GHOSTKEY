@@ -52,6 +52,7 @@ class SecureStore(private val context: Context) {
         private const val KEY_ALIAS = "ghostkey_identity_v2"
         private const val FILE_NAME = "identity.v2.enc"
         private const val SEQ_FILE_NAME = "seq.v2.enc"
+        private const val SCHEDULED_FILE_NAME = "ghostkey_scheduled_v1.enc"
         private const val MAX_SAFE_SEQ = 9_007_199_254_740_991L
         private const val FORMAT_VERSION: Byte = 1
         private const val IV_BYTES = 12
@@ -59,10 +60,12 @@ class SecureStore(private val context: Context) {
         private val AAD_LOCAL = "ghostkey-identity-v1".toByteArray(Charsets.UTF_8)
         private val AAD_BACKUP = "ghostkey-backup-v1".toByteArray(Charsets.UTF_8)
         private val AAD_SEQ = "ghostkey-seq-v1".toByteArray(Charsets.UTF_8)
+        private val AAD_SCHEDULED = "ghostkey-scheduled-v1".toByteArray(Charsets.UTF_8)
     }
 
     private val atomicFile: AtomicFile get() = AtomicFile(File(context.filesDir, FILE_NAME))
     private val seqAtomicFile: AtomicFile get() = AtomicFile(File(context.filesDir, SEQ_FILE_NAME))
+    private val scheduledAtomicFile: AtomicFile get() = AtomicFile(File(context.filesDir, SCHEDULED_FILE_NAME))
 
     fun hasIdentity(): Boolean = File(context.filesDir, FILE_NAME).exists()
 
@@ -417,11 +420,63 @@ class SecureStore(private val context: Context) {
         runCatching { seqAtomicFile.delete() }
     }
 
-    /** Deletes the Keystore key, encrypted identity file, and encrypted seq file. Safe to call when absent. */
+    @Synchronized
+    fun saveScheduledMessages(items: List<ScheduledMessage>) {
+        if (items.isEmpty()) {
+            wipeScheduledMessages()
+            return
+        }
+        val plain = ScheduledMessageCodec.encode(items).toByteArray(Charsets.UTF_8)
+        try {
+            val (iv, encrypted) = aesGcmEncrypt(getOrCreateKey(), AAD_SCHEDULED, plain, iv = null)
+            val file = scheduledAtomicFile
+            val out = file.startWrite()
+            try {
+                out.write(byteArrayOf(FORMAT_VERSION))
+                out.write(iv)
+                out.write(encrypted)
+                file.finishWrite(out)
+            } catch (e: Exception) {
+                file.failWrite(out)
+                throw e
+            }
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    @Synchronized
+    fun loadScheduledMessages(): List<ScheduledMessage> {
+        val rawFile = File(context.filesDir, SCHEDULED_FILE_NAME)
+        if (!rawFile.exists()) return emptyList()
+        val data = runCatching { scheduledAtomicFile.readFully() }.getOrNull() ?: return emptyList()
+        if (data.size <= 1 + IV_BYTES + 16 || data[0] != FORMAT_VERSION) return emptyList()
+        val iv = data.copyOfRange(1, 1 + IV_BYTES)
+        val body = data.copyOfRange(1 + IV_BYTES, data.size)
+        val decrypted = try {
+            aesGcmDecrypt(getOrCreateKey(), iv, AAD_SCHEDULED, body)
+        } catch (_: Throwable) {
+            return emptyList()
+        } finally {
+            data.fill(0)
+            body.fill(0)
+        }
+        val jsonStr = String(decrypted, Charsets.UTF_8)
+        decrypted.fill(0)
+        return ScheduledMessageCodec.decode(jsonStr)
+    }
+
+    @Synchronized
+    fun wipeScheduledMessages() {
+        runCatching { scheduledAtomicFile.delete() }
+    }
+
+    /** Deletes the Keystore key, encrypted identity, seq, and scheduled queue files. Safe to call when absent. */
     @Synchronized
     fun wipe() {
         runCatching { atomicFile.delete() }
         runCatching { seqAtomicFile.delete() }
+        runCatching { scheduledAtomicFile.delete() }
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)

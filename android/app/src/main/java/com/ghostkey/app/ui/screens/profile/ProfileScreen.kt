@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.MainActivity
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.data.AvatarPrivacyConfig
+import com.ghostkey.app.data.Contact
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.components.GhostDialogCard
@@ -60,6 +62,10 @@ fun ProfileScreen(
     userAlias: String,
     myAvatarBase64: String?,
     myPgpKeys: PgpKeyPairArmored?,
+    avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig(),
+    contacts: List<Contact> = emptyList(),
+    onUpdateAvatarPrivacy: (AvatarPrivacyConfig) -> Unit = {},
+    onShowToast: (String) -> Unit = {},
     onSaveAlias: (String) -> Unit,
     onPickAvatarUri: (Uri) -> Unit,
     onCopyDropId: () -> Unit,
@@ -81,6 +87,7 @@ fun ProfileScreen(
     var showPanicConfirm by remember { mutableStateOf(false) }
     var showAvatarSheet by remember { mutableStateOf(false) }
     var showAvatarViewer by remember { mutableStateOf(false) }
+    var showAvatarPrivacySheet by remember { mutableStateOf(false) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(
@@ -330,6 +337,19 @@ fun ProfileScreen(
                     onCopyPublicKey()
                 }
             )
+
+            SettingsDivider()
+
+            SettingsActionRow(
+                icon = AppIcons.Shield,
+                title = strings.avatarPrivacyTitle,
+                subtitle = formatAvatarPrivacySummary(avatarPrivacy, strings),
+                iconTint = palette.connected,
+                onClick = {
+                    haptics.tap()
+                    showAvatarPrivacySheet = true
+                }
+            )
         }
 
         Spacer(modifier = Modifier.height(28.dp))
@@ -397,8 +417,32 @@ fun ProfileScreen(
                         avatarPicker.launch("image/*")
                     }
                 )
+                OutlinedButton(
+                    onClick = {
+                        showAvatarSheet = false
+                        showAvatarPrivacySheet = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(AppIcons.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.avatarPrivacyTitle, fontSize = 13.sp)
+                }
             }
         }
+    }
+
+    if (showAvatarPrivacySheet) {
+        AvatarPrivacySheet(
+            currentConfig = avatarPrivacy,
+            contacts = contacts,
+            onSave = { updated ->
+                onUpdateAvatarPrivacy(updated)
+                onShowToast(strings.avatarPrivacySavedNotice)
+            },
+            onDismiss = { showAvatarPrivacySheet = false }
+        )
     }
 
     if (showPanicConfirm) {

@@ -1,0 +1,377 @@
+package com.ghostkey.app.ui.screens.chats
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ghostkey.app.data.ScheduledMessage
+import com.ghostkey.app.ui.AppIcons
+import com.ghostkey.app.ui.components.GhostModalSheet
+import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.theme.GhostTheme
+import com.ghostkey.app.ui.theme.TabularMonoStyle
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+
+@Composable
+internal fun ScheduleMessageDialog(
+    persistEncrypted: Boolean,
+    ephemeralMode: Boolean,
+    onSchedule: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+
+    val initialCal = remember {
+        Calendar.getInstance().apply {
+            add(Calendar.MINUTE, 15)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+    var dayOffset by remember { mutableIntStateOf(0) }
+    var selectedHour by remember { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
+    var selectedMinute by remember { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
+
+    val targetMs = remember(dayOffset, selectedHour, selectedMinute) {
+        Calendar.getInstance().apply {
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, dayOffset)
+            set(Calendar.HOUR_OF_DAY, selectedHour)
+            set(Calendar.MINUTE, selectedMinute)
+        }.timeInMillis
+    }
+    val nowMs = System.currentTimeMillis()
+    val isFutureValid = targetMs > nowMs + 55_000L
+    val formattedPreview = remember(targetMs) {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(targetMs))
+    }
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.scheduleMessageTitle,
+        headerIcon = AppIcons.Hourglass,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Quick presets
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val presets = listOf(
+                    strings.schedulePreset15m to { System.currentTimeMillis() + 15 * 60_000L },
+                    strings.schedulePreset1h to { System.currentTimeMillis() + 60 * 60_000L },
+                    strings.schedulePreset3h to { System.currentTimeMillis() + 3 * 60 * 60_000L },
+                    strings.schedulePresetTomorrow9 to {
+                        Calendar.getInstance().apply {
+                            add(Calendar.DAY_OF_YEAR, 1)
+                            set(Calendar.HOUR_OF_DAY, 9)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                    }
+                )
+                presets.forEach { (label, computeMs) ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.accentSoft,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                haptics.tap()
+                                onSchedule(computeMs())
+                            }
+                    ) {
+                        Text(
+                            text = label,
+                            color = palette.accent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            // Day selector
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val days = listOf(
+                    0 to strings.scheduleTodayLabel,
+                    1 to strings.scheduleTomorrowLabel,
+                    2 to "+2d",
+                    3 to "+3d"
+                )
+                days.forEach { (offset, label) ->
+                    val selected = dayOffset == offset
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) palette.accent else palette.surface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                0.75.dp,
+                                if (selected) palette.accent else palette.divider.copy(alpha = 0.7f),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                haptics.tick()
+                                dayOffset = offset
+                            }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) palette.accentText else palette.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Hour & Minute steppers
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TimeStepper(
+                    value = selectedHour,
+                    onDec = {
+                        haptics.tick()
+                        selectedHour = (selectedHour + 23) % 24
+                    },
+                    onInc = {
+                        haptics.tick()
+                        selectedHour = (selectedHour + 1) % 24
+                    }
+                )
+                Text(
+                    text = ":",
+                    color = palette.textPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                TimeStepper(
+                    value = selectedMinute,
+                    onDec = {
+                        haptics.tick()
+                        selectedMinute = (selectedMinute + 59) % 60
+                    },
+                    onInc = {
+                        haptics.tick()
+                        selectedMinute = (selectedMinute + 1) % 60
+                    }
+                )
+            }
+
+            // Preview + storage note
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surface)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = formattedPreview,
+                    color = if (isFutureValid) palette.textPrimary else palette.error,
+                    style = TabularMonoStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                )
+                if (!isFutureValid) {
+                    Text(
+                        text = strings.scheduleMustBeFutureError,
+                        color = palette.error,
+                        fontSize = 11.5.sp
+                    )
+                }
+                Text(
+                    text = if (persistEncrypted && !ephemeralMode) {
+                        strings.scheduleEncryptedNote
+                    } else {
+                        strings.scheduleRamOnlyNote
+                    },
+                    color = palette.textSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                )
+            }
+
+            PrimaryActionButton(
+                text = strings.scheduleConfirmBtn,
+                enabled = isFutureValid,
+                onClick = {
+                    haptics.confirm()
+                    onSchedule(targetMs)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeStepper(
+    value: Int,
+    onDec: () -> Unit,
+    onInc: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        IconButton(
+            onClick = onDec,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(palette.surfaceVariant)
+        ) {
+            Text(
+                text = "−",
+                color = palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            text = value.toString().padStart(2, '0'),
+            color = palette.textPrimary,
+            style = TabularMonoStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        )
+        IconButton(
+            onClick = onInc,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(palette.surfaceVariant)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ScheduledMessagesSheet(
+    messages: List<ScheduledMessage>,
+    onSendNow: (String) -> Unit,
+    onCancel: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    val strings = GhostTheme.strings
+    val haptics = rememberGhostHaptics()
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+
+    GhostModalSheet(
+        onDismiss = onDismiss,
+        title = strings.scheduleQueueTitle,
+        headerIcon = AppIcons.Hourglass,
+        headerIconTint = palette.accent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            messages.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.surface)
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.text,
+                            color = palette.textPrimary,
+                            fontSize = 13.5.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = fmt.format(Date(item.scheduledAtMs)),
+                            color = palette.accent,
+                            style = TabularMonoStyle.copy(fontSize = 11.5.sp)
+                        )
+                    }
+                    TextButton(onClick = {
+                        haptics.confirm()
+                        onSendNow(item.id)
+                    }) {
+                        Text(strings.scheduleSendNowBtn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(onClick = {
+                        haptics.tick()
+                        onCancel(item.id)
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = strings.cancelBtn,
+                            tint = palette.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            if (messages.isEmpty()) {
+                IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Icon(Icons.Default.Close, contentDescription = strings.closeBtn, tint = palette.textSecondary)
+                }
+            }
+        }
+    }
+}

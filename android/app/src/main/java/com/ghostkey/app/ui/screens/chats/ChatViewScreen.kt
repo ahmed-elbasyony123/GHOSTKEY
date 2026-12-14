@@ -80,6 +80,7 @@ import com.ghostkey.app.data.DEFAULT_QUICK_REACTIONS
 import com.ghostkey.app.data.DeliveryState
 import com.ghostkey.app.data.MessageContent
 import com.ghostkey.app.data.PollResult
+import com.ghostkey.app.data.ScheduledMessage
 import com.ghostkey.app.data.calculateMessageReactions
 import com.ghostkey.app.data.calculatePollResults
 import com.ghostkey.app.data.localPollVoteOptionId
@@ -185,9 +186,15 @@ fun ChatViewScreen(
     recordElapsedMs: Long,
     disappearingTtlSeconds: Long? = null,
     availableContacts: List<Contact> = emptyList(),
+    scheduledMessages: List<ScheduledMessage> = emptyList(),
+    persistScheduledMessages: Boolean = false,
+    ephemeralMode: Boolean = false,
     onBack: () -> Unit,
     onSendMessage: (text: String, replyToId: String?) -> Unit,
-    onSendMedia: (List<Uri>, String) -> Unit,
+    onSendMedia: (List<Uri>, String, Boolean) -> Unit,
+    onScheduleMessage: (text: String, replyToId: String?, scheduledAtMs: Long) -> Unit = { _, _, _ -> },
+    onCancelScheduledMessage: (String) -> Unit = {},
+    onSendScheduledMessageNow: (String) -> Unit = {},
     onSendPoll: (question: String, options: List<String>) -> Unit,
     onPollVote: (pollId: String, optionId: String) -> Unit,
     onReactMessage: (ChatMessage, String) -> Unit = { _, _ -> },
@@ -231,6 +238,8 @@ fun ChatViewScreen(
     var showIntroduceDialog by remember(chatId) { mutableStateOf(false) }
     var showAttachmentSheet by remember(chatId) { mutableStateOf(false) }
     var showPollDialog by remember(chatId) { mutableStateOf(false) }
+    var showScheduleDialog by remember(chatId) { mutableStateOf(false) }
+    var showScheduledQueueSheet by remember(chatId) { mutableStateOf(false) }
     var showClearBothConfirm by remember(chatId) { mutableStateOf(false) }
     var contextMenuMessage by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
@@ -244,9 +253,21 @@ fun ChatViewScreen(
             val time = GhostKeyUtils.formatClockTime(m.timestamp)
             val sender = if (m.isOutgoing) strings.youLabel else (m.senderAlias ?: chatTitle)
             when (val c = m.content) {
-                is MessageContent.ImageMedia -> m.id to MediaViewerContent.Image(c.imageBytes, c.filename, "$sender · $time")
+                is MessageContent.ImageMedia -> m.id to MediaViewerContent.Image(
+                    bytes = c.imageBytes,
+                    title = c.filename,
+                    subtitle = "$sender · $time",
+                    mimeType = c.mimeType,
+                    allowSave = m.isOutgoing || c.allowSave
+                )
                 is MessageContent.FileMedia -> if (c.mimeType.startsWith("video/", ignoreCase = true) && c.dataBytes != null) {
-                    m.id to MediaViewerContent.Video(c.dataBytes, c.filename, "$sender · $time")
+                    m.id to MediaViewerContent.Video(
+                        bytes = c.dataBytes,
+                        title = c.filename,
+                        subtitle = "$sender · $time",
+                        mimeType = c.mimeType,
+                        allowSave = m.isOutgoing || c.allowSave
+                    )
                 } else null
                 else -> null
             }
@@ -256,10 +277,30 @@ fun ChatViewScreen(
     fun openMedia(msg: ChatMessage, isVideo: Boolean, bytes: ByteArray, title: String) {
         val time = GhostKeyUtils.formatClockTime(msg.timestamp)
         val sender = if (msg.isOutgoing) strings.youLabel else (msg.senderAlias ?: chatTitle)
-        val fallback = if (isVideo) {
-            MediaViewerContent.Video(bytes, title, "$sender · $time")
-        } else {
-            MediaViewerContent.Image(bytes, title, "$sender · $time")
+        val fallback = when (val c = msg.content) {
+            is MessageContent.ImageMedia -> MediaViewerContent.Image(
+                bytes = bytes,
+                title = title,
+                subtitle = "$sender · $time",
+                mimeType = c.mimeType,
+                allowSave = msg.isOutgoing || c.allowSave
+            )
+            is MessageContent.FileMedia -> if (isVideo) {
+                MediaViewerContent.Video(
+                    bytes = bytes,
+                    title = title,
+                    subtitle = "$sender · $time",
+                    mimeType = c.mimeType,
+                    allowSave = msg.isOutgoing || c.allowSave
+                )
+            } else {
+                MediaViewerContent.Image(bytes, title, "$sender · $time", allowSave = msg.isOutgoing || c.allowSave)
+            }
+            else -> if (isVideo) {
+                MediaViewerContent.Video(bytes, title, "$sender · $time", allowSave = msg.isOutgoing)
+            } else {
+                MediaViewerContent.Image(bytes, title, "$sender · $time", allowSave = msg.isOutgoing)
+            }
         }
         val idx = chatMediaGallery.indexOfFirst { it.first == msg.id }
         if (idx >= 0) {
@@ -423,7 +464,7 @@ fun ChatViewScreen(
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) onSendMedia(uris, "")
+        if (uris.isNotEmpty()) onSendMedia(uris, "", false)
     }
 
     val density = LocalDensity.current
@@ -435,8 +476,8 @@ fun ChatViewScreen(
 
     BackHandler(
         enabled = contextMenuMessage != null || (mediaViewerItems.isEmpty() && !showAttachmentSheet &&
-            !showPollDialog && !showIntroduceDialog && !showTtlSheet && !showPeerInfoSheet &&
-            messageInfoTarget == null && !showClearBothConfirm)
+            !showPollDialog && !showScheduleDialog && !showScheduledQueueSheet && !showIntroduceDialog &&
+            !showTtlSheet && !showPeerInfoSheet && messageInfoTarget == null && !showClearBothConfirm)
     ) {
         if (contextMenuMessage != null) contextMenuMessage = null else onBack()
     }
@@ -970,7 +1011,12 @@ fun ChatViewScreen(
                                             onFileClick = { clicked ->
                                                 val fileContent = clicked.content as? MessageContent.FileMedia
                                                 val doc = fileContent?.let { fc ->
-                                                    resolveInAppDocument(fc.filename, fc.mimeType, fc.dataBytes)
+                                                    resolveInAppDocument(
+                                                        filename = fc.filename,
+                                                        mimeType = fc.mimeType,
+                                                        bytes = fc.dataBytes,
+                                                        allowSave = clicked.isOutgoing || fc.allowSave
+                                                    )
                                                 }
                                                 if (doc != null) {
                                                     activeDocument = doc
@@ -1109,6 +1155,41 @@ fun ChatViewScreen(
                     }
                 }
 
+                if (scheduledMessages.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.accentSoft)
+                            .clickable {
+                                haptics.tap()
+                                showScheduledQueueSheet = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Hourglass,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "${strings.scheduleQueueTitle} (${scheduledMessages.size})",
+                            color = palette.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = ExtraIcons.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
                 val canCompose = (!isMessageRequest || canReplyToMessageRequest) &&
                     (!isOutgoingRequestPending || canSendUnverified)
                 HorizontalDivider(color = palette.divider.copy(alpha = 0.5f), thickness = 0.5.dp)
@@ -1130,6 +1211,13 @@ fun ChatViewScreen(
                             inputText = ""
                             replyingTo = null
                             onSendMessage(toSend, replyId)
+                        },
+                        onScheduleClick = {
+                            if (inputText.isNotBlank()) {
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                                showScheduleDialog = true
+                            }
                         },
                         onStopRecording = onStopRecording,
                         onCancelRecording = onCancelRecording
@@ -1156,7 +1244,8 @@ fun ChatViewScreen(
                 .draggable(
                     orientation = Orientation.Horizontal,
                     enabled = mediaViewerItems.isEmpty() && contextMenuMessage == null &&
-                        !showAttachmentSheet && !showPollDialog && !showIntroduceDialog && !showTtlSheet &&
+                        !showAttachmentSheet && !showPollDialog && !showScheduleDialog &&
+                        !showScheduledQueueSheet && !showIntroduceDialog && !showTtlSheet &&
                         !showPeerInfoSheet && messageInfoTarget == null && !showClearBothConfirm,
                     state = rememberDraggableState { delta ->
                         val directional = if (isRtl) -delta else delta
@@ -1231,6 +1320,7 @@ fun ChatViewScreen(
             MediaViewerDialog(
                 items = mediaViewerItems,
                 initialIndex = mediaViewerStartIndex,
+                onShowToast = { msg, _ -> onShowToast(msg) },
                 onDismiss = { mediaViewerItems = emptyList() }
             )
         }
@@ -1252,7 +1342,40 @@ fun ChatViewScreen(
                     onCopyText(label, text)
                     onShowToast(strings.copiedNotice)
                 },
+                onShowToast = { msg, _ -> onShowToast(msg) },
                 onDismiss = { activeDocument = null }
+            )
+        }
+
+        if (showScheduleDialog && inputText.isNotBlank()) {
+            ScheduleMessageDialog(
+                persistEncrypted = persistScheduledMessages,
+                ephemeralMode = ephemeralMode,
+                onSchedule = { scheduledAtMs ->
+                    val toSend = inputText
+                    val replyId = replyingTo?.id
+                    inputText = ""
+                    replyingTo = null
+                    showScheduleDialog = false
+                    onScheduleMessage(toSend, replyId, scheduledAtMs)
+                    onShowToast(strings.scheduledQueuedNotice)
+                },
+                onDismiss = { showScheduleDialog = false }
+            )
+        }
+
+        if (showScheduledQueueSheet) {
+            ScheduledMessagesSheet(
+                messages = scheduledMessages,
+                onSendNow = { id ->
+                    onSendScheduledMessageNow(id)
+                    if (scheduledMessages.size <= 1) showScheduledQueueSheet = false
+                },
+                onCancel = { id ->
+                    onCancelScheduledMessage(id)
+                    if (scheduledMessages.size <= 1) showScheduledQueueSheet = false
+                },
+                onDismiss = { showScheduledQueueSheet = false }
             )
         }
     }

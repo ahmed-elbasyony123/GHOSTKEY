@@ -33,6 +33,7 @@ import com.ghostkey.app.AppLanguage
 import com.ghostkey.app.AppThemeMode
 import com.ghostkey.app.BuildConfig
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.data.AvatarPrivacyConfig
 import com.ghostkey.app.net.ArtiTorManager
 import com.ghostkey.app.net.ArtiTorState
 import com.ghostkey.app.net.NetworkDiagnostics
@@ -42,6 +43,7 @@ import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.*
 import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
+import com.ghostkey.app.ui.screens.profile.formatAvatarPrivacySummary
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.GhostKeyUtils
 import java.util.Date
@@ -431,6 +433,8 @@ internal fun PrivacySettingsPage(
     allowContactRequests: Boolean,
     allowUnverifiedMessages: Boolean,
     ephemeralMode: Boolean,
+    persistScheduledMessages: Boolean = false,
+    avatarPrivacy: AvatarPrivacyConfig = AvatarPrivacyConfig(),
     onBack: () -> Unit,
     onLockEnabledChange: (Boolean) -> Unit,
     onToggleBiometricUnlock: (Boolean) -> Unit,
@@ -438,6 +442,8 @@ internal fun PrivacySettingsPage(
     onToggleAllowContactRequests: (Boolean) -> Unit,
     onToggleAllowUnverifiedMessages: (Boolean) -> Unit,
     onEphemeralModeChange: (Boolean) -> Unit,
+    onTogglePersistScheduledMessages: (Boolean) -> Unit = {},
+    onOpenAvatarPrivacy: () -> Unit = {},
     onOpenAppPin: () -> Unit,
     onOpenDuressPin: () -> Unit,
     onOpenStealth: () -> Unit
@@ -514,6 +520,14 @@ internal fun PrivacySettingsPage(
                 onCheckedChange = onToggleAllowUnverifiedMessages,
                 iconTint = palette.error
             )
+            SettingsDivider()
+            SettingsActionRow(
+                icon = AppIcons.Shield,
+                title = strings.avatarPrivacyTitle,
+                subtitle = formatAvatarPrivacySummary(avatarPrivacy, strings),
+                onClick = onOpenAvatarPrivacy,
+                iconTint = palette.connected
+            )
         }
 
         // Card 3: Anti-Forensics & Stealth
@@ -524,6 +538,17 @@ internal fun PrivacySettingsPage(
                 subtitle = strings.ephemeralToggleSubtitle,
                 checked = ephemeralMode,
                 onCheckedChange = onEphemeralModeChange
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = AppIcons.Hourglass,
+                title = strings.persistScheduledTitle,
+                subtitle = strings.persistScheduledSubtitle,
+                checked = persistScheduledMessages && !ephemeralMode,
+                onCheckedChange = { enabled ->
+                    if (!ephemeralMode) onTogglePersistScheduledMessages(enabled)
+                },
+                iconTint = palette.accent
             )
             SettingsDivider()
             SettingsActionRow(

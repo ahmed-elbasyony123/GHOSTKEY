@@ -69,6 +69,7 @@ internal fun ChatComposerBar(
     onAttachClick: () -> Unit,
     onMicClick: () -> Unit,
     onSendClick: () -> Unit,
+    onScheduleClick: () -> Unit = {},
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit
 ) {
@@ -166,9 +167,29 @@ internal fun ChatComposerBar(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     val isTextEmpty = inputText.isBlank()
+                    if (!isTextEmpty) {
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onScheduleClick()
+                            },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(palette.surfaceVariant)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Hourglass,
+                                contentDescription = strings.scheduleMessageTitle,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                     val actionBg by animateColorAsState(
                         targetValue = if (isTextEmpty) palette.surfaceVariant else palette.accent,
                         animationSpec = tween(200),

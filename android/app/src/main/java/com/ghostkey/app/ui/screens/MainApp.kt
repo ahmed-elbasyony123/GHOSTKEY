@@ -146,6 +146,10 @@ internal fun MainApp(
                         state.contacts.filter { it.dropId != activeContact?.dropId && !it.isSelfChat }
                     }
 
+                    val chatScheduled = remember(state.scheduledMessages, activeChatId) {
+                        state.scheduledMessages.filter { it.chatId == activeChatId }
+                    }
+
                     ChatViewScreen(
                         chatId = activeChatId,
                         chatTitle = title,
@@ -167,9 +171,15 @@ internal fun MainApp(
                         recordElapsedMs = state.recordElapsedMs,
                         disappearingTtlSeconds = activeContact?.disappearingTtlSeconds,
                         availableContacts = otherContacts,
+                        scheduledMessages = chatScheduled,
+                        persistScheduledMessages = state.persistScheduledMessages,
+                        ephemeralMode = state.ephemeralMode,
                         onBack = { viewModel.navigateTo(AppNavScreen.CHATS_LIST) },
                         onSendMessage = viewModel::sendMessageToActiveChat,
                         onSendMedia = viewModel::sendMediaToActiveChat,
+                        onScheduleMessage = viewModel::scheduleMessageForActiveChat,
+                        onCancelScheduledMessage = viewModel::cancelScheduledMessage,
+                        onSendScheduledMessageNow = viewModel::sendScheduledMessageNow,
                         onSendPoll = viewModel::sendPollToActiveChat,
                         onPollVote = viewModel::voteInActivePoll,
                         onReactMessage = viewModel::reactToMessage,
@@ -242,12 +252,17 @@ internal fun MainApp(
                         relayErrorDetail = state.relayErrorDetail,
                         relayFailureCategory = state.relayFailureCategory,
                         artiState = state.artiState,
+                        persistScheduledMessages = state.persistScheduledMessages,
+                        avatarPrivacy = state.avatarPrivacy,
+                        contacts = state.contacts,
                         onLanguageChange = viewModel::setLanguage,
                         onThemeModeChange = viewModel::setThemeMode,
                         onToggleAllowContactRequests = viewModel::setAllowContactRequests,
                         onToggleAllowUnverifiedMessages = viewModel::setAllowUnverifiedMessages,
                         onToggleScrambleKeypad = viewModel::setScrambleKeypad,
                         onToggleBiometricUnlock = viewModel::setBiometricUnlockEnabled,
+                        onTogglePersistScheduledMessages = viewModel::setPersistScheduledMessages,
+                        onUpdateAvatarPrivacy = viewModel::updateAvatarPrivacy,
                         onBackupRelayUrlChange = viewModel::setBackupRelayUrl,
                         onToggleSplitRouting = viewModel::setSplitRoutingEnabled,
                         onToggleE2eeReceipts = viewModel::setE2eeReceiptsEnabled,
@@ -286,6 +301,10 @@ internal fun MainApp(
                         userAlias = state.userAlias,
                         myAvatarBase64 = state.myAvatarBase64,
                         myPgpKeys = state.myPgpKeys,
+                        avatarPrivacy = state.avatarPrivacy,
+                        contacts = state.contacts,
+                        onUpdateAvatarPrivacy = viewModel::updateAvatarPrivacy,
+                        onShowToast = { msg -> toastState.show(msg) },
                         onSaveAlias = { newAlias -> viewModel.onAutoSaveSettings(state.relayServerUrl, newAlias) },
                         onPickAvatarUri = viewModel::setProfilePictureFromUri,
                         onCopyDropId = {

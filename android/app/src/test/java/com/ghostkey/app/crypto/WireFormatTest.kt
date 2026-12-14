@@ -417,4 +417,42 @@ class WireFormatTest {
             )
         )
     }
+
+    @Test
+    fun mediaEnvelope_defaultsAllowSaveFalseAndPreservesTrueFlag() {
+        val protectedRaw = WireFormat.buildMedia(
+            mimeType = "image/webp",
+            filename = "secret.webp",
+            bytes = byteArrayOf(1, 2, 3)
+        )
+        val parsedProtected = WireFormat.parse(protectedRaw)
+        assertNotNull(parsedProtected)
+        assertFalse(parsedProtected!!.allowSave)
+
+        val allowedRaw = WireFormat.buildMedia(
+            mimeType = "image/webp",
+            filename = "shared.webp",
+            bytes = byteArrayOf(4, 5, 6),
+            allowSave = true
+        )
+        val parsedAllowed = WireFormat.parse(allowedRaw)
+        assertNotNull(parsedAllowed)
+        assertTrue(parsedAllowed!!.allowSave)
+    }
+
+    @Test
+    fun profileUpdate_encodesAndParsesAvatarClearFlag() {
+        val raw = WireFormat.buildProfileUpdate(
+            profileAlias = "Alice",
+            avatarBase64 = "",
+            avatarHash = ""
+        )
+        val parsed = WireFormat.parse(raw)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isProfileUpdate)
+        assertTrue(parsed.avatarCleared)
+        assertEquals("Alice", parsed.profileAlias)
+        assertNull(parsed.avatarBase64)
+        assertNull(parsed.avatarHash)
+    }
 }
