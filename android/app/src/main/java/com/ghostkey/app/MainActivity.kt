@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.ghostkey.app.data.LastUnlockMethod
 import com.ghostkey.app.net.RelayImportParser
 import com.ghostkey.app.ui.motion.GhostHaptics
+import com.ghostkey.app.util.ShareIntentSanitizer
 import com.ghostkey.app.ui.screens.MainApp
 import com.ghostkey.app.ui.screens.lock.LockScreen
 import com.ghostkey.app.ui.screens.onboarding.OnboardingFlow
@@ -73,7 +74,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -142,16 +145,29 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_VIEW) return
-        val uri = intent.data?.toString()?.trim() ?: return
-        when {
-            RelayImportParser.isRelayImportIntentUri(uri) -> viewModel.handleRelayImportLink(uri)
-            uri.startsWith("ghostkey://pair", ignoreCase = true) ||
-                uri.contains("pair=", ignoreCase = true) -> viewModel.handleIncomingPairLink(uri)
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data?.toString()?.trim() ?: return
+                when {
+                    RelayImportParser.isRelayImportIntentUri(uri) -> viewModel.handleRelayImportLink(uri)
+                    uri.startsWith("ghostkey://pair", ignoreCase = true) ||
+                        uri.contains("pair=", ignoreCase = true) -> viewModel.handleIncomingPairLink(uri)
+                }
+            }
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+                val payload = ShareIntentSanitizer.extractFromIntent(intent, packageName)
+                intent.action = null
+                if (payload != null) {
+                    viewModel.handleIncomingShare(payload)
+                }
+            }
         }
     }
 

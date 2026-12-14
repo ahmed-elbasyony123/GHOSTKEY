@@ -599,6 +599,21 @@ class AppStrings(values: Map<String, String>) {
     val relayWizardUseOfflineBtn: String get() = values.getValue("relayWizardUseOfflineBtn")
     val relayWizardImportBtn: String get() = values.getValue("relayWizardImportBtn")
     val relayWizardCopyRepoBtn: String get() = values.getValue("relayWizardCopyRepoBtn")
+
+    // External Android Share Target (WhatsApp-style Share Picker)
+    val shareTargetTitle: String get() = values.getValue("shareTargetTitle")
+    val shareTargetSubtitle: String get() = values.getValue("shareTargetSubtitle")
+    val shareTargetSearchPlaceholder: String get() = values.getValue("shareTargetSearchPlaceholder")
+    val shareTargetTabAll: String get() = values.getValue("shareTargetTabAll")
+    val shareTargetTabContacts: String get() = values.getValue("shareTargetTabContacts")
+    val shareTargetTabGroups: String get() = values.getValue("shareTargetTabGroups")
+    val shareTargetEmpty: String get() = values.getValue("shareTargetEmpty")
+    val shareTargetItemsAttachedSuffix: String get() = values.getValue("shareTargetItemsAttachedSuffix")
+    val shareTargetTextPreviewLabel: String get() = values.getValue("shareTargetTextPreviewLabel")
+    val shareTargetCaptionPlaceholder: String get() = values.getValue("shareTargetCaptionPlaceholder")
+    val shareTargetSendBtn: String get() = values.getValue("shareTargetSendBtn")
+    val shareTargetSentNoticePrefix: String get() = values.getValue("shareTargetSentNoticePrefix")
+    val shareTargetChatsSuffix: String get() = values.getValue("shareTargetChatsSuffix")
 }
 
 val EnStrings = AppStrings(mapOf(
@@ -1172,7 +1187,21 @@ val EnStrings = AppStrings(mapOf(
     "relayWizardOpenGhostRelayBtn" to "Open Ghost Relay",
     "relayWizardUseOfflineBtn" to "Continue Without Relay (Offline Mesh)",
     "relayWizardImportBtn" to "Import Relay QR / Link",
-    "relayWizardCopyRepoBtn" to "Copy Self-Hosting Guide Link"
+    "relayWizardCopyRepoBtn" to "Copy Self-Hosting Guide Link",
+
+    "shareTargetTitle" to "Share to GhostKey",
+    "shareTargetSubtitle" to "Select contacts or groups",
+    "shareTargetSearchPlaceholder" to "Search contacts and groups...",
+    "shareTargetTabAll" to "All",
+    "shareTargetTabContacts" to "Contacts",
+    "shareTargetTabGroups" to "Groups",
+    "shareTargetEmpty" to "No contacts or groups available yet. Pair a contact or create a group first.",
+    "shareTargetItemsAttachedSuffix" to "item(s) ready to encrypt & send",
+    "shareTargetTextPreviewLabel" to "Shared text",
+    "shareTargetCaptionPlaceholder" to "Add a caption (optional)...",
+    "shareTargetSendBtn" to "Send",
+    "shareTargetSentNoticePrefix" to "Encrypted & sent to",
+    "shareTargetChatsSuffix" to "chat(s)"
 ))
 
 val ArStrings = AppStrings(mapOf(
@@ -1746,5 +1775,19 @@ val ArStrings = AppStrings(mapOf(
     "relayWizardOpenGhostRelayBtn" to "فتح Ghost Relay",
     "relayWizardUseOfflineBtn" to "المتابعة بدون Relay (شبكة محلية)",
     "relayWizardImportBtn" to "استيراد رابط أو QR للـ Relay",
-    "relayWizardCopyRepoBtn" to "نسخ رابط دليل الاستضافة الذاتية"
+    "relayWizardCopyRepoBtn" to "نسخ رابط دليل الاستضافة الذاتية",
+
+    "shareTargetTitle" to "مشاركة إلى GhostKey",
+    "shareTargetSubtitle" to "اختر جهات الاتصال أو المجموعات",
+    "shareTargetSearchPlaceholder" to "ابحث في جهات الاتصال والمجموعات...",
+    "shareTargetTabAll" to "الكل",
+    "shareTargetTabContacts" to "جهات الاتصال",
+    "shareTargetTabGroups" to "المجموعات",
+    "shareTargetEmpty" to "لا توجد جهات اتصال أو مجموعات بعد. أضف جهة اتصال أو أنشئ مجموعة أولاً.",
+    "shareTargetItemsAttachedSuffix" to "عنصر جاهز للتشفير والإرسال",
+    "shareTargetTextPreviewLabel" to "نص مشترك",
+    "shareTargetCaptionPlaceholder" to "أضف تعليقاً (اختياري)...",
+    "shareTargetSendBtn" to "إرسال",
+    "shareTargetSentNoticePrefix" to "تم التشفير والإرسال إلى",
+    "shareTargetChatsSuffix" to "محادثة"
 ))

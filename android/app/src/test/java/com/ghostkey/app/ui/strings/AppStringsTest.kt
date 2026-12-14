@@ -97,5 +97,9 @@ class AppStringsTest {
         assertTrue(ArStrings.noRelayYetBtn.isNotBlank())
         assertTrue(EnStrings.relayWizardTitle.isNotBlank())
         assertTrue(ArStrings.relayWizardTitle.isNotBlank())
+        assertTrue(EnStrings.shareTargetTitle.isNotBlank())
+        assertTrue(ArStrings.shareTargetTitle.isNotBlank())
+        assertTrue(EnStrings.shareTargetSendBtn.isNotBlank())
+        assertTrue(ArStrings.shareTargetSendBtn.isNotBlank())
     }
 }

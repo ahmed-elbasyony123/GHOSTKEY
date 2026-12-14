@@ -12,7 +12,7 @@
 > **Latest Highlights:**
 > - **Hardened Tor & Network Redundancy:** Faster Arti circuit bootstrapping (`32 KiB` proxy buffers, isolated connection tokens), fail-closed DNS + Cloudflare/Quad9 DoH (`FailClosedTorDns` / `ClearnetDoHDns`, zero `Dns.SYSTEM`), unified primary + backup relay failover (`2-strike` hysteresis & parallel backup polling), fast `ConnectivityManager.NetworkCallback` handoff, HTTP/1.1 Keep-Alive on Ghost Relay, and debounced auto-connect.
 > - **Protected Media, Scheduled Messages & Profile Privacy:** Outgoing attachments default to **Protected RAM-Only** (`allowSave: false`, preventing gallery save/share/copy unless sender enables Save), optional RAM-only or Keystore-encrypted Scheduled Messages queue, and Verified-only baseline Profile Photo Privacy (`All Verified`, `Allowlist`, `Blocklist`, `Nobody` + signed `avatarClear`).
-> - **Telegram-Grade Chat UX & Onboarding:** Custom Quick Reactions bar, Custom Chat Folders, typography scaling & System Font toggle, dismissible unverified safety banner, in-chat overflow search, Auto-Biometric Unlock memory, toggleable Saved Messages, Security Primer onboarding step, and interactive Relay Setup Wizard.
+> - **Telegram-Grade Chat UX & Onboarding:** Custom Quick Reactions bar, Custom Chat Folders, typography scaling & System Font toggle, dismissible unverified safety banner, in-chat overflow search, Android Share Target (`ACTION_SEND`/`ACTION_SEND_MULTIPLE` for multi-recipient Contacts & Groups), Auto-Biometric Unlock memory, toggleable Saved Messages, Security Primer onboarding step, and interactive Relay Setup Wizard.
 > - **Responsive Self-Hosted Web Client & Hardened Ghost Relay:** Responsive multi-section Web Client with RTL support, custom reactions/folders, protected media, and profile privacy; plus **Ghost Relay** featuring Simple/Pro modes, scheduled relay hours, embedded Tor v3 Onion Service (`rust/arti-relay/` → `libarti_relay.so`), and opt-in Web Client serving (OFF by default).
 > - **F-Droid & Legacy Device Support:** F-Droid metadata (`metadata/com.ghostkey.app.yml`, `metadata/com.ghostkey.relay.yml`) builds lean `arm64-v8a` APKs from source (`rust/arti-mobile` & `rust/arti-relay`), while CI also publishes separate signed APKs for `armeabi-v7a`, `x86_64`, and `x86` emulators on [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases).
 
@@ -186,7 +186,7 @@ flowchart TD
 │   │       ├── components/             # OwlyMascot, MessageBubble (tails & albums), AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad (LTR-locked + scramble)
 │   │       ├── theme/                  # Light/Dark GhostKeyPalette, frosted overlays, GhostSpacing & TabularMono
 │   │       └── strings/Strings.kt      # 100% bilingual EN + AR (RTL) strings
-│   ├── app/src/test/                   # 16 Kotlin test suites
+│   ├── app/src/test/                   # 17 Kotlin test suites
 │   ├── ghost-relay/                    # Companion Android App (com.ghostkey.relay): RAM-only Wire v2 loopback HTTP/WS server + Embedded Arti HS + 4 Kotlin test suites
 │   └── build.gradle.kts                # Release signing + CI versionCode injection
 │
@@ -290,7 +290,7 @@ flowchart LR
 Every push to `main` automatically:
 1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
 2. Builds Arti Tor engines (`libarti_mobile.so` & `libarti_relay.so` for primary `arm64-v8a`, cached; plus separate `build-legacy-abis` matrix for `armeabi-v7a`, `x86_64`, and `x86` emulators on `main`)
-3. Runs Kotlin unit tests (16 `:app` suites + 4 `:ghost-relay` suites)
+3. Runs Kotlin unit tests (17 `:app` suites + 4 `:ghost-relay` suites)
 4. Decodes the release keystore from GitHub Secrets
 5. Builds R8-shrunk release APKs signed with a **stable RSA-4096 keystore**
 6. Auto-increments patch version / `versionCode` and publishes primary (`app-release.apk`, `GhostRelay-arm64-v8a.apk`) + legacy/emulator APKs on GitHub Releases
@@ -350,7 +350,7 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 | **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
 | **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity (mitigable via optional backup/split routing). |
-| **Testing** | ✅ 60/60 Server + 16 `:app` + 4 `:ghost-relay` Kotlin test suites | Automated CI on every push. |
+| **Testing** | ✅ 60/60 Server + 17 `:app` + 4 `:ghost-relay` Kotlin test suites | Automated CI on every push. |
 
 ---
 

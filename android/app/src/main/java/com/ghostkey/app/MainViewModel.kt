@@ -26,6 +26,7 @@ import com.ghostkey.app.service.TorForegroundService
 import com.ghostkey.app.ui.strings.ArStrings
 import com.ghostkey.app.ui.strings.EnStrings
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.IncomingSharePayload
 import com.ghostkey.app.util.MediaExporter
 import com.ghostkey.app.util.deleteTemporaryCameraMedia
 import com.ghostkey.app.ui.screens.chats.shredPdfCacheDirectory
@@ -164,7 +165,9 @@ internal data class MainUiState(
     val useSystemFont: Boolean = false,
     val dismissedVerifyBannerChatIds: Set<String> = emptySet(),
     val lastUnlockMethod: LastUnlockMethod = LastUnlockMethod.PIN,
-    val savedMessagesEnabled: Boolean = false
+    val savedMessagesEnabled: Boolean = false,
+    val pendingShare: IncomingSharePayload? = null,
+    val isSendingShare: Boolean = false
 )
 
 /**
@@ -200,6 +203,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private var isForeground = false
     private var pendingPairUri: String? = null
     private var pendingRelayUri: String? = null
+    private var deferredShare: IncomingSharePayload? = null
     private var relayProbeJob: Job? = null
     private var settingsReconnectJob: Job? = null
     private var backupReconnectJob: Job? = null
@@ -435,6 +439,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         else {
             processPendingPairUriIfReady()
             processPendingRelayImportIfReady()
+            processPendingShareIfReady()
             torCoordinator.ensureConnectedOnResume()
         }
     }
@@ -740,6 +745,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         torCoordinator.connectOrAwaitTor(stored.mine, stored.groups, st.offlineBleMeshEnabled, st.offlineWifiDirectEnabled)
         processPendingPairUriIfReady()
         processPendingRelayImportIfReady()
+        processPendingShareIfReady()
     }
 
     private fun withSelfChatContact(keys: PgpKeyPairArmored, contacts: List<Contact>): List<Contact> {
@@ -813,6 +819,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 torCoordinator.connectOrAwaitTor(pair, st.groups, st.offlineBleMeshEnabled, st.offlineWifiDirectEnabled)
                 processPendingPairUriIfReady()
                 processPendingRelayImportIfReady()
+                processPendingShareIfReady()
             } catch (e: Exception) {
                 _uiState.update { cur ->
                     cur.copy(
@@ -2164,6 +2171,93 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
+    fun handleIncomingShare(payload: IncomingSharePayload) {
+        if (!payload.hasContent) return
+        val st = _uiState.value
+        if (st.isOnboarding || st.isLocked || st.myPgpKeys == null) {
+            deferredShare = payload
+            return
+        }
+        _uiState.update { it.copy(pendingShare = payload, isSendingShare = false) }
+    }
+
+    private fun processPendingShareIfReady() {
+        val pending = deferredShare ?: return
+        val st = _uiState.value
+        if (!st.isOnboarding && !st.isLocked && st.myPgpKeys != null) {
+            deferredShare = null
+            _uiState.update { it.copy(pendingShare = pending, isSendingShare = false) }
+        }
+    }
+
+    fun dismissIncomingShare() {
+        deferredShare = null
+        _uiState.update { it.copy(pendingShare = null, isSendingShare = false) }
+    }
+
+    fun sendIncomingShare(
+        selectedContactDropIds: Set<String>,
+        selectedGroupIds: Set<String>,
+        captionOrText: String,
+        allowSave: Boolean
+    ) {
+        val st = _uiState.value
+        val payload = st.pendingShare ?: return
+        val keys = st.myPgpKeys ?: return
+        val cleanCaption = captionOrText.trim()
+        val chosenContacts = st.contacts.filter { contact ->
+            contact.dropId in selectedContactDropIds &&
+                contact.canSendDirectContent() &&
+                (!contact.isSelfChat || st.savedMessagesEnabled)
+        }
+        val chosenGroups = st.groups.filter { it.id in selectedGroupIds }
+        val targets = chosenContacts.map { ChatTarget.Direct(it) to it.dropId } +
+            chosenGroups.map { ChatTarget.Group(it) to it.id }
+        if (targets.isEmpty()) return
+
+        val alias = st.userAlias.ifBlank { keys.fingerprint.take(8) }
+        val strings = if (st.language == AppLanguage.AR) ArStrings else EnStrings
+        _uiState.update { it.copy(isSendingShare = true) }
+
+        viewModelScope.launch {
+            var succeededChats = 0
+            var firstFailure: Throwable? = null
+            for ((target, _) in targets) {
+                var targetFailed = false
+                for (uri in payload.mediaUris) {
+                    val res = messagingService.sendMediaUri(target, uri, keys, alias, allowSave = allowSave)
+                    if (res.isFailure) {
+                        targetFailed = true
+                        if (firstFailure == null) firstFailure = res.exceptionOrNull()
+                    }
+                }
+                if (cleanCaption.isNotEmpty() && !targetFailed) {
+                    val textRes = messagingService.sendText(target, cleanCaption, keys, alias, replyToId = null)
+                    if (textRes.isFailure) {
+                        targetFailed = true
+                        if (firstFailure == null) firstFailure = textRes.exceptionOrNull()
+                    }
+                }
+                if (!targetFailed) {
+                    succeededChats++
+                }
+            }
+
+            _uiState.update { it.copy(pendingShare = null, isSendingShare = false) }
+            if (succeededChats > 0) {
+                if (targets.size == 1) {
+                    selectChat(targets.first().second)
+                }
+                toast(
+                    "${strings.shareTargetSentNoticePrefix} $succeededChats ${strings.shareTargetChatsSuffix}",
+                    Toast.LENGTH_SHORT
+                )
+            } else if (firstFailure != null) {
+                toast(messagingService.formatFriendlySendError(firstFailure), Toast.LENGTH_LONG)
+            }
+        }
+    }
+
     fun handleRelayImportLink(rawUri: String) {
         val st = _uiState.value
         if (st.isLocked) {
@@ -2518,6 +2612,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         TorForegroundService.stop(appContext)
         pendingPairUri = null
         pendingRelayUri = null
+        deferredShare = null
         relayProbeJob?.cancel()
         relayProbeJob = null
         lastReadByChat.value = emptyMap()

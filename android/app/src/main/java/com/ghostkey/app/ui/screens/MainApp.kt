@@ -33,6 +33,7 @@ import com.ghostkey.app.ui.screens.chats.ChatViewScreen
 import com.ghostkey.app.ui.screens.chats.ChatsListScreen
 import com.ghostkey.app.ui.screens.profile.ProfileScreen
 import com.ghostkey.app.ui.screens.settings.SettingsScreen
+import com.ghostkey.app.ui.screens.share.ShareTargetScreen
 import com.ghostkey.app.ui.theme.GhostTheme
 
 /**
@@ -533,6 +534,19 @@ internal fun MainApp(
                 toastState.show(strings.copiedNotice)
             },
             onDismiss = viewModel::closeQuickPairDialog
+        )
+    }
+
+    val sharePayload = state.pendingShare
+    if (sharePayload != null) {
+        ShareTargetScreen(
+            payload = sharePayload,
+            contacts = state.contacts,
+            groups = state.groups,
+            savedMessagesEnabled = state.savedMessagesEnabled,
+            isSending = state.isSendingShare,
+            onDismiss = viewModel::dismissIncomingShare,
+            onSend = viewModel::sendIncomingShare
         )
     }
 
