@@ -960,26 +960,27 @@ private fun ModeSelectorCard(
         )
 
         // Explicit Doze / Battery Optimization Banner
-        if (selectedMode == OnionServiceMode.SAME_DEVICE_ADHOC) {
+        if (!isBatteryExempt) {
             Spacer(modifier = Modifier.height(10.dp))
-            WarningActionBanner(
-                title = strings.dozeWarningTitle,
-                body = strings.dozeWarningBody,
-                actionLabel = if (!isBatteryExempt) strings.batteryOptimizeButton else null,
-                palette = palette,
-                isError = false,
-                onAction = onRequestBatteryExemption
-            )
-        } else if (!isBatteryExempt) {
-            Spacer(modifier = Modifier.height(10.dp))
-            WarningActionBanner(
-                title = strings.batteryOptimizeWarningTitle,
-                body = strings.batteryOptimizeWarningBody,
-                actionLabel = strings.batteryOptimizeButton,
-                palette = palette,
-                isError = false,
-                onAction = onRequestBatteryExemption
-            )
+            if (selectedMode == OnionServiceMode.SAME_DEVICE_ADHOC) {
+                WarningActionBanner(
+                    title = strings.dozeWarningTitle,
+                    body = strings.dozeWarningBody,
+                    actionLabel = strings.batteryOptimizeButton,
+                    palette = palette,
+                    isError = false,
+                    onAction = onRequestBatteryExemption
+                )
+            } else {
+                WarningActionBanner(
+                    title = strings.batteryOptimizeWarningTitle,
+                    body = strings.batteryOptimizeWarningBody,
+                    actionLabel = strings.batteryOptimizeButton,
+                    palette = palette,
+                    isError = false,
+                    onAction = onRequestBatteryExemption
+                )
+            }
         } else {
             Spacer(modifier = Modifier.height(10.dp))
             Row(

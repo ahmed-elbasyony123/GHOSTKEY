@@ -164,7 +164,7 @@ class RelayForegroundService : Service() {
         startJob = serviceScope.launch {
             shutdownRelay(wipeStore = true)
 
-            if (mode == OnionServiceMode.SPARE_DEVICE) {
+            if (mode == OnionServiceMode.SPARE_DEVICE || isBatteryOptimizationExempt()) {
                 acquirePowerAndWifiLocks()
             } else {
                 releasePowerAndWifiLocks()
@@ -335,6 +335,11 @@ class RelayForegroundService : Service() {
             maxTotalBytes = safeQuarterHeap,
             buildSha256 = BuildConfig.RELAY_BUILD_SHA256
         )
+    }
+
+    private fun isBatteryOptimizationExempt(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(packageName)
     }
 
     @Suppress("DEPRECATION")
