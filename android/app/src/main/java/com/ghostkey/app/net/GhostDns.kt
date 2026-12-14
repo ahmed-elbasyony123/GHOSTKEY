@@ -108,8 +108,10 @@ internal class ClearnetDoHDns(
     }
 
     companion object {
-        private val bootstrapOsDnsBlocker = Dns { host ->
-            throw UnknownHostException("OS DNS disabled for DoH bootstrap host '$host'")
+        private val bootstrapOsDnsBlocker = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                throw UnknownHostException("OS DNS disabled for DoH bootstrap host '$hostname'")
+            }
         }
 
         private fun ipv4(a: Int, b: Int, c: Int, d: Int): InetAddress =

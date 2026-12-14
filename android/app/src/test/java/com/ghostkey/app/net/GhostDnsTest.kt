@@ -10,6 +10,9 @@ import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicInteger
 
 class GhostDnsTest {
+    private fun dnsOf(block: (String) -> List<InetAddress>): Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> = block(hostname)
+    }
 
     @Test
     fun failClosedTorDnsAllowsOnlyLoopbackAndBlocksExternalAndOnion() {
@@ -47,7 +50,7 @@ class GhostDnsTest {
     @Test
     fun clearnetDoHBlocksOnionAndHandlesLoopbackOrIpv4WithoutNetwork() {
         val calls = AtomicInteger(0)
-        val mockResolver = Dns {
+        val mockResolver = dnsOf {
             calls.incrementAndGet()
             throw AssertionError("Network DoH resolver should not be called for local/blocked hosts")
         }
@@ -81,9 +84,9 @@ class GhostDnsTest {
 
     @Test
     fun clearnetDoHFallsBackBetweenResolversAndFailsClosed() {
-        val failing = Dns { throw UnknownHostException("primary doh offline") }
+        val failing = dnsOf { throw UnknownHostException("primary doh offline") }
         val expectedAddr = InetAddress.getByAddress("relay.example", byteArrayOf(203.toByte(), 0, 113, 10))
-        val succeeding = Dns { listOf(expectedAddr) }
+        val succeeding = dnsOf { listOf(expectedAddr) }
 
         val dns = ClearnetDoHDns(listOf(failing, succeeding))
         val resolved = dns.lookup("relay.example")

@@ -1,3 +1,4 @@
+import java.io.File
 import java.security.MessageDigest
 
 plugins {
@@ -6,7 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-fun computeRelayServerBuildSha256(serverDir: java.io.File): String {
+fun computeRelayServerBuildSha256(serverDir: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
     val files = if (serverDir.exists()) {
         serverDir.walkTopDown()
@@ -45,9 +46,9 @@ val webUiAssetNames = listOf(
     "openpgp.min.js"
 )
 
-fun computeWebUiSha256(publicDir: java.io.File): String {
+fun computeWebUiSha256(publicDir: File): String {
     if (!publicDir.exists()) return ""
-    val files = webUiAssetNames.map { java.io.File(publicDir, it) }.filter { it.isFile }
+    val files = webUiAssetNames.map { File(publicDir, it) }.filter { it.isFile }
     if (files.size != webUiAssetNames.size) return ""
     val digest = MessageDigest.getInstance("SHA-256")
     for (file in files.sortedBy { it.name }) {

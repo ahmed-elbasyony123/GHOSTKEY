@@ -210,7 +210,7 @@ internal fun NetworkSettingsPage(
                 supportingText = {
                     Text(
                         text = if (isPrimaryInvalid) strings.relayInvalidUrlHint else strings.relayAutoConnectHint,
-                        color = if (isPrimaryInvalid) palette.disconnected else palette.textTertiary,
+                        color = if (isPrimaryInvalid) palette.error else palette.textTertiary,
                         fontSize = 11.5.sp
                     )
                 },
@@ -254,7 +254,7 @@ internal fun NetworkSettingsPage(
                     {
                         Text(
                             text = strings.backupSameAsPrimaryHint,
-                            color = palette.disconnected,
+                            color = palette.error,
                             fontSize = 11.5.sp
                         )
                     }
@@ -262,7 +262,7 @@ internal fun NetworkSettingsPage(
                     {
                         Text(
                             text = strings.relayInvalidUrlHint,
-                            color = palette.disconnected,
+                            color = palette.error,
                             fontSize = 11.5.sp
                         )
                     }

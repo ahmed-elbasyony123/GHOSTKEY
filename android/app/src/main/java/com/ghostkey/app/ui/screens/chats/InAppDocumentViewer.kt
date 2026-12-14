@@ -54,6 +54,7 @@ import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
 import com.ghostkey.app.util.MediaExporter
+import com.ghostkey.app.util.shredAndDeleteFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -556,7 +557,7 @@ fun shredPdfCacheDirectory(context: Context) {
         if (!dir.exists()) return
         dir.listFiles()?.forEach { file ->
             if (file.isFile) {
-                GhostKeyUtils.shredAndDeleteFile(file)
+                shredAndDeleteFile(file)
             } else {
                 file.deleteRecursively()
             }

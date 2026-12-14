@@ -216,7 +216,7 @@ internal fun QuickReactionsEditorSheet(
                     Text(strings.quickReactionsResetBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 PrimaryActionButton(
-                    text = strings.saveSettingsBtn,
+                    text = strings.saveBtn,
                     onClick = {
                         haptics.confirm()
                         onSave(selected)

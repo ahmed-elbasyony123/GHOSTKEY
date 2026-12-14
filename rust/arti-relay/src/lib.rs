@@ -9,6 +9,7 @@ use futures::StreamExt;
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jint, jstring, JNI_TRUE};
 use jni::JNIEnv;
+use safelog::DisplayRedacted;
 use tokio::net::TcpStream;
 use tokio::sync::{oneshot, Semaphore};
 use tokio_util::compat::FuturesAsyncReadCompatExt;
@@ -320,8 +321,8 @@ async fn run_arti_relay_daemon(
 
     let (running_service, rend_requests) = launch_res;
     if let Some(addr) = running_service.onion_address() {
-        let host = addr.to_string();
-        log::info!("Arti Tor v3 Onion Service hostname: {}", host);
+        let host = addr.display_unredacted().to_string();
+        log::info!("Arti Tor v3 Onion Service address initialized");
         set_onion_hostname(Some(host));
     }
     BOOTSTRAP_PERCENT.store(90, Ordering::Relaxed);

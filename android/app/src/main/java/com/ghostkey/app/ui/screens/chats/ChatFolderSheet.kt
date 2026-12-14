@@ -166,7 +166,7 @@ internal fun ChatFolderEditorSheet(
             }
 
             PrimaryActionButton(
-                text = strings.saveSettingsBtn,
+                text = strings.saveBtn,
                 enabled = folderName.trim().isNotEmpty(),
                 onClick = {
                     haptics.confirm()

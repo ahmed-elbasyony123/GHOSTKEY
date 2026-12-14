@@ -20,6 +20,7 @@ tokio-util = { version = "0.7", features = ["compat"] }
 futures = "0.3"
 jni = { version = "0.21", default-features = false }
 log = "0.4"
+safelog = "0.10"
 android_logger = "0.14"
 
 [profile.release]

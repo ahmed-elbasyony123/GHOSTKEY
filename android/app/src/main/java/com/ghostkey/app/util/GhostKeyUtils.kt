@@ -1,5 +1,6 @@
 package com.ghostkey.app.util
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import java.io.ByteArrayOutputStream
@@ -240,6 +241,13 @@ internal object GhostKeyUtils {
             clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         }
     }
 }
