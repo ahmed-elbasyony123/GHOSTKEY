@@ -114,7 +114,8 @@
                 <textarea id="my-pubkey" class="key-box" dir="ltr" readonly rows="3" spellcheck="false" autocomplete="off"></textarea>
 
                 <div class="row wrap">
-                    <button id="copy-key-btn" class="btn small" type="button">Copy Key</button>
+                    <button id="identity-qr-btn" class="btn small" type="button">Quick Pair QR</button>
+                    <button id="copy-key-btn" class="btn small ghost" type="button">Copy Key</button>
                     <button id="copy-card-btn" class="btn small ghost" type="button">Copy Card</button>
                     <button id="new-identity-btn" class="btn small ghost" type="button">New Identity</button>
                 </div>
@@ -245,7 +246,10 @@
 
         <div id="untrusted-web-banner" class="untrusted-banner hidden">
             <span id="untrusted-web-text">UNTRUSTED RELAY WEB UI: You loaded this Web Console from a third-party host. A modified relay could alter JavaScript to intercept keys or plaintext.</span>
-            <button id="untrusted-trust-btn" class="btn small ghost" type="button">Relay Trust</button>
+            <div class="row compact">
+                <button id="untrusted-trust-btn" class="btn small ghost" type="button">Relay Trust</button>
+                <button id="untrusted-dismiss-btn" class="btn small ghost" type="button" aria-label="Dismiss">&times;</button>
+            </div>
         </div>
 
         <div id="key-warning-banner" class="warning-banner hidden">
@@ -396,7 +400,6 @@
             <input id="safety-verify-checkbox" type="checkbox">
             <span><strong id="safety-verify-label">Mark this contact as verified</strong></span>
         </label>
-        <div class="row end"><button id="safety-close" class="btn small" type="button">Close</button></div>
     </div>
 </div>
 
@@ -451,6 +454,7 @@
             <p id="pair-create-hint" class="hint">Creates an E2EE one-time invite link &amp; code that expire in 5 minutes and self-destruct after one use.</p>
             <div class="row"><button id="rv-generate-btn" class="btn small flex1" type="button">Generate 5m Link</button></div>
             <div id="rv-result-box" class="hidden">
+                <div id="rv-qr-box" class="qr-box hidden" aria-label="Quick Pair QR Code"></div>
                 <div class="label">Short Code</div>
                 <div id="rv-code-display" class="mono-box center big">-</div>
                 <div class="label">Invite Link (#fragment stays offline)</div>
@@ -536,7 +540,6 @@
         </div>
         <div class="row end">
             <button id="relay-trust-refresh-btn" class="btn small ghost" type="button">Refresh</button>
-            <button id="relay-trust-close" class="btn small" type="button">Close</button>
         </div>
     </div>
 </div>

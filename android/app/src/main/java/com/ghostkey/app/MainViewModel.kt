@@ -457,7 +457,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun verifyPin(pin: String): Boolean = lockManager.verifyPin(pin)
+    fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean = lockManager.verifyPin(pin, recordFailure)
     fun isDuressPin(pin: String): Boolean = lockManager.isDuressPin(pin)
 
     fun completeOnboarding(

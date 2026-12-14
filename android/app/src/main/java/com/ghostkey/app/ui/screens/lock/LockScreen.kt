@@ -30,6 +30,9 @@ import com.ghostkey.app.ui.motion.GhostSprings
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.motion.staggeredEntrance
 import com.ghostkey.app.ui.theme.GhostTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Clean Lock Screen using the shared LTR-locked in-app keypad (guards against 3rd-party keyboard
@@ -41,6 +44,7 @@ fun LockScreen(
     onUnlock: () -> Unit,
     onDeviceUnlock: () -> Unit,
     onVerifyPin: (String) -> Boolean,
+    onSilentVerifyPin: ((String) -> Boolean)? = null,
     scrambleKeypad: Boolean = false,
     appPinConfigured: Boolean = true,
     biometricUnlockEnabled: Boolean = true,
@@ -56,6 +60,7 @@ fun LockScreen(
     var errorCount by remember { mutableIntStateOf(0) }
     var unlocked by remember { mutableStateOf(false) }
     var didAutoPrompt by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val digitsOrder = remember(scrambleKeypad, errorCount) {
         if (scrambleKeypad) listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9").shuffled()
@@ -76,16 +81,34 @@ fun LockScreen(
     }
 
     fun submitPin(pin: String) {
-        if (pin.length < 4) return
-        if (onVerifyPin(pin)) {
-            haptics.unlockSuccess()
-            unlocked = true
-            onUnlock()
-        } else {
-            haptics.reject()
-            isError = true
-            errorCount++
-            enteredPin = ""
+        if (pin.length < 4 || unlocked) return
+        scope.launch {
+            val ok = withContext(Dispatchers.Default) { onVerifyPin(pin) }
+            if (ok) {
+                haptics.unlockSuccess()
+                unlocked = true
+                onUnlock()
+            } else {
+                haptics.reject()
+                isError = true
+                errorCount++
+                enteredPin = ""
+            }
+        }
+    }
+
+    LaunchedEffect(enteredPin) {
+        if (unlocked || enteredPin.length < 4) return@LaunchedEffect
+        val candidate = enteredPin
+        if (candidate.length == 8) {
+            submitPin(candidate)
+        } else if (onSilentVerifyPin != null) {
+            val ok = withContext(Dispatchers.Default) { onSilentVerifyPin(candidate) }
+            if (ok && enteredPin == candidate && !unlocked) {
+                haptics.unlockSuccess()
+                unlocked = true
+                onUnlock()
+            }
         }
     }
 

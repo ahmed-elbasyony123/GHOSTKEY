@@ -24,8 +24,13 @@ internal class SecurityLockManager(
     var duressPinHash: String? = null
     var pinSaltHex: String? = null
 
+    companion object {
+        private const val MAX_SILENT_PEEK_ATTEMPTS = 12
+    }
+
     var failedPinAttempts: Int = 0
         private set
+    private var silentPeekAttempts: Int = 0
     var lockedOutUntilMs: Long = 0L
         private set
 
@@ -94,7 +99,7 @@ internal class SecurityLockManager(
         identityRepo.savePinsToPrefs(appPinHash, hash, salt, lockEnabled, ephemeralMode)
     }
 
-    fun verifyPin(pin: String): Boolean {
+    fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean {
         val now = nowMs()
         if (now < lockedOutUntilMs) {
             return false
@@ -102,16 +107,24 @@ internal class SecurityLockManager(
         if (appPinHash.isNullOrBlank()) {
             return false
         }
+        if (!recordFailure && silentPeekAttempts >= MAX_SILENT_PEEK_ATTEMPTS) {
+            return false
+        }
         if (identityRepo.verifyPinConstantTime(pin, appPinHash, pinSaltHex)) {
             failedPinAttempts = 0
+            silentPeekAttempts = 0
             lockedOutUntilMs = 0L
             return true
         }
-        failedPinAttempts++
-        if (failedPinAttempts >= 5) {
-            val exponent = (failedPinAttempts - 5).coerceAtMost(6)
-            val delayMs = (5_000L shl exponent).coerceAtMost(300_000L)
-            lockedOutUntilMs = now + delayMs
+        if (recordFailure) {
+            failedPinAttempts++
+            if (failedPinAttempts >= 5) {
+                val exponent = (failedPinAttempts - 5).coerceAtMost(6)
+                val delayMs = (5_000L shl exponent).coerceAtMost(300_000L)
+                lockedOutUntilMs = now + delayMs
+            }
+        } else {
+            silentPeekAttempts++
         }
         return false
     }
@@ -151,6 +164,7 @@ internal class SecurityLockManager(
         duressPinHash = null
         pinSaltHex = null
         failedPinAttempts = 0
+        silentPeekAttempts = 0
         lockedOutUntilMs = 0L
         identityRepo.wipeAllSync()
     }

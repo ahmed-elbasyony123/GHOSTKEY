@@ -1,8 +1,12 @@
 // XSS / unsafe-content tests for the message renderer (server/public/ghostkey-ui.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { getMessageReactions, getPollResults, renderBubble, renderDeliveryStatus, shouldWarnUntrustedWebHost, parseRelayImportInput, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, renderDeliveryStatus, shouldWarnUntrustedWebHost, parseRelayImportInput, encodeQrMatrix, createQrSvgElement, safeDownloadName, isInlineImageType, isValidBase64 } from '../public/ghostkey-ui.mjs';
 import { STRINGS } from '../public/ghostkey-i18n.mjs';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
@@ -301,4 +305,28 @@ test('ghostkey-i18n.mjs maintains 100% EN/AR key parity', () => {
         assert.ok(typeof STRINGS.en[k] === 'string' && STRINGS.en[k].length > 0, `en.${k}`);
         assert.ok(typeof STRINGS.ar[k] === 'string' && STRINGS.ar[k].length > 0, `ar.${k}`);
     }
+});
+
+test('web client QR encoder matches ISO 18004 server encoder and index.html has single modal close buttons', () => {
+    const require = createRequire(import.meta.url);
+    const { encodeQrMatrix: serverEncode } = require('../lib/terminalQr.js');
+    const payload = 'https://www.owly.software/#pair=7K9MP-X4Q2Z';
+    assert.deepEqual(encodeQrMatrix(payload), serverEncode(payload));
+
+    const svg = createQrSvgElement(doc, payload, { sizePx: 184 });
+    assert.equal(svg.tagName.toLowerCase(), 'svg');
+    assert.equal(svg.querySelectorAll('rect').length, 1);
+    assert.equal(svg.querySelectorAll('path').length, 1);
+    assert.ok((svg.querySelector('path').getAttribute('d') || '').length > 50);
+
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const html = fs.readFileSync(path.resolve(here, '../public/index.html'), 'utf8');
+    const pageDom = new JSDOM(html).window.document;
+    assert.equal(pageDom.querySelectorAll('#relay-trust-close').length, 0);
+    assert.equal(pageDom.querySelectorAll('#relay-trust-close-x').length, 1);
+    assert.equal(pageDom.querySelectorAll('#safety-close').length, 0);
+    assert.equal(pageDom.querySelectorAll('#safety-close-x').length, 1);
+    assert.ok(pageDom.getElementById('untrusted-dismiss-btn'));
+    assert.ok(pageDom.getElementById('rv-qr-box'));
+    assert.ok(pageDom.getElementById('identity-qr-btn'));
 });

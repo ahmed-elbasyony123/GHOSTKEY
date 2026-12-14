@@ -117,10 +117,18 @@ class MainActivity : ComponentActivity() {
                             onDeviceUnlock = { requestDeviceUnlock() },
                             onVerifyPin = { pin ->
                                 if (viewModel.isDuressPin(pin)) {
-                                    triggerEmergencyPanicWipe()
+                                    runOnUiThread { triggerEmergencyPanicWipe() }
                                     false
                                 } else {
-                                    viewModel.verifyPin(pin)
+                                    viewModel.verifyPin(pin, recordFailure = true)
+                                }
+                            },
+                            onSilentVerifyPin = { pin ->
+                                if (viewModel.isDuressPin(pin)) {
+                                    runOnUiThread { triggerEmergencyPanicWipe() }
+                                    false
+                                } else {
+                                    viewModel.verifyPin(pin, recordFailure = false)
                                 }
                             },
                             scrambleKeypad = state.scrambleKeypad,

@@ -204,7 +204,9 @@ export const STRINGS = {
         savedMessagesToggleTitle: 'Show Saved Messages',
         savedMessagesToggleDesc: 'Off by default. Show self-chat notes button in Chats.',
         backupRelayExplainHint: 'Optional secondary server used on failover or split-routing. Relays never sync with each other.',
-        remindMeLaterBtn: 'Remind Later'
+        remindMeLaterBtn: 'Remind Later',
+        identityQrBtn: 'Quick Pair QR',
+        dismiss: 'Dismiss'
     },
     ar: {
         dir: 'rtl',
@@ -409,7 +411,9 @@ export const STRINGS = {
         savedMessagesToggleTitle: 'إظهار الرسائل المحفوظة',
         savedMessagesToggleDesc: 'مغلق افتراضياً. فعّله لإظهار زر الملاحظات الخاصة.',
         backupRelayExplainHint: 'سيرفر احتياطي اختياري يُستخدم عند تعطل الأساسي أو التوجيه المزدوج. السيرفرات لا تشارك البيانات.',
-        remindMeLaterBtn: 'ذكرني لاحقاً'
+        remindMeLaterBtn: 'ذكرني لاحقاً',
+        identityQrBtn: 'رمز QR للربط',
+        dismiss: 'إغلاق'
     }
 };
 

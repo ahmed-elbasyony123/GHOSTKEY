@@ -722,6 +722,18 @@ body {
 }
 .checklist { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; margin-top: 6px; }
 .check-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 8px; border-radius: 8px; background: var(--surface); }
+.qr-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: fit-content;
+    margin: 10px auto;
+    padding: 10px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+}
+.qr-box svg { display: block; max-width: 100%; height: auto; }
 
 .privacy-veil {
     position: fixed;

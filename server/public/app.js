@@ -4,7 +4,7 @@
 // bilingual EN/AR (RTL/LTR), and Light/Dark themes.
 
 import { createCore } from './ghostkey-core.mjs';
-import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload, shouldWarnUntrustedWebHost, parseRelayImportInput, QUICK_REACTIONS } from './ghostkey-ui.mjs';
+import { getMessageReactions, getPollResults, renderBubble, isInlineImageType, isValidBase64, summarizePayload, shouldWarnUntrustedWebHost, parseRelayImportInput, createQrSvgElement, QUICK_REACTIONS } from './ghostkey-ui.mjs';
 import { getStrings } from './ghostkey-i18n.mjs';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -67,6 +67,7 @@ export function startApp(env) {
         inChatSearchOpen: false,
         inChatSearchQuery: '',
         dismissedVerifyBannerIds: new Set(),
+        untrustedBannerDismissed: false,
         scheduledMessages: [],
         logsCollapsed: false,
         privacyShield: true,
@@ -267,6 +268,7 @@ export function startApp(env) {
         renderMessageRequestInbox();
         if ($('identity-section-title')) $('identity-section-title').textContent = s.myIdentity;
         if ($('my-alias-input')) $('my-alias-input').placeholder = s.aliasPlaceholder;
+        if ($('identity-qr-btn')) $('identity-qr-btn').textContent = s.identityQrBtn;
         if ($('copy-key-btn')) $('copy-key-btn').textContent = s.copyKey;
         if ($('copy-card-btn')) $('copy-card-btn').textContent = s.copyCard;
         if ($('new-identity-btn')) $('new-identity-btn').textContent = s.newIdentity;
@@ -324,6 +326,10 @@ export function startApp(env) {
         if ($('split-routing-description')) $('split-routing-description').textContent = s.splitRoutingDesc;
         if ($('untrusted-web-text')) $('untrusted-web-text').textContent = s.untrustedRelayWarning;
         if ($('untrusted-trust-btn')) $('untrusted-trust-btn').textContent = s.relayTrustBtn;
+        if ($('untrusted-dismiss-btn')) {
+            $('untrusted-dismiss-btn').setAttribute('aria-label', s.dismiss);
+            $('untrusted-dismiss-btn').title = s.dismiss;
+        }
         if ($('key-warning-text')) $('key-warning-text').textContent = s.keyChangedWarning;
         if ($('key-warning-verify-btn')) $('key-warning-verify-btn').textContent = s.verifySafetyBtn;
         if ($('key-warning-ack-btn')) $('key-warning-ack-btn').textContent = s.acknowledgeBtn;
@@ -332,7 +338,7 @@ export function startApp(env) {
         if ($('safety-modal-title')) $('safety-modal-title').textContent = s.safetyModalTitle;
         if ($('safety-modal-hint')) $('safety-modal-hint').textContent = s.safetyHint;
         if ($('safety-verify-label')) $('safety-verify-label').textContent = s.markPeerVerifiedLabel;
-        if ($('safety-close')) $('safety-close').textContent = s.close;
+        if ($('safety-close-x')) $('safety-close-x').textContent = s.close;
         if ($('relay-trust-title')) $('relay-trust-title').textContent = s.relayTrustModalTitle;
         if ($('relay-trust-hint')) $('relay-trust-hint').textContent = s.relayTrustHint;
         if ($('relay-trust-active-label')) $('relay-trust-active-label').textContent = s.relayActiveEndpointLabel;
@@ -345,7 +351,7 @@ export function startApp(env) {
         if ($('relay-trust-cannot-title')) $('relay-trust-cannot-title').textContent = s.relayCannotSeeTitle;
         if ($('relay-trust-cannot-body')) $('relay-trust-cannot-body').textContent = s.relayCannotSeeItems;
         if ($('relay-trust-refresh-btn')) $('relay-trust-refresh-btn').textContent = s.refreshBtn;
-        if ($('relay-trust-close')) $('relay-trust-close').textContent = s.close;
+        if ($('relay-trust-close-x')) $('relay-trust-close-x').textContent = s.close;
         renderUntrustedWebBanner();
         renderRelayTrustModal();
         renderFolderTabs();
@@ -356,7 +362,7 @@ export function startApp(env) {
     function renderUntrustedWebBanner() {
         const banner = $('untrusted-web-banner');
         if (!banner) return;
-        const warn = shouldWarnUntrustedWebHost(win.location);
+        const warn = !state.untrustedBannerDismissed && shouldWarnUntrustedWebHost(win.location);
         banner.classList.toggle('hidden', !warn);
     }
 
@@ -2774,6 +2780,12 @@ export function startApp(env) {
             const link = `https://www.owly.software/#pair=${encodeURIComponent(code)}`;
             if ($('rv-code-display')) $('rv-code-display').textContent = code;
             if ($('rv-link-display')) $('rv-link-display').value = link;
+            const qrBox = $('rv-qr-box');
+            if (qrBox) {
+                while (qrBox.firstChild) qrBox.removeChild(qrBox.firstChild);
+                qrBox.appendChild(createQrSvgElement(doc, link, { sizePx: 184 }));
+                qrBox.classList.remove('hidden');
+            }
             $('rv-result-box')?.classList.remove('hidden');
 
             clearRendezvousTimer();
@@ -3121,6 +3133,12 @@ export function startApp(env) {
     on('rv-redeem-btn', 'click', () => redeemRendezvousInput($('rv-input')?.value || ''));
     on('pair-preview-accept', 'click', () => confirmPairPreview(true));
     on('pair-preview-decline', 'click', () => confirmPairPreview(false));
+    on('identity-qr-btn', 'click', () => {
+        openPairModal('create');
+        if (state.identity && state.rvExpiresAt <= Date.now()) {
+            void generateRendezvousInvite();
+        }
+    });
     on('copy-key-btn', 'click', () => state.identity && copyTextFeedback('copy-key-btn', state.identity.publicKeyArmored, getStrings(state.lang).copyKey));
     on('copy-card-btn', 'click', () => {
         if (!state.identity) return;
@@ -3135,7 +3153,6 @@ export function startApp(env) {
     on('new-identity-btn', 'click', onNewIdentityClick);
     on('panic-btn', 'click', wipeSession);
     on('safety-btn', 'click', openSafetyModal);
-    on('safety-close', 'click', () => $('safety-modal').classList.add('hidden'));
     on('safety-close-x', 'click', () => $('safety-modal').classList.add('hidden'));
     on('safety-verify-checkbox', 'change', (e) => {
         const peer = getActiveContact();
@@ -3241,7 +3258,10 @@ export function startApp(env) {
     });
     on('relay-trust-btn', 'click', openRelayTrustModal);
     on('untrusted-trust-btn', 'click', openRelayTrustModal);
-    on('relay-trust-close', 'click', () => $('relay-trust-modal')?.classList.add('hidden'));
+    on('untrusted-dismiss-btn', 'click', () => {
+        state.untrustedBannerDismissed = true;
+        renderUntrustedWebBanner();
+    });
     on('relay-trust-close-x', 'click', () => $('relay-trust-modal')?.classList.add('hidden'));
     on('relay-trust-refresh-btn', 'click', () => { void refreshRelayInfo(); });
     on('e2ee-receipts-toggle', 'change', (e) => {
