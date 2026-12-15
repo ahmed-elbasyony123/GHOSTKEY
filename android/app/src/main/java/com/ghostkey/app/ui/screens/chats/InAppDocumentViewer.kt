@@ -78,6 +78,22 @@ internal sealed interface InAppDocument {
     data class BinaryFile(override val filename: String, override val mimeType: String, override val bytes: ByteArray, override val allowSave: Boolean = false) : InAppDocument
 }
 
+/** Middle-ellipsizes long filenames cleanly while preserving the extension and avoiding double dots/underscores. */
+private fun middleEllipsizeFilename(name: String, maxChars: Int = 22): String {
+    if (name.length <= maxChars) return name
+    val dot = name.lastIndexOf('.')
+    val hasExt = dot in 1 until name.length - 1 && name.length - dot <= 8
+    val base = if (hasExt) name.substring(0, dot) else name
+    val ext = if (hasExt) name.substring(dot) else ""
+    val budget = (maxChars - ext.length).coerceAtLeast(8)
+    if (base.length <= budget) return name
+    val headLen = ((budget - 1) * 2) / 3
+    val tailLen = (budget - 1 - headLen).coerceAtLeast(2)
+    val head = base.take(headLen).trimEnd('_', '.', '-', ' ')
+    val tail = base.takeLast(tailLen).trimStart('_', '.', '-', ' ')
+    return "$head\u2026$tail$ext"
+}
+
 internal fun resolveInAppDocument(
     filename: String,
     mimeType: String,
@@ -177,26 +193,40 @@ internal fun InAppDocumentViewerOverlay(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backBtn, tint = palette.textPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
+                val displayTitle = remember(document.filename, strings.attachmentFallbackLabel) {
+                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 22)
+                }
                 Text(
-                    text = document.filename.ifBlank { strings.attachmentFallbackLabel },
+                    text = displayTitle,
                     color = palette.textPrimary,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = when (document) {
-                        is InAppDocument.Pdf -> "PDF · RAM Sandbox"
-                        is InAppDocument.Pptx -> "PowerPoint · Zero-Leak Slides"
-                        is InAppDocument.Docx -> "Word · Zero-Leak Preview"
-                        is InAppDocument.TextDoc -> "Zero-Leak Preview"
-                        is InAppDocument.BinaryFile -> "${(document.bytes.size / 1024).coerceAtLeast(1)} KB"
-                    },
-                    color = palette.connected,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Shield,
+                        contentDescription = null,
+                        tint = palette.connected,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = when (document) {
+                            is InAppDocument.Pdf -> "PDF · RAM Sandbox"
+                            is InAppDocument.Pptx -> "PowerPoint · Zero-Leak Slides"
+                            is InAppDocument.Docx -> "Word · Zero-Leak Preview"
+                            is InAppDocument.TextDoc -> "Zero-Leak Preview"
+                            is InAppDocument.BinaryFile -> "${(document.bytes.size / 1024).coerceAtLeast(1)} KB"
+                        },
+                        color = palette.textSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
             if (document is InAppDocument.TextDoc && document.allowSave) {
                 IconButton(onClick = {
@@ -204,7 +234,7 @@ internal fun InAppDocumentViewerOverlay(
                     val text = runCatching { String(document.bytes, StandardCharsets.UTF_8) }.getOrDefault("")
                     if (text.isNotBlank()) onCopyText(document.filename, text)
                 }) {
-                    Icon(AppIcons.ContentCopy, contentDescription = strings.copyAction, tint = palette.accent)
+                    Icon(AppIcons.ContentCopy, contentDescription = strings.copyAction, tint = palette.textPrimary)
                 }
             }
             if (document.allowSave) {
@@ -221,7 +251,7 @@ internal fun InAppDocumentViewerOverlay(
                         }
                     }
                 }) {
-                    Icon(ExtraIcons.Download, contentDescription = strings.mediaSaveBtn, tint = palette.accent)
+                    Icon(ExtraIcons.Download, contentDescription = strings.mediaSaveBtn, tint = palette.textPrimary)
                 }
                 IconButton(onClick = {
                     haptics.tap()
@@ -375,72 +405,127 @@ private fun ZeroLeakPdfBody(
     }
 
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val isRtl = GhostTheme.isRtl
     val currentPage by remember {
         derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceIn(1, activeSession.pageCount.coerceAtLeast(1)) }
     }
 
-    Box(
-        modifier = modifier
-            .background(if (palette.isDark) Color(0xFF0A101A) else Color(0xFFE3EAF2))
-            .pointerInput(bytes) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        val pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2 || zoomScale > 1.02f) {
-                            val zoom = event.calculateZoom()
-                            val pan = event.calculatePan()
-                            if (zoom != 1f || pan != Offset.Zero) {
-                                val nextScale = (zoomScale * zoom).coerceIn(1f, 3.2f)
-                                zoomScale = nextScale
-                                if (nextScale <= 1.02f) {
-                                    panOffset = Offset.Zero
-                                } else {
-                                    val maxX = (size.width * (nextScale - 1f)) / 2f
-                                    panOffset = Offset((panOffset.x + pan.x).coerceIn(-maxX, maxX), 0f)
-                                }
-                                if (pressed >= 2) {
-                                    event.changes.forEach { if (it.pressed) it.consume() }
+    Column(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(if (palette.isDark) Color(0xFF0A101A) else Color(0xFFE3EAF2))
+                .pointerInput(bytes) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed >= 2 || zoomScale > 1.02f) {
+                                val zoom = event.calculateZoom()
+                                val pan = event.calculatePan()
+                                if (zoom != 1f || pan != Offset.Zero) {
+                                    val nextScale = (zoomScale * zoom).coerceIn(1f, 3.2f)
+                                    zoomScale = nextScale
+                                    if (nextScale <= 1.02f) {
+                                        panOffset = Offset.Zero
+                                    } else {
+                                        val maxX = (size.width * (nextScale - 1f)) / 2f
+                                        panOffset = Offset((panOffset.x + pan.x).coerceIn(-maxX, maxX), 0f)
+                                    }
+                                    if (pressed >= 2) {
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    }
                                 }
                             }
-                        }
-                    } while (event.changes.any { it.pressed })
+                        } while (event.changes.any { it.pressed })
+                    }
                 }
-            }
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    translationX = panOffset.x
-                },
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(count = activeSession.pageCount, key = { it }) { pageIndex ->
-                PdfPageCard(session = activeSession, pageIndex = pageIndex)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = panOffset.x
+                    },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(count = activeSession.pageCount, key = { it }) { pageIndex ->
+                    PdfPageCard(session = activeSession, pageIndex = pageIndex)
+                }
             }
         }
 
-        // Floating Page Indicator Pill
         if (activeSession.pageCount > 0) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.Black.copy(alpha = 0.72f),
+            HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp)
+                    .fillMaxWidth()
+                    .background(palette.frostedBar)
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "$currentPage / ${activeSession.pageCount}",
-                    color = Color.White,
-                    style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                val canPrev = currentPage > 1
+                val canNext = currentPage < activeSession.pageCount
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                listState.animateScrollToItem((currentPage - 2).coerceAtLeast(0))
+                            }
+                        },
+                        enabled = canPrev,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isRtl) AppIcons.ChevronRight else AppIcons.ChevronLeft,
+                            contentDescription = null,
+                            tint = if (canPrev) palette.textPrimary else palette.textTertiary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surfaceVariant,
+                        modifier = Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            text = if (zoomScale > 1.05f) {
+                                "$currentPage / ${activeSession.pageCount} · ${(zoomScale * 100).toInt()}%"
+                            } else {
+                                "$currentPage / ${activeSession.pageCount}"
+                            },
+                            color = palette.textPrimary,
+                            style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                listState.animateScrollToItem(currentPage.coerceAtMost(activeSession.pageCount - 1))
+                            }
+                        },
+                        enabled = canNext,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isRtl) AppIcons.ChevronLeft else AppIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = if (canNext) palette.textPrimary else palette.textTertiary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
     }

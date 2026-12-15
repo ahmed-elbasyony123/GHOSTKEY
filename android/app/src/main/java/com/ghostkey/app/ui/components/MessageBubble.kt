@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Lock
@@ -144,11 +145,15 @@ fun MessageBubble(
         label = "BubbleHighlightFlash"
     )
     val textColor = if (isOut) palette.bubbleOutgoingText else palette.bubbleIncomingText
-    val subColor = if (isOut) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
+    val subColor = when {
+        isOut -> palette.bubbleOutgoingSubtext
+        palette.isDark -> palette.bubbleIncomingText.copy(alpha = 0.72f)
+        else -> palette.bubbleIncomingSubtext
+    }
 
     val isMediaBubble = message.content is MessageContent.ImageMedia ||
         (message.content is MessageContent.FileMedia && message.content.mimeType.startsWith("video/", ignoreCase = true))
-    val showSenderHeader = (!isOut && (message.isGroup || !message.senderAlias.isNullOrBlank())) &&
+    val showSenderHeader = !isOut && message.isGroup && !message.senderAlias.isNullOrBlank() &&
         (position == BubblePosition.SINGLE || position == BubblePosition.FIRST)
     val hasHeaderAbove = showSenderHeader || replyTargetMessage != null
     val isPureMedia = isMediaBubble && !hasHeaderAbove
@@ -221,7 +226,7 @@ fun MessageBubble(
                     .background(bubbleBg)
                     .then(
                         if (!isOut && !palette.isDark && !isPureMedia) {
-                            Modifier.border(0.75.dp, palette.bubbleIncomingBorder, bubbleShape)
+                            Modifier.border(0.75.dp, palette.textPrimary.copy(alpha = 0.14f), bubbleShape)
                         } else Modifier
                     )
                     .then(
@@ -480,14 +485,16 @@ fun MessageBubble(
                     }
 
                     if (!isPureMedia) {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         MessageTimestampRow(
                             message = message,
                             nowMs = nowMs,
                             isOut = isOut,
                             textColor = subColor,
                             accentColor = palette.accent,
-                            modifier = Modifier.align(Alignment.End)
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .heightIn(min = 14.dp)
                         )
                     }
                 }
@@ -984,7 +991,13 @@ private fun ReplyQuotePreview(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
-    val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
+    val subColor = if (palette.isDark) {
+        textColor.copy(alpha = 0.86f)
+    } else if (isOutgoing) {
+        palette.bubbleOutgoingSubtext
+    } else {
+        palette.bubbleIncomingSubtext
+    }
     val senderLabel = if (target.isOutgoing) strings.youLabel else (target.senderAlias ?: strings.peerLabel)
 
     Row(
@@ -1078,7 +1091,7 @@ private fun DeliveryStateIcon(state: DeliveryState, tint: Color) {
                 }
                 drawPath(
                     path = doubleCheck,
-                    color = palette.connected,
+                    color = if (palette.isDark) Color(0xFF5EEAD4) else palette.connected,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(
                         width = 1.55.dp.toPx(),
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -1165,8 +1178,8 @@ private fun PollBubble(
             .fillMaxWidth()
             .padding(vertical = 3.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(AppIcons.PollChart, contentDescription = null, tint = palette.accent, modifier = Modifier.size(19.dp))
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(AppIcons.PollChart, contentDescription = null, tint = palette.accent, modifier = Modifier.padding(top = 1.dp).size(19.dp))
             Spacer(Modifier.width(7.dp))
             Text(
                 question,
@@ -1235,15 +1248,19 @@ private fun PollBubble(
                         option.text,
                         color = textColor,
                         fontSize = 13.sp,
+                        lineHeight = 16.sp,
                         fontWeight = if (isMyChoice) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.weight(1f)
                     )
                     if (showResults) {
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "$percent% ($count)",
-                            color = if (isMyChoice) palette.accent else palette.textSecondary,
+                            text = "$percent% · $count",
+                            color = if (isMyChoice) palette.accent else textColor.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            softWrap = false,
                             style = TabularMonoStyle.copy(
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = if (isMyChoice) FontWeight.Bold else FontWeight.Medium
                             )
                         )
@@ -1270,6 +1287,7 @@ private fun PollBubble(
             Spacer(Modifier.height(5.dp))
         }
         val voteUnit = if (result.totalVotes == 1) strings.pollVoteCountSingular else strings.pollVoteCount
+        val pollMetaColor = (if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText).copy(alpha = 0.72f)
         Text(
             text = if (hasVoted) {
                 "${strings.pollVoted} · ${result.totalVotes} $voteUnit"
@@ -1278,14 +1296,16 @@ private fun PollBubble(
             } else {
                 strings.pollSelectPrompt
             },
-            color = palette.textSecondary,
+            color = pollMetaColor,
             fontSize = 11.sp,
+            lineHeight = 14.sp,
             modifier = Modifier.padding(top = 2.dp)
         )
         Text(
             strings.pollPrivacyNote,
-            color = palette.textSecondary,
+            color = pollMetaColor,
             fontSize = 10.sp,
+            lineHeight = 13.5.sp,
             modifier = Modifier.padding(top = 4.dp)
         )
     }
@@ -1553,6 +1573,57 @@ private fun decodeVideoMeta(bytes: ByteArray): VideoBubbleMeta {
     }
 }
 
+private data class AttachmentVisualMeta(
+    val typeLabel: String,
+    val badgeCode: String,
+    val badgeColor: Color
+)
+
+private fun resolveAttachmentVisualMeta(
+    filename: String,
+    mimeType: String,
+    fallbackAccent: Color
+): AttachmentVisualMeta {
+    val lowerName = filename.lowercase()
+    val lowerMime = mimeType.lowercase()
+    return when {
+        lowerMime == "application/pdf" || lowerName.endsWith(".pdf") ->
+            AttachmentVisualMeta("PDF", "PDF", Color(0xFFEF4B4B))
+        lowerMime.contains("presentation") || lowerName.endsWith(".pptx") || lowerName.endsWith(".ppt") ->
+            AttachmentVisualMeta("PowerPoint", "PPT", Color(0xFFFF8A3D))
+        lowerMime.contains("wordprocessing") || lowerMime.contains("msword") || lowerName.endsWith(".docx") || lowerName.endsWith(".doc") ->
+            AttachmentVisualMeta("Word", "DOC", Color(0xFF1E88E5))
+        lowerMime.contains("spreadsheet") || lowerMime.contains("excel") || lowerName.endsWith(".xlsx") || lowerName.endsWith(".xls") ->
+            AttachmentVisualMeta("Excel", "XLS", Color(0xFF2E7D32))
+        lowerMime.startsWith("text/") || lowerName.endsWith(".txt") || lowerName.endsWith(".md") ->
+            AttachmentVisualMeta("Text", "TXT", Color(0xFF546E7A))
+        lowerMime.contains("zip") || lowerMime.contains("archive") || lowerName.endsWith(".zip") ->
+            AttachmentVisualMeta("Archive", "ZIP", Color(0xFF8E24AA))
+        else -> {
+            val ext = lowerName.substringAfterLast('.', "").take(4).uppercase()
+            AttachmentVisualMeta(
+                typeLabel = if (ext.isNotEmpty()) "$ext File" else "File",
+                badgeCode = ext.ifEmpty { "FILE" },
+                badgeColor = fallbackAccent
+            )
+        }
+    }
+}
+
+/** Splits a filename into base name and short extension (including dot). */
+private fun splitAttachmentFilename(raw: String): Pair<String, String> {
+    if (raw.isEmpty()) return "" to ""
+    val dot = raw.lastIndexOf('.')
+    return if (dot in 1 until raw.length - 1 && raw.length - dot <= 8) {
+        raw.substring(0, dot) to raw.substring(dot)
+    } else {
+        raw to ""
+    }
+}
+
+private fun isolateBidiSegment(raw: String): String =
+    if (raw.isEmpty()) raw else "\u2068$raw\u2069"
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileAttachmentChip(
@@ -1567,21 +1638,35 @@ private fun FileAttachmentChip(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val textColor = if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText
-    val subColor = if (isOutgoing) palette.bubbleOutgoingSubtext else palette.bubbleIncomingSubtext
-    val sizeLabel = if (sizeBytes > 0) {
+    val subColor = textColor.copy(alpha = 0.76f)
+    val visual = resolveAttachmentVisualMeta(filename, mimeType, palette.accent)
+    val sizePart = if (sizeBytes > 0) {
         when {
-            sizeBytes >= 1_048_576 -> String.format(java.util.Locale.US, "%.1f %s · ", sizeBytes / 1_048_576f, strings.unitMegabytes)
-            sizeBytes >= 1024 -> "${sizeBytes / 1024} ${strings.unitKilobytes} · "
-            else -> "$sizeBytes ${strings.unitBytes} · "
+            sizeBytes >= 1_048_576 -> String.format(java.util.Locale.US, "%.1f %s", sizeBytes / 1_048_576f, strings.unitMegabytes)
+            sizeBytes >= 1024 -> "${sizeBytes / 1024} ${strings.unitKilobytes}"
+            else -> "$sizeBytes ${strings.unitBytes}"
         }
     } else ""
+    val metaLine = if (sizePart.isNotEmpty()) {
+        "${isolateBidiSegment(visual.typeLabel)} · ${isolateBidiSegment(sizePart)}"
+    } else {
+        isolateBidiSegment(visual.typeLabel)
+    }
+    val cardBg = when {
+        isOutgoing && palette.isDark -> Color.Black.copy(alpha = 0.20f)
+        isOutgoing && !palette.isDark -> Color.White.copy(alpha = 0.72f)
+        !isOutgoing && palette.isDark -> Color.White.copy(alpha = 0.06f)
+        else -> palette.surfaceVariant
+    }
+    val cardBorder = textColor.copy(alpha = if (palette.isDark) 0.14f else 0.18f)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(textColor.copy(alpha = 0.08f))
+            .background(cardBg)
+            .border(0.75.dp, cardBorder, RoundedCornerShape(10.dp))
             .then(
                 if (onClick != null || onLongClick != null) {
                     Modifier.combinedClickable(
@@ -1594,25 +1679,64 @@ private fun FileAttachmentChip(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(38.dp)
                 .clip(RoundedCornerShape(9.dp))
-                .background(palette.accentSoft),
+                .background(visual.badgeColor.copy(alpha = if (palette.isDark) 0.34f else 0.20f))
+                .border(1.dp, visual.badgeColor.copy(alpha = 0.75f), RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(AppIcons.AttachFile, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+            Text(
+                text = visual.badgeCode,
+                color = if (palette.isDark) Color.White.copy(alpha = 0.95f) else visual.badgeColor,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.3.sp,
+                maxLines = 1
+            )
         }
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
+            val resolvedName = filename.ifEmpty { strings.attachmentFallbackLabel }
+            val (baseName, ext) = remember(resolvedName) { splitAttachmentFilename(resolvedName) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = baseName,
+                    color = textColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (ext.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalLayoutDirection provides LayoutDirection.Ltr
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(textColor.copy(alpha = 0.09f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = ext,
+                                color = subColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(textDirection = TextDirection.Ltr)
+                            )
+                        }
+                    }
+                }
+            }
             Text(
-                text = filename.ifEmpty { strings.attachmentFallbackLabel },
-                color = textColor,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = sizeLabel + mimeType.ifEmpty { "application/octet-stream" },
+                text = metaLine,
                 color = subColor,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1626,6 +1750,15 @@ private fun FileAttachmentChip(
                 contentDescription = strings.mediaProtectedRamOnlyChip,
                 tint = palette.connected,
                 modifier = Modifier.size(14.dp)
+            )
+        }
+        if (onClick != null) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = subColor.copy(alpha = 0.75f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }

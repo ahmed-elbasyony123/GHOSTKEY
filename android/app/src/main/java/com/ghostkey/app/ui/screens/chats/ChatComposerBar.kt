@@ -88,6 +88,7 @@ internal fun ChatComposerBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.frostedBar)
+            .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
         AnimatedContent(
@@ -153,15 +154,20 @@ internal fun ChatComposerBar(
                                 ),
                                 modifier = Modifier.fillMaxWidth(),
                                 decorationBox = { innerTextField ->
-                                    if (inputText.isEmpty()) {
-                                        Text(
-                                            text = strings.messageInputPlaceholder,
-                                            color = palette.textTertiary,
-                                            fontSize = 14.5.sp,
-                                            style = TextStyle(textDirection = TextDirection.Content)
-                                        )
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (inputText.isEmpty()) {
+                                            Text(
+                                                text = strings.messageInputPlaceholder,
+                                                color = palette.textTertiary,
+                                                fontSize = 14.5.sp,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                        innerTextField()
                                     }
-                                    innerTextField()
                                 }
                             )
                         }
@@ -191,7 +197,9 @@ internal fun ChatComposerBar(
                         Spacer(modifier = Modifier.width(6.dp))
                     }
                     val actionBg by animateColorAsState(
-                        targetValue = if (isTextEmpty) palette.surfaceVariant else palette.accent,
+                        targetValue = if (isTextEmpty) {
+                            if (palette.isDark) palette.surfaceVariant else palette.accentSoft
+                        } else palette.accent,
                         animationSpec = tween(200),
                         label = "SendMicBg"
                     )

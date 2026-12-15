@@ -50,6 +50,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -357,8 +358,9 @@ fun ChatViewScreen(
     val initialKnownIds = remember(chatId) { visibleMessages.mapTo(HashSet()) { it.id } }
     val animatedOnceIds = remember(chatId) { HashSet<String>() }
 
-    val renderItems = remember(visibleMessages, strings.todayLabel, strings.yesterdayLabel) {
-        buildChatRenderItems(visibleMessages, strings.todayLabel, strings.yesterdayLabel)
+    val chatIsRtl = GhostTheme.isRtl
+    val renderItems = remember(visibleMessages, strings.todayLabel, strings.yesterdayLabel, chatIsRtl) {
+        buildChatRenderItems(visibleMessages, strings.todayLabel, strings.yesterdayLabel, chatIsRtl)
     }
     val currentRenderItems by rememberUpdatedState(renderItems)
     val listState = key(chatId) {
@@ -501,6 +503,7 @@ fun ChatViewScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = palette.chatBackground,
+            contentWindowInsets = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.navigationBars),
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -1002,7 +1005,7 @@ fun ChatViewScreen(
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 12.dp, bottom = 14.dp)
+                            contentPadding = PaddingValues(top = 14.dp, bottom = 10.dp)
                         ) {
                             items(renderItems, key = { it.stableKey }) { item ->
                                 when (item) {
@@ -1271,7 +1274,11 @@ fun ChatViewScreen(
                         text = if (isOutgoingRequestPending) strings.waitingForContactAcceptance else strings.requestReplyDisabled,
                         color = palette.textSecondary,
                         fontSize = 13.sp,
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.frostedBar)
+                            .navigationBarsPadding()
+                            .padding(16.dp),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -1582,7 +1589,9 @@ private fun ChatWallpaperCanvas(
     modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = modifier.drawWithCache {
+        modifier = modifier
+            .clipToBounds()
+            .drawWithCache {
             val step = 88.dp.toPx()
             val stroke = Stroke(width = 1.dp.toPx())
             onDrawBehind {
@@ -1640,7 +1649,7 @@ private fun DatePillRow(label: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(top = 4.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         DateHeaderBadge(label = label)
@@ -2124,14 +2133,16 @@ private fun DetailRow(label: String, value: String, valueColor: Color) {
 private fun buildChatRenderItems(
     messages: List<ChatMessage>,
     todayLabel: String,
-    yesterdayLabel: String
+    yesterdayLabel: String,
+    isRtl: Boolean
 ): List<ChatRenderItem> {
     if (messages.isEmpty()) return emptyList()
     val out = ArrayList<ChatRenderItem>(messages.size + 4)
     val todayCal = Calendar.getInstance()
     val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val msgCal = Calendar.getInstance()
-    val dateFormatter = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+    val dateLocale = if (isRtl) Locale("ar") else Locale.US
+    val dateFormatter = DateFormat.getDateInstance(DateFormat.MEDIUM, dateLocale)
 
     val todayKey = todayCal.get(Calendar.YEAR) * 1000 + todayCal.get(Calendar.DAY_OF_YEAR)
     val yesterdayKey = yesterdayCal.get(Calendar.YEAR) * 1000 + yesterdayCal.get(Calendar.DAY_OF_YEAR)

@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
@@ -44,9 +47,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
@@ -1323,79 +1328,143 @@ internal fun ZeroLeakPptxBody(
     var zoomScale by remember(bytes) { mutableFloatStateOf(1f) }
     var panOffset by remember(bytes) { mutableStateOf(Offset.Zero) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val currentSlide by remember {
         derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceIn(1, activeDeck.slides.size) }
     }
 
-    Box(
-        modifier = modifier
-            .background(if (palette.isDark) Color(0xFF0A101A) else Color(0xFFE3EAF2))
-            .pointerInput(bytes) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        val pressed = event.changes.count { it.pressed }
-                        if (pressed >= 2 || zoomScale > 1.02f) {
-                            val zoom = event.calculateZoom()
-                            val pan = event.calculatePan()
-                            if (zoom != 1f || pan != Offset.Zero) {
-                                val nextScale = (zoomScale * zoom).coerceIn(1f, 3.8f)
-                                zoomScale = nextScale
-                                if (nextScale <= 1.02f) {
-                                    panOffset = Offset.Zero
-                                } else {
-                                    val maxX = (size.width * (nextScale - 1f)) / 2f
-                                    panOffset = Offset((panOffset.x + pan.x).coerceIn(-maxX, maxX), 0f)
-                                }
-                                if (pressed >= 2) {
-                                    event.changes.forEach { if (it.pressed) it.consume() }
+    Column(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(if (palette.isDark) Color(0xFF060A12) else Color(0xFFE3EAF2))
+                .pointerInput(bytes) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed >= 2 || zoomScale > 1.02f) {
+                                val zoom = event.calculateZoom()
+                                val pan = event.calculatePan()
+                                if (zoom != 1f || pan != Offset.Zero) {
+                                    val nextScale = (zoomScale * zoom).coerceIn(1f, 3.8f)
+                                    zoomScale = nextScale
+                                    if (nextScale <= 1.02f) {
+                                        panOffset = Offset.Zero
+                                    } else {
+                                        val maxX = (size.width * (nextScale - 1f)) / 2f
+                                        panOffset = Offset((panOffset.x + pan.x).coerceIn(-maxX, maxX), 0f)
+                                    }
+                                    if (pressed >= 2) {
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    }
                                 }
                             }
-                        }
-                    } while (event.changes.any { it.pressed })
+                        } while (event.changes.any { it.pressed })
+                    }
                 }
-            }
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    translationX = panOffset.x
-                },
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(count = activeDeck.slides.size, key = { activeDeck.slides[it].number }) { idx ->
-                PptxSlideCanvasCard(
-                    slide = activeDeck.slides[idx],
-                    slideWidthPt = activeDeck.slideWidthPt,
-                    aspectRatio = activeDeck.aspectRatio
-                )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = panOffset.x
+                    },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(count = activeDeck.slides.size, key = { activeDeck.slides[it].number }) { idx ->
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            text = if (isRtl) "\u0634\u0631\u064A\u062D\u0629 ${idx + 1}" else "Slide ${idx + 1}",
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        PptxSlideCanvasCard(
+                            slide = activeDeck.slides[idx],
+                            slideWidthPt = activeDeck.slideWidthPt,
+                            aspectRatio = activeDeck.aspectRatio
+                        )
+                    }
+                }
             }
         }
 
-        // Floating Slide Counter Pill
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Black.copy(alpha = 0.72f),
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp)
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(palette.divider)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.frostedBar)
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = if (zoomScale > 1.05f) {
-                    "$currentSlide / ${activeDeck.slides.size} · ${(zoomScale * 100).roundToInt()}%"
-                } else {
-                    "$currentSlide / ${activeDeck.slides.size}"
-                },
-                color = Color.White,
-                style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-            )
+            val canPrev = currentSlide > 1
+            val canNext = currentSlide < activeDeck.slides.size
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            listState.animateScrollToItem((currentSlide - 2).coerceAtLeast(0))
+                        }
+                    },
+                    enabled = canPrev,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isRtl) AppIcons.ChevronRight else AppIcons.ChevronLeft,
+                        contentDescription = null,
+                        tint = if (canPrev) palette.textPrimary else palette.textTertiary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surfaceVariant,
+                    modifier = Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+                ) {
+                    Text(
+                        text = if (zoomScale > 1.05f) {
+                            "$currentSlide / ${activeDeck.slides.size} · ${(zoomScale * 100).roundToInt()}%"
+                        } else {
+                            "$currentSlide / ${activeDeck.slides.size}"
+                        },
+                        color = palette.textPrimary,
+                        style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        scope.launch {
+                            listState.animateScrollToItem(currentSlide.coerceAtMost(activeDeck.slides.lastIndex))
+                        }
+                    },
+                    enabled = canNext,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isRtl) AppIcons.ChevronLeft else AppIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = if (canNext) palette.textPrimary else palette.textTertiary.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -1405,6 +1474,11 @@ private fun PptxFill.toBrush(): Brush = when (this) {
     is PptxFill.LinearGradient -> Brush.linearGradient(colors)
 }
 
+private fun PptxFill.isDarkFill(): Boolean = when (this) {
+    is PptxFill.Solid -> color.luminance() < 0.22f
+    is PptxFill.LinearGradient -> colors.firstOrNull()?.luminance()?.let { it < 0.22f } ?: false
+}
+
 @Composable
 private fun PptxSlideCanvasCard(
     slide: PptxSlidePage,
@@ -1412,24 +1486,37 @@ private fun PptxSlideCanvasCard(
     aspectRatio: Float
 ) {
     val palette = GhostTheme.colors
+    val isDarkSlide = remember(slide.backgroundFill) { slide.backgroundFill.isDarkFill() }
+    val slideOutline = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = Color.White,
-        shadowElevation = 4.dp,
+        shape = RoundedCornerShape(12.dp),
+        color = if (palette.isDark && isDarkSlide) Color(0xFF162033) else Color.White,
+        shadowElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(0.5.dp, palette.divider, RoundedCornerShape(8.dp))
+            .border(1.dp, slideOutline, RoundedCornerShape(12.dp))
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
                 .background(slide.backgroundFill.toBrush())
+                .then(
+                    if (palette.isDark && isDarkSlide) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.02f))
+                            )
+                        )
+                    } else Modifier
+                )
                 .clipToBounds()
         ) {
             val canvasW = maxWidth
             val canvasH = maxHeight
             val scale = (canvasW.value / slideWidthPt.coerceAtLeast(1f))
+            val textBoost = if (canvasW.value < 520f) 1.48f else 1f
+            val minReadableSp = if (canvasW.value < 520f) 13.5f else 8f
 
             slide.backgroundBitmap?.let { bmp ->
                 val img = remember(bmp) { bmp.asImageBitmap() }
@@ -1486,16 +1573,24 @@ private fun PptxSlideCanvasCard(
                             if (el.paragraphs.isNotEmpty()) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy((2f * scale).dp)
+                                    verticalArrangement = Arrangement.spacedBy((5.5f * scale * textBoost).coerceAtLeast(6f).dp)
                                 ) {
                                     el.paragraphs.forEach { para ->
-                                        val annotated: AnnotatedString = remember(para, scale) {
+                                        val annotated: AnnotatedString = remember(para, scale, textBoost, minReadableSp, isDarkSlide) {
                                             buildAnnotatedString {
                                                 para.runs.forEach { run ->
+                                                    val displayColor = if (isDarkSlide && run.color.luminance() in 0.25f..0.85f) {
+                                                        Color(
+                                                            red = (run.color.red + (1f - run.color.red) * 0.38f).coerceIn(0f, 1f),
+                                                            green = (run.color.green + (1f - run.color.green) * 0.38f).coerceIn(0f, 1f),
+                                                            blue = (run.color.blue + (1f - run.color.blue) * 0.38f).coerceIn(0f, 1f),
+                                                            alpha = run.color.alpha
+                                                        )
+                                                    } else run.color
                                                     withStyle(
                                                         SpanStyle(
-                                                            color = run.color,
-                                                            fontSize = (run.fontSizePt * scale).coerceIn(5.5f, 36f).sp,
+                                                            color = displayColor,
+                                                            fontSize = (run.fontSizePt * scale * textBoost).coerceIn(minReadableSp, 36f).sp,
                                                             fontWeight = if (run.bold) FontWeight.Bold else FontWeight.Normal,
                                                             fontStyle = if (run.italic) FontStyle.Italic else FontStyle.Normal,
                                                             textDecoration = if (run.underline) TextDecoration.Underline else TextDecoration.None
@@ -1507,7 +1602,8 @@ private fun PptxSlideCanvasCard(
                                             }
                                         }
                                         val avgFontPt = para.runs.firstOrNull()?.fontSizePt ?: 14f
-                                        val lineH = (avgFontPt * 1.24f * scale).coerceIn(7f, 44f).sp
+                                        val effectiveAvgSp = (avgFontPt * scale * textBoost).coerceIn(minReadableSp, 36f)
+                                        val lineH = (effectiveAvgSp * 1.32f).coerceIn(16f, 44f).sp
                                         Text(
                                             text = annotated,
                                             textAlign = para.align,
@@ -1567,6 +1663,15 @@ private fun PptxSlideCanvasCard(
                     }
                 }
             }
+
+            Text(
+                text = "${slide.number}",
+                color = (if (isDarkSlide) Color.White else Color.Black).copy(alpha = 0.28f),
+                style = TabularMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            )
         }
     }
 }
