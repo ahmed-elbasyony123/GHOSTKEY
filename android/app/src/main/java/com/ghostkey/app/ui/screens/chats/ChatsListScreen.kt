@@ -48,16 +48,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -203,9 +206,14 @@ fun ChatsListScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background)
+    ) {
         Scaffold(
-            containerColor = palette.background
+            containerColor = palette.background,
+            contentWindowInsets = ScaffoldDefaults.contentWindowInsets.exclude(WindowInsets.navigationBars)
         ) { innerPadding ->
             Column(
                 modifier = Modifier
@@ -264,6 +272,7 @@ fun ChatsListScreen(
                             relayStatus = relayStatus,
                             viewingArchived = viewingArchived,
                             archivedCount = archivedChats.size,
+                            showSearchButton = chats.isNotEmpty(),
                             searchActive = searchActive,
                             searchQuery = searchQuery,
                             onSearchQueryChange = { searchQuery = it },
@@ -361,7 +370,7 @@ fun ChatsListScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = navBottomPad + 164.dp)
+                        contentPadding = PaddingValues(bottom = navBottomPad + 96.dp)
                     ) {
                         items(visibleChats, key = { it.chatId }) { chat ->
                             val isSelected = chat.chatId in selectedIds
@@ -496,12 +505,12 @@ fun ChatsListScreen(
             )
         }
 
-        // Bottom-End FAB + Compact Elevated Action Card above NavigationIsland
+        // Bottom-End FAB + Compact Elevated Action Card
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 20.dp, bottom = 92.dp),
+                .padding(end = 16.dp, bottom = 16.dp),
             contentAlignment = Alignment.BottomEnd
         ) {
             Column(
@@ -551,7 +560,7 @@ fun ChatsListScreen(
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = !inSelectionMode && !viewingArchived,
+                    visible = !inSelectionMode && !viewingArchived && chats.isNotEmpty(),
                     enter = scaleIn(initialScale = 0.6f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(180)),
                     exit = scaleOut(targetScale = 0.6f) + fadeOut(tween(140))
                 ) {
@@ -689,67 +698,87 @@ private fun ChatFoldersStrip(
     val groupUnread = remember(activeChats) { activeChats.filter { it.isGroup }.sumOf { it.unreadCount } }
     val unreadByChatId = remember(activeChats) { activeChats.associate { it.chatId to it.unreadCount } }
 
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        item(key = "folder_all") {
-            FolderTabPill(
-                label = strings.segmentAll,
-                unreadCount = allUnread,
-                isSelected = selected == ChatFolderSelection.All,
-                onClick = { onSelect(ChatFolderSelection.All) }
-            )
-        }
-        if (showTypeFilters) {
-            item(key = "folder_private") {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Box(modifier = Modifier.fillMaxWidth()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 24.dp, top = 6.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            item(key = "folder_all") {
                 FolderTabPill(
-                    label = strings.segmentPrivate,
-                    unreadCount = privateUnread,
-                    isSelected = selected == ChatFolderSelection.Private,
-                    onClick = { onSelect(ChatFolderSelection.Private) }
+                    label = strings.segmentAll,
+                    unreadCount = allUnread,
+                    isSelected = selected == ChatFolderSelection.All,
+                    onClick = { onSelect(ChatFolderSelection.All) }
                 )
             }
-            item(key = "folder_groups") {
+            if (showTypeFilters) {
+                item(key = "folder_private") {
+                    FolderTabPill(
+                        label = strings.segmentPrivate,
+                        unreadCount = privateUnread,
+                        isSelected = selected == ChatFolderSelection.Private,
+                        onClick = { onSelect(ChatFolderSelection.Private) }
+                    )
+                }
+                item(key = "folder_groups") {
+                    FolderTabPill(
+                        label = strings.segmentGroup,
+                        unreadCount = groupUnread,
+                        isSelected = selected == ChatFolderSelection.Groups,
+                        onClick = { onSelect(ChatFolderSelection.Groups) }
+                    )
+                }
+            }
+            items(chatFolders, key = { "custom_${it.id}" }) { folder ->
+                val folderUnread = folder.chatIds.sumOf { unreadByChatId[it] ?: 0 }
                 FolderTabPill(
-                    label = strings.segmentGroup,
-                    unreadCount = groupUnread,
-                    isSelected = selected == ChatFolderSelection.Groups,
-                    onClick = { onSelect(ChatFolderSelection.Groups) }
+                    label = folder.name,
+                    unreadCount = folderUnread,
+                    isSelected = selected == ChatFolderSelection.Custom(folder.id),
+                    onClick = { onSelect(ChatFolderSelection.Custom(folder.id)) },
+                    onLongClick = { onLongPressFolder(folder) }
                 )
             }
-        }
-        items(chatFolders, key = { "custom_${it.id}" }) { folder ->
-            val folderUnread = folder.chatIds.sumOf { unreadByChatId[it] ?: 0 }
-            FolderTabPill(
-                label = folder.name,
-                unreadCount = folderUnread,
-                isSelected = selected == ChatFolderSelection.Custom(folder.id),
-                onClick = { onSelect(ChatFolderSelection.Custom(folder.id)) },
-                onLongClick = { onLongPressFolder(folder) }
-            )
-        }
-        if (chatFolders.size < ChatFolderCodec.MAX_CHAT_FOLDERS || chatFolders.isNotEmpty()) {
-            item(key = "folder_manage_btn") {
-                Surface(
-                    onClick = onManageFolders,
-                    shape = CircleShape,
-                    color = palette.surfaceVariant,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (chatFolders.isEmpty()) Icons.Default.Add else ExtraIcons.Folder,
-                            contentDescription = strings.chatFoldersManageAction,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(17.dp)
-                        )
+            if (chatFolders.size < ChatFolderCodec.MAX_CHAT_FOLDERS || chatFolders.isNotEmpty()) {
+                item(key = "folder_manage_btn") {
+                    Surface(
+                        onClick = onManageFolders,
+                        shape = CircleShape,
+                        color = palette.surfaceVariant,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .then(
+                                if (!palette.isDark) Modifier.border(0.75.dp, palette.divider, CircleShape)
+                                else Modifier
+                            )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (chatFolders.isEmpty()) Icons.Default.Add else ExtraIcons.Folder,
+                                contentDescription = strings.chatFoldersManageAction,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                     }
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(18.dp)
+                .height(44.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        if (isRtl) listOf(palette.background, Color.Transparent)
+                        else listOf(Color.Transparent, palette.background)
+                    )
+                )
+        )
     }
 }
 
@@ -778,11 +807,16 @@ private fun FolderTabPill(
         modifier = Modifier
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
+            .then(
+                if (!isSelected && !palette.isDark) {
+                    Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(18.dp))
+                } else Modifier
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 13.dp, vertical = 7.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -795,19 +829,28 @@ private fun FolderTabPill(
             overflow = TextOverflow.Ellipsis
         )
         if (unreadCount > 0) {
+            val badgeBg = if (isSelected) {
+                if (palette.isDark) Color(0xFF0C1829) else Color.White.copy(alpha = 0.24f)
+            } else {
+                palette.textSecondary.copy(alpha = 0.14f)
+            }
+            val badgeText = if (isSelected) Color.White else palette.textSecondary
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                    .clip(CircleShape)
-                    .background(if (isSelected) palette.accentText.copy(alpha = 0.22f) else palette.accent)
-                    .padding(horizontal = 4.dp),
+                    .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                    color = if (isSelected) palette.accentText else palette.accentText,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
+                    color = badgeText,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
             }
         }
@@ -845,6 +888,7 @@ private fun HomeTopBar(
     relayStatus: RelayStatus,
     viewingArchived: Boolean,
     archivedCount: Int,
+    showSearchButton: Boolean,
     searchActive: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -948,16 +992,18 @@ private fun HomeTopBar(
                     )
                 }
 
-                IconButton(
-                    onClick = onToggleSearch,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = strings.searchPlaceholder,
-                        tint = palette.textPrimary,
-                        modifier = Modifier.size(23.dp)
-                    )
+                if (showSearchButton) {
+                    IconButton(
+                        onClick = onToggleSearch,
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = strings.searchPlaceholder,
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
                 }
             }
         }
@@ -1140,7 +1186,7 @@ private fun CompactContactRequestsPill(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(AppIcons.Handshake, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+            Icon(AppIcons.PersonAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(19.dp))
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1319,7 +1365,7 @@ private fun ChatSummaryRow(
                 avatarBase64 = chat.avatarBase64,
                 isGroup = chat.isGroup,
                 isSavedMessages = chat.isSelfChat,
-                isVerifiedRing = chat.isVerified,
+                isVerifiedRing = false,
                 size = 52.dp
             )
             androidx.compose.animation.AnimatedVisibility(
@@ -1404,14 +1450,64 @@ private fun ChatSummaryRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = preview,
-                    color = palette.textSecondary,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                val isAttachmentPreview = preview.startsWith("\uD83D\uDCCE")
+                if (isAttachmentPreview) {
+                    val cleanName = remember(preview) { preview.removePrefix("\uD83D\uDCCE").trimStart() }
+                    val dotIdx = cleanName.lastIndexOf('.')
+                    val hasExt = dotIdx in 1 until cleanName.length - 1 && cleanName.length - dotIdx <= 8
+                    val baseName = if (hasExt) cleanName.substring(0, dotIdx) else cleanName
+                    val ext = if (hasExt) cleanName.substring(dotIdx) else ""
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.AttachFile,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = baseName,
+                            color = palette.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (ext.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.textSecondary.copy(alpha = 0.12f))
+                                        .padding(horizontal = 4.dp, vertical = 0.5.dp)
+                                ) {
+                                    Text(
+                                        text = ext,
+                                        color = palette.textSecondary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = TextStyle(textDirection = TextDirection.Ltr)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = preview,
+                        color = palette.textSecondary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 if (chat.isOutgoingRequestPending) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
@@ -1435,17 +1531,20 @@ private fun ChatSummaryRow(
                     Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                            .clip(CircleShape)
+                            .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                            .clip(RoundedCornerShape(11.dp))
                             .background(if (chat.isMuted) palette.textTertiary else palette.accent)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(),
                             color = if (chat.isMuted) Color.White else palette.accentText,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                         )
                     }
                 }
@@ -1568,7 +1667,7 @@ private fun EmptyChatsState(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 32.dp)
-            .padding(bottom = 104.dp),
+            .padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
