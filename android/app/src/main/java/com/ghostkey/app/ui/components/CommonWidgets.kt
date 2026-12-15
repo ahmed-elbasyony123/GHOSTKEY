@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -428,6 +429,7 @@ fun GhostModalSheet(
     subtitle: String? = null,
     headerIcon: ImageVector? = null,
     headerIconTint: Color? = null,
+    showCloseButton: Boolean = false,
     skipPartiallyExpanded: Boolean = true,
     scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
@@ -440,6 +442,7 @@ fun GhostModalSheet(
         shape = RoundedCornerShape(topStart = GhostRadii.sheet, topEnd = GhostRadii.sheet),
         containerColor = palette.surfaceElevated,
         scrimColor = palette.scrim,
+        windowInsets = WindowInsets(0, 0, 0, 0),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 color = palette.textTertiary.copy(alpha = 0.55f)
@@ -449,6 +452,7 @@ fun GhostModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp)
@@ -491,6 +495,20 @@ fun GhostModalSheet(
                                 color = palette.textSecondary,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp
+                            )
+                        }
+                    }
+                    if (showCloseButton) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = GhostTheme.strings.closeBtn,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }

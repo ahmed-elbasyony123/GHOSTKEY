@@ -18,8 +18,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.data.ScheduledMessage
@@ -30,8 +32,10 @@ import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 
 @Composable
 internal fun ScheduleMessageDialog(
@@ -42,6 +46,7 @@ internal fun ScheduleMessageDialog(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
 
     val initialCal = remember {
@@ -66,21 +71,30 @@ internal fun ScheduleMessageDialog(
     }
     val nowMs = System.currentTimeMillis()
     val isFutureValid = targetMs > nowMs + 55_000L
-    val formattedPreview = remember(targetMs) {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(targetMs))
+    val formattedPreview = remember(targetMs, isRtl) {
+        val dateFmt = SimpleDateFormat(if (isRtl) "yyyy/MM/dd" else "MMM d, yyyy", Locale.US)
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+        "${dateFmt.format(Date(targetMs))} · ${timeFmt.format(Date(targetMs))}"
     }
 
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.scheduleMessageTitle,
         headerIcon = AppIcons.Hourglass,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Quick presets
+            Text(
+                text = if (isRtl) "اختيار سريع" else "Quick presets",
+                color = palette.textSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -124,6 +138,12 @@ internal fun ScheduleMessageDialog(
             }
 
             // Day selector
+            Text(
+                text = if (isRtl) "التاريخ والوقت" else "Date & time",
+                color = palette.textSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -131,8 +151,8 @@ internal fun ScheduleMessageDialog(
                 val days = listOf(
                     0 to strings.scheduleTodayLabel,
                     1 to strings.scheduleTomorrowLabel,
-                    2 to "+2d",
-                    3 to "+3d"
+                    2 to if (isRtl) "بعد يومين" else "+2d",
+                    3 to if (isRtl) "بعد 3 أيام" else "+3d"
                 )
                 days.forEach { (offset, label) ->
                     val selected = dayOffset == offset
@@ -154,57 +174,69 @@ internal fun ScheduleMessageDialog(
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = label,
                                 color = if (selected) palette.accentText else palette.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            // Hour & Minute steppers
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.surface)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TimeStepper(
-                    value = selectedHour,
-                    onDec = {
-                        haptics.tick()
-                        selectedHour = (selectedHour + 23) % 24
-                    },
-                    onInc = {
-                        haptics.tick()
-                        selectedHour = (selectedHour + 1) % 24
+            // Hour & Minute steppers (always LTR so HH : MM order never reverses in RTL)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surface)
+                        .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    TimeStepper(
+                        value = selectedHour,
+                        caption = if (isRtl) "ساعة" else "Hours",
+                        onDec = {
+                            haptics.tick()
+                            selectedHour = (selectedHour + 23) % 24
+                        },
+                        onInc = {
+                            haptics.tick()
+                            selectedHour = (selectedHour + 1) % 24
+                        }
+                    )
+                    Box(
+                        modifier = Modifier.height(34.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = ":",
+                            color = palette.textPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                )
-                Text(
-                    text = ":",
-                    color = palette.textPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                TimeStepper(
-                    value = selectedMinute,
-                    onDec = {
-                        haptics.tick()
-                        selectedMinute = (selectedMinute + 59) % 60
-                    },
-                    onInc = {
-                        haptics.tick()
-                        selectedMinute = (selectedMinute + 1) % 60
-                    }
-                )
+                    TimeStepper(
+                        value = selectedMinute,
+                        caption = if (isRtl) "دقيقة" else "Minutes",
+                        onDec = {
+                            haptics.tick()
+                            selectedMinute = (selectedMinute + 59) % 60
+                        },
+                        onInc = {
+                            haptics.tick()
+                            selectedMinute = (selectedMinute + 1) % 60
+                        }
+                    )
+                }
             }
 
             // Preview + storage note
@@ -213,6 +245,7 @@ internal fun ScheduleMessageDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.surface)
+                    .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -230,7 +263,7 @@ internal fun ScheduleMessageDialog(
                 }
                 Text(
                     text = if (persistEncrypted && !ephemeralMode) {
-                        strings.scheduleEncryptedNote
+                        if (isRtl) "تُحفظ الرسالة مشفّرة محلياً وتُرسل تلقائياً عند الموعد." else strings.scheduleEncryptedNote
                     } else {
                         strings.scheduleRamOnlyNote
                     },
@@ -255,47 +288,59 @@ internal fun ScheduleMessageDialog(
 @Composable
 private fun TimeStepper(
     value: Int,
+    caption: String,
     onDec: () -> Unit,
     onInc: () -> Unit
 ) {
     val palette = GhostTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        IconButton(
-            onClick = onDec,
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(palette.surfaceVariant)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
+            IconButton(
+                onClick = onDec,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.surfaceVariant)
+            ) {
+                Text(
+                    text = "−",
+                    color = palette.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Text(
-                text = "−",
+                text = value.toString().padStart(2, '0'),
                 color = palette.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
+                style = TabularMonoStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold)
             )
+            IconButton(
+                onClick = onInc,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.surfaceVariant)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
         Text(
-            text = value.toString().padStart(2, '0'),
-            color = palette.textPrimary,
-            style = TabularMonoStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            text = caption,
+            color = palette.textSecondary,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium
         )
-        IconButton(
-            onClick = onInc,
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(palette.surfaceVariant)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = null,
-                tint = palette.textPrimary,
-                modifier = Modifier.size(16.dp)
-            )
-        }
     }
 }
 
@@ -308,6 +353,7 @@ internal fun ScheduledMessagesSheet(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
 

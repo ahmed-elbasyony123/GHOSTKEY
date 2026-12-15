@@ -245,6 +245,7 @@ fun ChatViewScreen(
     var showTtlSheet by remember(chatId) { mutableStateOf(false) }
     var showIntroduceDialog by remember(chatId) { mutableStateOf(false) }
     var showAttachmentSheet by remember(chatId) { mutableStateOf(false) }
+    var returnToAttachmentSheet by remember(chatId) { mutableStateOf(false) }
     var showPollDialog by remember(chatId) { mutableStateOf(false) }
     var showScheduleDialog by remember(chatId) { mutableStateOf(false) }
     var showScheduledQueueSheet by remember(chatId) { mutableStateOf(false) }
@@ -474,7 +475,13 @@ fun ChatViewScreen(
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
     ) { uris: List<Uri> ->
-        if (uris.isNotEmpty()) onSendMedia(uris, "", false)
+        if (uris.isNotEmpty()) {
+            returnToAttachmentSheet = false
+            onSendMedia(uris, "", false)
+        } else if (returnToAttachmentSheet) {
+            returnToAttachmentSheet = false
+            showAttachmentSheet = true
+        }
     }
 
     val density = LocalDensity.current
@@ -1443,19 +1450,25 @@ fun ChatViewScreen(
             canShareContacts = !isGroup && !isMessageRequest && !isOutgoingRequestPending,
             canCreatePoll = !isMessageRequest && !isOutgoingRequestPending,
             onOpenFiles = {
+                returnToAttachmentSheet = true
                 showAttachmentSheet = false
                 MainActivity.isExternalPickerActive = true
                 filePicker.launch("*/*")
             },
             onOpenContacts = {
                 showAttachmentSheet = false
-                if (!isGroup) showIntroduceDialog = true
+                if (!isGroup) {
+                    returnToAttachmentSheet = true
+                    showIntroduceDialog = true
+                }
             },
             onOpenVoice = {
+                returnToAttachmentSheet = false
                 showAttachmentSheet = false
                 onMicClick()
             },
             onOpenPoll = {
+                returnToAttachmentSheet = true
                 showAttachmentSheet = false
                 showPollDialog = true
             }
@@ -1464,8 +1477,15 @@ fun ChatViewScreen(
 
     if (showPollDialog) {
         PollCreateDialog(
-            onDismiss = { showPollDialog = false },
+            onDismiss = {
+                showPollDialog = false
+                if (returnToAttachmentSheet) {
+                    returnToAttachmentSheet = false
+                    showAttachmentSheet = true
+                }
+            },
             onCreate = { question, options ->
+                returnToAttachmentSheet = false
                 showPollDialog = false
                 onSendPoll(question, options)
             }
@@ -1544,8 +1564,15 @@ fun ChatViewScreen(
         IntroduceContactDialog(
             currentContactAlias = chatTitle,
             availableContacts = availableContacts,
-            onDismiss = { showIntroduceDialog = false },
+            onDismiss = {
+                showIntroduceDialog = false
+                if (returnToAttachmentSheet) {
+                    returnToAttachmentSheet = false
+                    showAttachmentSheet = true
+                }
+            },
             onIntroduce = { contact ->
+                returnToAttachmentSheet = false
                 showIntroduceDialog = false
                 onIntroduceContact(contact)
             }

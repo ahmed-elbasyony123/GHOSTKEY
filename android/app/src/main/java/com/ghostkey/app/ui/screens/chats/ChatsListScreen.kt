@@ -370,7 +370,7 @@ fun ChatsListScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = navBottomPad + 96.dp)
+                        contentPadding = PaddingValues(bottom = navBottomPad + 164.dp)
                     ) {
                         items(visibleChats, key = { it.chatId }) { chat ->
                             val isSelected = chat.chatId in selectedIds
@@ -505,12 +505,12 @@ fun ChatsListScreen(
             )
         }
 
-        // Bottom-End FAB + Compact Elevated Action Card
+        // Bottom-End FAB + Compact Elevated Action Card above NavigationIsland
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 16.dp),
+                .padding(end = 20.dp, bottom = 92.dp),
             contentAlignment = Alignment.BottomEnd
         ) {
             Column(
@@ -744,25 +744,24 @@ private fun ChatFoldersStrip(
             }
             if (chatFolders.size < ChatFolderCodec.MAX_CHAT_FOLDERS || chatFolders.isNotEmpty()) {
                 item(key = "folder_manage_btn") {
-                    Surface(
-                        onClick = onManageFolders,
-                        shape = CircleShape,
-                        color = palette.surfaceVariant,
+                    Box(
                         modifier = Modifier
                             .size(34.dp)
+                            .clip(CircleShape)
+                            .background(palette.surfaceVariant)
                             .then(
                                 if (!palette.isDark) Modifier.border(0.75.dp, palette.divider, CircleShape)
                                 else Modifier
                             )
+                            .clickable(onClick = onManageFolders),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (chatFolders.isEmpty()) Icons.Default.Add else ExtraIcons.Folder,
-                                contentDescription = strings.chatFoldersManageAction,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = if (chatFolders.isEmpty()) Icons.Default.Add else ExtraIcons.Folder,
+                            contentDescription = strings.chatFoldersManageAction,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
             }
@@ -1667,7 +1666,7 @@ private fun EmptyChatsState(
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 32.dp)
-            .padding(bottom = 24.dp),
+            .padding(bottom = 104.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

@@ -1,5 +1,6 @@
 package com.ghostkey.app.ui.screens.chats
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
@@ -19,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.GhostModalSheet
-import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 
@@ -30,6 +32,7 @@ fun PollCreateDialog(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
     var question by remember { mutableStateOf("") }
     var options by remember { mutableStateOf(listOf("", "")) }
@@ -56,16 +59,23 @@ fun PollCreateDialog(
         onDismiss = onDismiss,
         title = strings.pollCreateTitle,
         headerIcon = AppIcons.PollChart,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Text(
+                text = if (isRtl) "السؤال" else "Question",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
             OutlinedTextField(
                 value = question,
                 onValueChange = { if (it.length <= 300) question = it },
-                label = { Text(strings.pollQuestion) },
+                placeholder = { Text(if (isRtl) "اكتب سؤالك…" else "Ask a question…") },
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
                 shape = RoundedCornerShape(14.dp),
@@ -75,6 +85,13 @@ fun PollCreateDialog(
                 ),
                 colors = pollFieldColors(),
                 modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (isRtl) "الخيارات" else "Options",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
             )
             options.forEachIndexed { index, option ->
                 val isLast = index == options.lastIndex
@@ -88,7 +105,7 @@ fun PollCreateDialog(
                                 options = options.toMutableList().apply { set(index, value) }
                             }
                         },
-                        label = { Text("${strings.pollOptionPlaceholder} ${index + 1}") },
+                        placeholder = { Text("${strings.pollOptionPlaceholder} ${index + 1}") },
                         singleLine = true,
                         isError = isDuplicate,
                         supportingText = if (isDuplicate) {
@@ -138,27 +155,54 @@ fun PollCreateDialog(
             Text(
                 strings.pollPrivacyNote,
                 color = palette.textSecondary,
-                fontSize = 12.sp
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp
             )
         }
         Spacer(modifier = Modifier.height(14.dp))
-        PrimaryActionButton(
-            text = strings.pollCreateAction,
-            enabled = isValid,
+        Button(
             onClick = {
                 haptics.confirm()
                 onCreate(question.trim(), normalizedOptions)
-            }
-        )
+            },
+            enabled = isValid,
+            shape = RoundedCornerShape(14.dp),
+            border = if (!isValid) {
+                BorderStroke(1.dp, if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider)
+            } else null,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = palette.accent,
+                contentColor = palette.accentText,
+                disabledContainerColor = palette.surfaceVariant,
+                disabledContentColor = palette.textSecondary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+        ) {
+            Text(
+                text = strings.pollCreateAction,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
 @Composable
-private fun pollFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = GhostTheme.colors.textPrimary,
-    unfocusedTextColor = GhostTheme.colors.textPrimary,
-    focusedLabelColor = GhostTheme.colors.accent,
-    unfocusedLabelColor = GhostTheme.colors.textSecondary,
-    focusedBorderColor = GhostTheme.colors.accent,
-    unfocusedBorderColor = GhostTheme.colors.divider
-)
+private fun pollFieldColors(): TextFieldColors {
+    val palette = GhostTheme.colors
+    val idleBorder = if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.divider
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedContainerColor = palette.surface,
+        unfocusedContainerColor = palette.surface,
+        focusedLabelColor = palette.accent,
+        unfocusedLabelColor = palette.textSecondary.copy(alpha = 0.85f),
+        focusedPlaceholderColor = palette.textSecondary.copy(alpha = 0.72f),
+        unfocusedPlaceholderColor = palette.textSecondary.copy(alpha = 0.72f),
+        focusedBorderColor = palette.accent,
+        unfocusedBorderColor = idleBorder
+    )
+}

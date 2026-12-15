@@ -166,6 +166,7 @@ fun AttachmentPickerSheet(
         shape = RoundedCornerShape(topStart = GhostRadii.sheet, topEnd = GhostRadii.sheet),
         containerColor = palette.surfaceElevated,
         scrimColor = palette.scrim,
+        windowInsets = WindowInsets(0, 0, 0, 0),
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 color = palette.textTertiary.copy(alpha = 0.6f)
@@ -192,7 +193,6 @@ fun AttachmentPickerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.84f)
-                    .navigationBarsPadding()
                     .imePadding()
             ) {
                 Row(
@@ -256,6 +256,23 @@ fun AttachmentPickerSheet(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            haptics.tap()
+                            capturedCameraUris.forEach { deleteTemporaryCameraMedia(context, it) }
+                            capturedCameraUris = emptySet()
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.closeBtn,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
@@ -706,11 +723,17 @@ private fun AttachmentActionRow(
 ) {
     val strings = GhostTheme.strings
     val palette = GhostTheme.colors
-    Surface(color = palette.surfaceVariant.copy(alpha = 0.65f)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.frostedBar)
+            .navigationBarsPadding()
+    ) {
+        HorizontalDivider(color = palette.divider, thickness = 0.75.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AttachmentAction(strings.attachmentGallery, AppIcons.Image, onGallery, active = activeMode == AttachmentSheetMode.GALLERY, modifier = Modifier.weight(1f))
@@ -798,6 +821,11 @@ private fun CameraTile(onClick: () -> Unit) {
             .pressBounce(interaction, pressedScale = 0.94f)
             .clip(RoundedCornerShape(6.dp))
             .background(palette.surfaceVariant)
+            .border(
+                0.75.dp,
+                if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.divider,
+                RoundedCornerShape(6.dp)
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -836,7 +864,7 @@ private fun MediaGridTile(
         label = "MediaTileCorner"
     )
     val badgeBg by animateColorAsState(
-        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.28f),
+        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.42f),
         animationSpec = tween(180),
         label = "MediaBadgeBg"
     )
@@ -876,12 +904,14 @@ private fun MediaGridTile(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)
-                .size(22.dp)
+                .size(23.dp)
                 .clip(CircleShape)
                 .background(badgeBg)
+                .border(0.75.dp, Color.Black.copy(alpha = 0.45f), CircleShape)
+                .padding(0.75.dp)
                 .border(
                     width = 1.5.dp,
-                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.9f),
+                    color = Color.White,
                     shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
