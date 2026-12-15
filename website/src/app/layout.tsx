@@ -94,6 +94,9 @@ export const metadata: Metadata = {
   icons: {
     icon: "/owly-guardian.svg",
   },
+  verification: {
+    google: "WWWZRi3f0J73v1Dzb5SNV4E5H864qH6X3wxpQTdsxYU",
+  },
 };
 
 export default function RootLayout({
