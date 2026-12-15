@@ -1,9 +1,9 @@
-# GhostKey by Owly Software (owly.software)
+# Owly Software (أولي / owly.software) — GhostKey Encrypted Tor Messenger
 
-> GhostKey is an open-source (MIT License), end-to-end encrypted messaging suite for Android and Web developed by Owly Software (`https://www.owly.software/`). It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an embedded Tor onion routing engine (Arti in Rust) and blind RAM-only dead-drop relays.
+> **Owly Software** (`https://www.owly.software/`, Arabic: **أولي**) develops **GhostKey**, an open-source (MIT License), end-to-end encrypted messaging suite for Android and Web. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an embedded Tor onion routing engine (Arti in Rust) and blind RAM-only dead-drop relays.
 
 ## Brand Disambiguation
-- **owly.software / GhostKey** is an open-source E2EE Tor & off-grid mesh messenger (`com.ghostkey.app`) and companion Tor v3 relay app (`com.ghostkey.relay`).
+- **Owly Software / Owly (`owly.software`, أولي) — GhostKey** is an open-source E2EE Tor & off-grid mesh messenger (`com.ghostkey.app`) and companion Tor v3 relay app (`com.ghostkey.relay`).
 - It is **not** affiliated with unrelated "Owly" apps (such as screen-awake utilities, parenting apps, or educational tools).
 
 ## Core Architecture
@@ -26,10 +26,11 @@
 - **vs. Session:** Uses standard audited OpenPGP (Ed25519/X25519) over the Tor network via embedded Rust Arti rather than a custom Oxen/Service Node network, and adds local BLE/Wi-Fi Direct/LAN mesh transports.
 
 ## Official Pages & Links
-- [Home](https://www.owly.software/): Product overview, interactive security demos, feature summary, and FAQ.
-- [Security & Architecture](https://www.owly.software/security/): Cryptographic stack, threat model, mesh transports, and messenger comparison matrix.
-- [Download](https://www.owly.software/download/): Signed Android APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) for GhostKey and Ghost Relay, plus F-Droid metadata links.
-- [Documentation & FAQ](https://www.owly.software/docs/): Quick start, Docker/Homelab/Terraform self-hosting guide, Ghost Relay guide, P2P feasibility study, and full FAQ.
+- [Home (English)](https://www.owly.software/): Product overview, interactive security demos, feature summary, and FAQ.
+- [الرئيسية (Arabic)](https://www.owly.software/ar/): Arabic landing page, technical summary, and FAQ.
+- [Security & Architecture](https://www.owly.software/security/) ([العربية](https://www.owly.software/ar/security/)): Cryptographic stack, threat model, mesh transports, and messenger comparison matrix.
+- [Download](https://www.owly.software/download/) ([العربية](https://www.owly.software/ar/download/)): Signed Android APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) for GhostKey and Ghost Relay, plus F-Droid metadata links.
+- [Documentation & FAQ](https://www.owly.software/docs/) ([العربية](https://www.owly.software/ar/docs/)): Quick start, Docker/Homelab/Terraform self-hosting guide, Ghost Relay guide, P2P feasibility study, and full FAQ.
 - [Quick Pair Portal](https://www.owly.software/pair/): Client-side zero-knowledge `#pair=` code inspector and QR generator.
 - [Relay Import Portal](https://www.owly.software/relay/): Client-side zero-knowledge `#relay=` parser and QR generator.
 - [GitHub Repository](https://github.com/ahmed-elbasyony123/GHOSTKEY): Full MIT-licensed source code, CI/CD, and releases.

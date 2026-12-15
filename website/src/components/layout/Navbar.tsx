@@ -27,18 +27,23 @@ export function Navbar() {
     restDelta: 0.001,
   });
 
+  const prefix = lang === "ar" ? "/ar" : "";
+  const homeHref = lang === "ar" ? "/ar/" : "/";
+
   const links = [
-    { href: "/", label: t.nav.home },
-    { href: "/security/", label: t.nav.security },
+    { href: homeHref, label: t.nav.home },
+    { href: `${prefix}/security/`, label: t.nav.security },
     { href: "/pair/", label: t.nav.pair },
     { href: "/relay/", label: t.nav.relay },
-    { href: "/download/", label: t.nav.download },
-    { href: "/docs/", label: t.nav.docs },
+    { href: `${prefix}/download/`, label: t.nav.download },
+    { href: `${prefix}/docs/`, label: t.nav.docs },
   ];
 
   const isActive = (href: string) => {
-    if (href === "/") return pathname === "/" || pathname === "";
-    return pathname.startsWith(href.replace(/\/$/, ""));
+    const normPath = pathname.replace(/\/+$/, "") || "/";
+    const normHref = href.replace(/\/+$/, "") || "/";
+    if (normHref === "/" || normHref === "/ar") return normPath === normHref;
+    return normPath === normHref || normPath.startsWith(`${normHref}/`);
   };
 
   return (
@@ -51,7 +56,7 @@ export function Navbar() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         {/* Brand */}
-        <Link href="/" className="flex items-center gap-2.5 group shrink-0">
+        <Link href={homeHref} className="flex items-center gap-2.5 group shrink-0">
           <motion.div whileHover={{ rotate: [-4, 4, 0] }} transition={{ duration: 0.35 }}>
             <OwlyLogoMark size={34} />
           </motion.div>

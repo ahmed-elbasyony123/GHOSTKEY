@@ -47,6 +47,7 @@ const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
 export default function HomePage() {
   const { t, lang, theme } = useSite();
   const isAr = lang === "ar";
+  const prefix = isAr ? "/ar" : "";
   const isDark = theme === "dark";
   const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
 
@@ -124,7 +125,7 @@ export default function HomePage() {
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
               <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                 <Link
-                  href="/download/"
+                  href={`${prefix}/download/`}
                   className="inline-flex items-center gap-2 px-6 py-3 sm:py-3.5 rounded-2xl font-bold text-sm bg-accent hover:bg-[var(--accent-strong)] text-white shadow-[0_12px_30px_rgba(34,178,245,0.28)] transition-colors"
                 >
                   <Download className="w-4 h-4" />
@@ -134,7 +135,7 @@ export default function HomePage() {
 
               <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                 <Link
-                  href="/security/"
+                  href={`${prefix}/security/`}
                   className="inline-flex items-center gap-2 px-6 py-3 sm:py-3.5 rounded-2xl font-bold text-sm bg-surface border border-border hover:border-accent text-text transition-colors"
                 >
                   <ShieldCheck className="w-4 h-4 text-accent" />
@@ -334,7 +335,7 @@ export default function HomePage() {
               </div>
 
               <Link
-                href={card.ctaHref}
+                href={isAr && card.ctaHref.startsWith("/") ? `/ar${card.ctaHref}` : card.ctaHref}
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
               >
                 <span>{card.ctaLabel}</span>
@@ -354,7 +355,7 @@ export default function HomePage() {
             </div>
           </div>
           <Link
-            href="/docs/#p2p-study"
+            href={`${prefix}/docs/#p2p-study`}
             className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-bg border border-border hover:border-accent text-accent transition-colors"
           >
             <span>{t.selfHostSection.p2pNoteLink}</span>
@@ -437,7 +438,7 @@ export default function HomePage() {
           </RevealBlock>
 
           <Link
-            href="/docs/"
+            href={`${prefix}/docs/`}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-surface border border-border hover:border-accent text-accent transition-colors"
           >
             <span>{isAr ? "كل التوثيق والأسئلة" : "Full Docs & FAQ"}</span>
@@ -495,7 +496,7 @@ export default function HomePage() {
           </div>
           <div className="relative flex flex-wrap items-center justify-center gap-3.5">
             <Link
-              href="/download/"
+              href={`${prefix}/download/`}
               className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm bg-accent hover:bg-[var(--accent-strong)] text-white shadow-[0_12px_30px_rgba(34,178,245,0.28)] transition-colors"
             >
               <Download className="w-4 h-4" />

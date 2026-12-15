@@ -8,8 +8,10 @@ import { OwlyLogoMark } from "@/components/owly/OwlyGuardian";
 import { FDROID_METADATA_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "@/lib/i18n";
 
 export function Footer() {
-  const { t, theme } = useSite();
+  const { lang, t, theme } = useSite();
   const isDark = theme === "dark";
+  const prefix = lang === "ar" ? "/ar" : "";
+  const homeHref = lang === "ar" ? "/ar/" : "/";
 
   return (
     <footer className="mt-auto border-t border-border bg-surface/60">
@@ -43,17 +45,17 @@ export function Footer() {
           </h3>
           <ul className="space-y-2 text-sm">
             <li>
-              <Link href="/" className="text-text/85 hover:text-accent transition-colors">
+              <Link href={homeHref} className="text-text/85 hover:text-accent transition-colors">
                 {t.nav.home}
               </Link>
             </li>
             <li>
-              <Link href="/security/" className="text-text/85 hover:text-accent transition-colors">
+              <Link href={`${prefix}/security/`} className="text-text/85 hover:text-accent transition-colors">
                 {t.nav.security}
               </Link>
             </li>
             <li>
-              <Link href="/download/" className="text-text/85 hover:text-accent transition-colors">
+              <Link href={`${prefix}/download/`} className="text-text/85 hover:text-accent transition-colors">
                 {t.nav.download}
               </Link>
             </li>
@@ -68,7 +70,7 @@ export function Footer() {
               </Link>
             </li>
             <li>
-              <Link href="/docs/" className="text-text/85 hover:text-accent transition-colors">
+              <Link href={`${prefix}/docs/`} className="text-text/85 hover:text-accent transition-colors">
                 {t.nav.docs}
               </Link>
             </li>

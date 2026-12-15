@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { COPY, type Lang, type OwlyMood, type Theme } from "@/lib/i18n";
 import { OwlyFlyingSwoop, type SwoopDirection } from "@/components/owly/OwlyFlyingSwoop";
@@ -32,8 +33,47 @@ interface SwoopSession {
 
 const SWOOP_DURATION_MS = 920;
 
-export function SiteProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>("en");
+const PAIRED_EN_TO_AR: Record<string, string> = {
+  "/": "/ar/",
+  "/security": "/ar/security/",
+  "/download": "/ar/download/",
+  "/docs": "/ar/docs/",
+};
+
+const PAIRED_AR_TO_EN: Record<string, string> = {
+  "/ar": "/",
+  "/ar/security": "/security/",
+  "/ar/download": "/download/",
+  "/ar/docs": "/docs/",
+};
+
+function normalizePath(p: string): string {
+  if (!p || p === "/") return "/";
+  return p.replace(/\/+$/, "");
+}
+
+function getPairedRouteTarget(pathname: string, targetLang: Lang): string | null {
+  const norm = normalizePath(pathname);
+  if (targetLang === "ar") {
+    return PAIRED_EN_TO_AR[norm] ?? null;
+  }
+  return PAIRED_AR_TO_EN[norm] ?? null;
+}
+
+function isPairedStaticRoute(pathname: string): boolean {
+  const norm = normalizePath(pathname);
+  return norm in PAIRED_EN_TO_AR || norm in PAIRED_AR_TO_EN;
+}
+
+export function SiteProvider({
+  children,
+  initialLang = "en",
+}: {
+  children: React.ReactNode;
+  initialLang?: Lang;
+}) {
+  const pathname = usePathname() || "/";
+  const [lang, setLang] = useState<Lang>(initialLang);
   const [theme, setTheme] = useState<Theme>("dark");
   const [owlyMood, setOwlyMood] = useState<OwlyMood>("WAVING");
   const [swoop, setSwoop] = useState<SwoopSession | null>(null);
@@ -44,12 +84,17 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
   const swoopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idCounter = useRef(0);
 
-  // Default language is English (matching static SSR HTML) unless the visitor saved Arabic or English.
+  // Paired routes (/, /ar/, /security/, /ar/security/, etc.) strictly follow their static route language.
+  // Unpaired utility routes (/pair/, /relay/) restore saved preference without losing URL hash fragments.
   useEffect(() => {
     try {
-      const savedLang = window.localStorage.getItem("owly_lang");
-      if (savedLang === "ar" || savedLang === "en") {
-        setLang(savedLang);
+      if (!isPairedStaticRoute(pathname)) {
+        const savedLang = window.localStorage.getItem("owly_lang");
+        if (savedLang === "ar" || savedLang === "en") {
+          setLang(savedLang);
+        }
+      } else {
+        setLang(initialLang);
       }
 
       const savedTheme = window.localStorage.getItem("owly_theme");
@@ -62,7 +107,7 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // keep defaults
     }
-  }, []);
+  }, [initialLang, pathname]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -155,15 +200,23 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
 
   const toggleLang = useCallback(() => {
     const next: Lang = lang === "ar" ? "en" : "ar";
+    try {
+      window.localStorage.setItem("owly_lang", next);
+    } catch {
+      // ignore
+    }
+
+    const pairedTarget = getPairedRouteTarget(pathname, next);
+    if (pairedTarget) {
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      window.location.assign(`${pairedTarget}${hash}`);
+      return;
+    }
+
     runSwoopTransition(next === "ar" ? "rtl-sweep" : "ltr-sweep", "#22B2F5", () => {
       setLang(next);
-      try {
-        window.localStorage.setItem("owly_lang", next);
-      } catch {
-        // ignore
-      }
     });
-  }, [lang, runSwoopTransition]);
+  }, [lang, pathname, runSwoopTransition]);
 
   return (
     <SiteContext.Provider

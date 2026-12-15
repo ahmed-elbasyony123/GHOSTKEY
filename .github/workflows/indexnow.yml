@@ -58,9 +58,13 @@ jobs:
               \"keyLocation\": \"https://${CANONICAL_HOST}/${INDEXNOW_KEY}.txt\",
               \"urlList\": [
                 \"https://${CANONICAL_HOST}/\",
+                \"https://${CANONICAL_HOST}/ar/\",
                 \"https://${CANONICAL_HOST}/security/\",
+                \"https://${CANONICAL_HOST}/ar/security/\",
                 \"https://${CANONICAL_HOST}/download/\",
+                \"https://${CANONICAL_HOST}/ar/download/\",
                 \"https://${CANONICAL_HOST}/docs/\",
+                \"https://${CANONICAL_HOST}/ar/docs/\",
                 \"https://${CANONICAL_HOST}/pair/\",
                 \"https://${CANONICAL_HOST}/relay/\"
               ]

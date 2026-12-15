@@ -27,8 +27,8 @@ export const COPY = {
     },
     hero: {
       badge: "\u2066\u200EArti Tor\u200E\u2069 مدمج · خوادم لا يُوثق بها (\u2066\u200EZero-Trust\u200E\u2069) · \u2066\u200EGhost Relay\u200E\u2069",
-      titleStart: "تراسل مشفّر بالكامل",
-      titleAccent: "بلا أثر، وبلا خوادم تعرف من أنت.",
+      titleStart: "Owly Software (أولي) · GhostKey:",
+      titleAccent: "تراسل مشفّر بالكامل عبر Tor وOpenPGP بلا أثر.",
       subtitle:
         "يجمع \u2066\u200EGhostKey\u200E\u2069 بين تشفير \u2066\u200EOpenPGP\u200E\u2069 الحديث ومحرك \u2066\u200ETor\u200E\u2069 الرسمي بلغة \u2066\u200ERust (Arti)\u200E\u2069 مدمجاً داخل التطبيق مع حجب \u2066\u200EOS DNS\u200E\u2069 عبر \u2066\u200EDoH\u200E\u2069، ووسائط محمية في \u2066\u200ERAM\u200E\u2069، وخادم أعمى محصّن أو \u2066\u200EGhost Relay\u200E\u2069 بوضعي التشغيل البسيط والاحترافي.",
       ctaDownload: "تحميل \u2066\u200EAPK\u200E\u2069 الموقّع",
@@ -578,8 +578,8 @@ $(terraform output -raw qr_logs_command)`,
     },
     hero: {
       badge: "Embedded Arti Tor · Zero-Trust Relays · Ghost Relay",
-      titleStart: "End-to-End Encrypted Messaging.",
-      titleAccent: "Zero Trace. Zero Trust Relays.",
+      titleStart: "Owly Software · GhostKey:",
+      titleAccent: "End-to-End Encrypted Tor & OpenPGP Messenger.",
       subtitle:
         "GhostKey pairs modern OpenPGP cryptography with The Tor Project's official Rust engine (Arti) built directly in-app with Fail-Closed DNS/DoH and RAM-protected media — backed by hardened RAM-only relays or Ghost Relay with embedded Arti Tor v3.",
       ctaDownload: "Download Signed APK",

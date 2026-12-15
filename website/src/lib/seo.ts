@@ -135,6 +135,21 @@ export const HOME_FAQS_AR: FaqEntry[] = [
   },
 ];
 
+export const GOOGLE_SITE_VERIFICATION = "WWWZRi3f0J73v1Dzb5SNV4E5H864qH6X3wxpQTdsxYU";
+
+export function buildPairedAlternates(enPath: "/" | "/security/" | "/download/" | "/docs/", lang: "en" | "ar") {
+  const enUrl = `${CANONICAL_ORIGIN}${enPath}`;
+  const arUrl = `${CANONICAL_ORIGIN}${enPath === "/" ? "/ar/" : `/ar${enPath}`}`;
+  return {
+    canonical: lang === "ar" ? arUrl : enUrl,
+    languages: {
+      en: enUrl,
+      ar: arUrl,
+      "x-default": enUrl,
+    },
+  };
+}
+
 export const ROOT_JSONLD_GRAPH = {
   "@context": "https://schema.org",
   "@graph": [
@@ -142,7 +157,7 @@ export const ROOT_JSONLD_GRAPH = {
       "@type": "Organization",
       "@id": `${CANONICAL_ORIGIN}/#organization`,
       name: "Owly Software",
-      alternateName: ["owly.software", "GhostKey"],
+      alternateName: ["Owly", "owly.software", "GhostKey", "أولي", "أولي سوفت وير"],
       url: `${CANONICAL_ORIGIN}/`,
       logo: {
         "@type": "ImageObject",
@@ -150,13 +165,24 @@ export const ROOT_JSONLD_GRAPH = {
       },
       sameAs: [GITHUB_REPO_URL],
       description:
-        "Owly Software develops GhostKey, an open-source MIT-licensed end-to-end encrypted Tor (Arti Rust) and OpenPGP messenger for Android and Web.",
+        "Owly Software (أولي / owly.software) develops GhostKey, an open-source MIT-licensed end-to-end encrypted Tor (Arti Rust) and OpenPGP messenger for Android and Web.",
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${CANONICAL_ORIGIN}/#website`,
+      name: "Owly Software",
+      alternateName: ["Owly", "owly.software", "GhostKey", "أولي"],
+      url: `${CANONICAL_ORIGIN}/`,
+      inLanguage: ["en", "ar"],
+      publisher: {
+        "@id": `${CANONICAL_ORIGIN}/#organization`,
+      },
     },
     {
       "@type": "SoftwareApplication",
       "@id": `${CANONICAL_ORIGIN}/#software`,
-      name: "GhostKey",
-      alternateName: ["GhostKey E2EE Tor Messenger", "GhostKey by Owly Software"],
+      name: "GhostKey by Owly Software",
+      alternateName: ["GhostKey", "Owly Software", "Owly", "أولي", "GhostKey E2EE Tor Messenger"],
       url: `${CANONICAL_ORIGIN}/`,
       applicationCategory: "CommunicationApplication",
       applicationSubCategory: "Encrypted Messenger",
@@ -189,7 +215,7 @@ export const ROOT_JSONLD_GRAPH = {
         "Bilingual English and Arabic (RTL) interface under MIT License",
       ],
       description:
-        "Open-source end-to-end encrypted Tor and OpenPGP messenger for Android and Web featuring embedded Arti Tor in Rust, blind RAM-only relays, off-grid BLE/Wi-Fi Direct mesh, and anti-forensics controls.",
+        "Owly Software's GhostKey is an open-source end-to-end encrypted Tor and OpenPGP messenger for Android and Web featuring embedded Arti Tor in Rust, blind RAM-only relays, off-grid BLE/Wi-Fi Direct mesh, and anti-forensics controls.",
     },
   ],
 };
