@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import HomeClient from "@/components/pages/HomeClient";
 import {
-  buildFaqJsonLd,
   buildPairedAlternates,
   CANONICAL_ORIGIN,
-  HOME_FAQS_AR,
   OG_IMAGE_URL,
 } from "@/lib/seo";
 
@@ -27,14 +25,5 @@ export const metadata: Metadata = {
 };
 
 export default function ArabicHomePage() {
-  const faqJsonLd = buildFaqJsonLd(HOME_FAQS_AR, `${CANONICAL_ORIGIN}/ar/`);
-  return (
-    <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
-      />
-      <HomeClient />
-    </>
-  );
+  return <HomeClient />;
 }
