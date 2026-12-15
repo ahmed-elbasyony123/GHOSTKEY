@@ -27,10 +27,18 @@ import {
 import { useSite } from "@/components/providers/SiteProvider";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 import { CipherScrambleText, RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
-import { UnifiedSecurityStage } from "@/components/labs/UnifiedSecurityStage";
 import { AppShowcase } from "@/components/showcase/AppShowcase";
 import { GITHUB_REPO_URL } from "@/lib/i18n";
 import { HOME_FAQS_AR, HOME_FAQS_EN, HOME_SPEC_ROWS } from "@/lib/seo";
+
+const CORE_FEATURE_IDS = new Set([
+  "arti",
+  "crypto",
+  "quickpair",
+  "mesh",
+  "selfhost",
+  "physical",
+]);
 
 const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   arti: Shield,
@@ -50,6 +58,12 @@ export default function HomePage() {
   const prefix = isAr ? "/ar" : "";
   const isDark = theme === "dark";
   const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
+  const [showAllFeatures, setShowAllFeatures] = useState(false);
+
+  const visibleFeatures = showAllFeatures
+    ? t.featuresGrid.items
+    : t.featuresGrid.items.filter((item) => CORE_FEATURE_IDS.has(item.id));
+  const extraFeatureCount = Math.max(0, t.featuresGrid.items.length - visibleFeatures.length);
 
   const copyCommand = async (id: string, cmd: string) => {
     try {
@@ -201,7 +215,7 @@ export default function HomePage() {
       </section>
 
       {/* INTERACTIVE ANDROID APP SHOWCASE */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 space-y-10 border-b border-border/60">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 space-y-8 border-b border-border/60">
         <RevealBlock className="max-w-2xl space-y-2.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
             <Smartphone className="w-3.5 h-3.5" />
@@ -223,7 +237,7 @@ export default function HomePage() {
       </section>
 
       {/* BENTO FEATURES GRID */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-20 space-y-10">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 space-y-8">
         <RevealBlock className="max-w-2xl space-y-2.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
             <Lock className="w-3.5 h-3.5" />
@@ -234,40 +248,44 @@ export default function HomePage() {
           </h2>
         </RevealBlock>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {t.featuresGrid.items.map((item, idx) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {visibleFeatures.map((item, idx) => {
             const Icon = FEATURE_ICONS[item.id] || Shield;
             return (
-              <SpotlightCard key={item.id} delay={idx * 0.05} className="p-7">
-                <div className="w-11 h-11 rounded-2xl bg-accent-soft text-accent flex items-center justify-center mb-4">
+              <SpotlightCard key={item.id} delay={idx * 0.04} className="p-6">
+                <div className="w-10 h-10 rounded-2xl bg-accent-soft text-accent flex items-center justify-center mb-3.5">
                   <Icon className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-extrabold text-text mb-2">{item.title}</h3>
+                <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
                 <p className="text-xs sm:text-sm text-muted leading-relaxed">{item.desc}</p>
               </SpotlightCard>
             );
           })}
         </div>
-      </section>
 
-      {/* UNIFIED INTERACTIVE SECURITY STAGE */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-8">
-        <RevealBlock className="max-w-2xl space-y-2.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-owly-gold">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{t.demos.sectionTag}</span>
+        {(extraFeatureCount > 0 || showAllFeatures) && (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAllFeatures((prev) => !prev)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-surface border border-border hover:border-accent text-muted hover:text-text transition-colors"
+            >
+              <span>
+                {showAllFeatures
+                  ? isAr
+                    ? "إظهار الميزات الأساسية فقط"
+                    : "Show core features only"
+                  : isAr
+                    ? `عرض كل الميزات (+${extraFeatureCount})`
+                    : `Show all features (+${extraFeatureCount})`}
+              </span>
+            </button>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
-            {t.demos.sectionTitle}
-          </h2>
-          <p className="text-sm text-muted">{t.demos.sectionSub}</p>
-        </RevealBlock>
-
-        <UnifiedSecurityStage />
+        )}
       </section>
 
       {/* SELF-HOST OR GO ZERO-SERVER (GHOST RELAY) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-14 space-y-6">
         <RevealBlock className="max-w-3xl space-y-2.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ok">
             <Server className="w-3.5 h-3.5" />
@@ -279,10 +297,10 @@ export default function HomePage() {
           <p className="text-sm text-muted leading-relaxed">{t.selfHostSection.sub}</p>
         </RevealBlock>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {t.selfHostSection.cards.map((card, idx) => (
-            <SpotlightCard key={card.id} delay={idx * 0.06} className="p-7 flex flex-col justify-between gap-5">
-              <div className="space-y-4">
+            <SpotlightCard key={card.id} delay={idx * 0.06} className="p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={`px-3 py-1 rounded-full text-[11px] font-bold ${
@@ -303,7 +321,7 @@ export default function HomePage() {
                 <h3 className="text-lg sm:text-xl font-extrabold text-text">{card.title}</h3>
                 <p className="text-xs sm:text-sm text-muted leading-relaxed">{card.desc}</p>
 
-                <ul className="space-y-2 text-xs text-muted">
+                <ul className="space-y-1.5 text-xs text-muted">
                   {card.bullets.map((b) => (
                     <li key={b} className="flex items-start gap-2">
                       <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
@@ -327,7 +345,7 @@ export default function HomePage() {
                   </button>
                   <pre
                     dir="ltr"
-                    className="rounded-xl bg-[#08131E] text-sky-200 border border-[#253444] px-3.5 py-3 pe-12 font-mono text-[11px] overflow-x-auto"
+                    className="rounded-xl bg-[#08131E] text-sky-200 border border-[#253444] px-3.5 py-2.5 pe-12 font-mono text-[11px] overflow-x-auto"
                   >
                     {card.command}
                   </pre>
@@ -336,7 +354,7 @@ export default function HomePage() {
 
               <Link
                 href={isAr && card.ctaHref.startsWith("/") ? `/ar${card.ctaHref}` : card.ctaHref}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
               >
                 <span>{card.ctaLabel}</span>
                 <ArrowRight className={`w-4 h-4 text-accent ${isAr ? "rotate-180" : ""}`} />
@@ -345,31 +363,28 @@ export default function HomePage() {
           ))}
         </div>
 
-        {/* Phase 3 Briar-Style P2P Feasibility Note */}
-        <RevealBlock className="rounded-3xl bg-surface/80 border border-border p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 max-w-4xl">
-            <Info className="w-5 h-5 text-owly-gold shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h3 className="text-sm font-extrabold text-text">{t.selfHostSection.p2pNoteTitle}</h3>
-              <p className="text-xs text-muted leading-relaxed">{t.selfHostSection.p2pNoteDesc}</p>
-            </div>
-          </div>
+        {/* Compact 1-line P2P Feasibility Note Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-surface/60 border border-border/80 text-xs text-muted">
+          <span className="inline-flex items-center gap-2">
+            <Info className="w-3.5 h-3.5 text-owly-gold shrink-0" />
+            <span className="font-semibold text-text/90">{t.selfHostSection.p2pNoteTitle}</span>
+          </span>
           <Link
             href={`${prefix}/docs/#p2p-study`}
-            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-bg border border-border hover:border-accent text-accent transition-colors"
+            className="inline-flex items-center gap-1 font-bold text-accent hover:underline"
           >
             <span>{t.selfHostSection.p2pNoteLink}</span>
             <ArrowRight className={`w-3.5 h-3.5 ${isAr ? "rotate-180" : ""}`} />
           </Link>
-        </RevealBlock>
+        </div>
       </section>
 
       {/* FACTUAL TECHNICAL SPECIFICATION SUMMARY (STATIC HTML FOR SEARCH & AI RETRIEVAL) */}
       <section
         id="specifications"
-        className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-6"
+        className="max-w-7xl mx-auto px-4 sm:px-6 pb-14 space-y-5"
       >
-        <RevealBlock className="max-w-3xl space-y-2.5">
+        <RevealBlock className="max-w-3xl space-y-2">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>
@@ -388,42 +403,54 @@ export default function HomePage() {
           </p>
         </RevealBlock>
 
-        <div className="overflow-x-auto rounded-3xl bg-surface border border-border">
-          <table className="w-full text-start border-collapse text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-border bg-bg/60 text-muted">
-                <th className="py-3.5 px-5 text-start font-bold">
-                  {isAr ? "المجال" : "Layer"}
-                </th>
-                <th className="py-3.5 px-5 text-start font-bold">
-                  {isAr ? "المعيار المستخدم" : "Implementation"}
-                </th>
-                <th className="py-3.5 px-5 text-start font-bold">
-                  {isAr ? "التفاصيل التقنية" : "Technical Details"}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/70">
-              {HOME_SPEC_ROWS.map((row) => (
-                <tr key={row.categoryEn} className="align-top">
-                  <td className="py-4 px-5 font-extrabold text-text whitespace-nowrap">
-                    {isAr ? row.categoryAr : row.categoryEn}
-                  </td>
-                  <td className="py-4 px-5 font-semibold text-accent">
-                    {isAr ? row.specAr : row.specEn}
-                  </td>
-                  <td className="py-4 px-5 text-muted leading-relaxed">
-                    {isAr ? row.detailsAr : row.detailsEn}
-                  </td>
+        <details className="group rounded-3xl bg-surface border border-border overflow-hidden">
+          <summary className="cursor-pointer list-none px-5 py-4 flex items-center justify-between gap-3 font-bold text-sm text-text hover:text-accent transition-colors">
+            <span>
+              {isAr
+                ? "عرض جدول المواصفات التقنية الكامل"
+                : "View full technical specification table"}
+            </span>
+            <span className="shrink-0 text-sm font-mono text-accent group-open:rotate-45 transition-transform">
+              +
+            </span>
+          </summary>
+          <div className="overflow-x-auto border-t border-border">
+            <table className="w-full text-start border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-border bg-bg/60 text-muted">
+                  <th className="py-3.5 px-5 text-start font-bold">
+                    {isAr ? "المجال" : "Layer"}
+                  </th>
+                  <th className="py-3.5 px-5 text-start font-bold">
+                    {isAr ? "المعيار المستخدم" : "Implementation"}
+                  </th>
+                  <th className="py-3.5 px-5 text-start font-bold">
+                    {isAr ? "التفاصيل التقنية" : "Technical Details"}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {HOME_SPEC_ROWS.map((row) => (
+                  <tr key={row.categoryEn} className="align-top">
+                    <td className="py-4 px-5 font-extrabold text-text whitespace-nowrap">
+                      {isAr ? row.categoryAr : row.categoryEn}
+                    </td>
+                    <td className="py-4 px-5 font-semibold text-accent">
+                      {isAr ? row.specAr : row.specEn}
+                    </td>
+                    <td className="py-4 px-5 text-muted leading-relaxed">
+                      {isAr ? row.detailsAr : row.detailsEn}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
 
       {/* ON-PAGE FAQ (ALL ANSWERS RENDERED DIRECTLY IN RAW STATIC HTML) */}
-      <section id="faq" className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-6">
+      <section id="faq" className="max-w-7xl mx-auto px-4 sm:px-6 pb-14 space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <RevealBlock className="max-w-2xl space-y-2">
             <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-owly-gold">
@@ -446,12 +473,11 @@ export default function HomePage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {(isAr ? HOME_FAQS_AR : HOME_FAQS_EN).map((item, idx) => (
+        <div className="max-w-4xl space-y-2.5">
+          {(isAr ? HOME_FAQS_AR : HOME_FAQS_EN).map((item) => (
             <details
               key={item.q}
-              open={idx < 2}
-              className="group rounded-2xl bg-surface border border-border px-5 py-4"
+              className="group rounded-2xl bg-surface border border-border px-5 py-3.5"
             >
               <summary className="cursor-pointer list-none flex items-center justify-between gap-3 font-bold text-sm text-text hover:text-accent transition-colors">
                 <span>{item.q}</span>
@@ -468,9 +494,9 @@ export default function HomePage() {
       </section>
 
       {/* FINAL CTA BANNER */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-24">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-16">
         <RevealBlock
-          className={`relative overflow-hidden rounded-3xl bg-surface border p-8 sm:p-12 text-center space-y-6 ${
+          className={`max-w-4xl mx-auto relative overflow-hidden rounded-3xl bg-surface border p-8 sm:p-10 text-center space-y-5 ${
             isDark ? "border-border" : "border-slate-300/80 shadow-sm"
           }`}
         >

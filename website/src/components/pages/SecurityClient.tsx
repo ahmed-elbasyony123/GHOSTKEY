@@ -1,10 +1,11 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, Lock, Network, Shield, ShieldAlert } from "lucide-react";
+import { CheckCircle2, Lock, Network, Shield, ShieldAlert, Sparkles } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { MeshRadar } from "@/components/labs/MeshRadar";
+import { UnifiedSecurityStage } from "@/components/labs/UnifiedSecurityStage";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 import { ComparisonMatrix } from "@/components/showcase/ComparisonMatrix";
 
@@ -145,6 +146,22 @@ export default function SecurityPage() {
             </table>
           </div>
         </RevealBlock>
+      </section>
+
+      {/* UNIFIED INTERACTIVE SECURITY STAGE */}
+      <section id="interactive-lab" className="max-w-7xl mx-auto px-4 sm:px-6 pb-20 space-y-8">
+        <RevealBlock className="max-w-2xl space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-owly-gold">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{t.demos.sectionTag}</span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
+            {t.demos.sectionTitle}
+          </h2>
+          <p className="text-sm text-muted">{t.demos.sectionSub}</p>
+        </RevealBlock>
+
+        <UnifiedSecurityStage />
       </section>
     </div>
   );
