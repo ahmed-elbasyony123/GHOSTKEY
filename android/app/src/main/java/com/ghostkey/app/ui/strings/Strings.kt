@@ -512,6 +512,8 @@ class AppStrings(values: Map<String, String>) {
     val persistScheduledSubtitle: String get() = values.getValue("persistScheduledSubtitle")
     val scheduleMustBeFutureError: String get() = values.getValue("scheduleMustBeFutureError")
     val scheduledQueuedNotice: String get() = values.getValue("scheduledQueuedNotice")
+    val scheduleSendLongPressHint: String get() = values.getValue("scheduleSendLongPressHint")
+    val scheduleDetectedPrefix: String get() = values.getValue("scheduleDetectedPrefix")
 
     // Profile Photo Privacy (Batch 2)
     val avatarPrivacyTitle: String get() = values.getValue("avatarPrivacyTitle")
@@ -1104,6 +1106,8 @@ val EnStrings = AppStrings(mapOf(
     "persistScheduledSubtitle" to "Off (default): queued in RAM only. On: stored encrypted via AndroidKeyStore until sent (disabled in Ephemeral mode).",
     "scheduleMustBeFutureError" to "Choose a time at least 1 minute in the future.",
     "scheduledQueuedNotice" to "Message scheduled",
+    "scheduleSendLongPressHint" to "Tip: Hold Send to schedule a message",
+    "scheduleDetectedPrefix" to "Schedule for",
 
     "avatarPrivacyTitle" to "Profile Photo Privacy",
     "avatarPrivacySubtitle" to "Control which verified contacts can see your photo",
@@ -1692,6 +1696,8 @@ val ArStrings = AppStrings(mapOf(
     "persistScheduledSubtitle" to "معطّل (افتراضي): بالرام فقط. مفعّل: تُحفظ مشفرة مؤقتاً حتى موعد الإرسال ثم تُمسح فوراً (معطّل في وضع الرام المؤقت).",
     "scheduleMustBeFutureError" to "اختر وقتاً مستقبلياً بعد دقيقة على الأقل.",
     "scheduledQueuedNotice" to "تمت جدولة الرسالة",
+    "scheduleSendLongPressHint" to "تلميح: اضغط مطوّلاً على الإرسال لجدولة الرسالة",
+    "scheduleDetectedPrefix" to "جدولة في",
 
     "avatarPrivacyTitle" to "خصوصية صورة الملف الشخصي",
     "avatarPrivacySubtitle" to "تحكم في جهات الاتصال الموثقة التي ترى صورتك",

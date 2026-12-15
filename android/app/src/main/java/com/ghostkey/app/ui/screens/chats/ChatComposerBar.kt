@@ -1,6 +1,7 @@
 package com.ghostkey.app.ui.screens.chats
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,15 +9,20 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +49,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.ui.AppIcons
@@ -56,10 +67,13 @@ import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.strings.AppStrings
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
+import com.ghostkey.app.util.DetectedScheduleSuggestion
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.ScheduleTimeParser
 import kotlin.math.abs
 import kotlin.math.sin
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatComposerBar(
     inputText: String,
@@ -70,11 +84,17 @@ internal fun ChatComposerBar(
     onMicClick: () -> Unit,
     onSendClick: () -> Unit,
     onScheduleClick: () -> Unit = {},
+    detectedSchedule: DetectedScheduleSuggestion? = null,
+    onAcceptDetectedSchedule: (Long) -> Unit = {},
+    onDismissDetectedSchedule: () -> Unit = {},
+    showScheduleHint: Boolean = false,
+    onDismissScheduleHint: () -> Unit = {},
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
     val view = androidx.compose.ui.platform.LocalView.current
     var pendingMicStart by remember { mutableStateOf(false) }
@@ -83,14 +103,136 @@ internal fun ChatComposerBar(
     }
     val attachInteraction = remember { MutableInteractionSource() }
     val sendMicInteraction = remember { MutableInteractionSource() }
+    val isTextEmpty = inputText.isBlank()
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.frostedBar)
             .navigationBarsPadding()
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
+        // Smart timestamp detection suggestion chip OR one-time long-press Send coachmark
+        if (!isRecordingAudio) {
+            AnimatedVisibility(
+                visible = detectedSchedule != null && !isTextEmpty,
+                enter = fadeIn(tween(180)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(130)) + shrinkVertically(shrinkTowards = Alignment.Bottom)
+            ) {
+                detectedSchedule?.let { suggestion ->
+                    val timeLabel = ScheduleTimeParser.formatSuggestionLabel(
+                        suggestion = suggestion,
+                        isRtl = isRtl,
+                        todayLabel = strings.scheduleTodayLabel,
+                        tomorrowLabel = strings.scheduleTomorrowLabel
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = palette.accentSoft,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(0.75.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                                .clickable {
+                                    haptics.confirm()
+                                    onDismissScheduleHint()
+                                    onAcceptDetectedSchedule(suggestion.targetMs)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 11.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Hourglass,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "${strings.scheduleDetectedPrefix} $timeLabel",
+                                    color = palette.accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptics.tick()
+                                            onDismissDetectedSchedule()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = strings.closeBtn,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showScheduleHint && !isTextEmpty && detectedSchedule == null,
+                enter = fadeIn(tween(200)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(130)) + shrinkVertically(shrinkTowards = Alignment.Bottom)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.surface,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(0.75.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                            .clickable {
+                                haptics.tick()
+                                onDismissScheduleHint()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Hourglass,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = strings.scheduleSendLongPressHint,
+                                color = palette.textSecondary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         AnimatedContent(
             targetState = isRecordingAudio,
             transitionSpec = {
@@ -175,27 +317,6 @@ internal fun ChatComposerBar(
 
                     Spacer(modifier = Modifier.width(6.dp))
 
-                    val isTextEmpty = inputText.isBlank()
-                    if (!isTextEmpty) {
-                        IconButton(
-                            onClick = {
-                                haptics.tap()
-                                onScheduleClick()
-                            },
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(palette.surfaceVariant)
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Hourglass,
-                                contentDescription = strings.scheduleMessageTitle,
-                                tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
                     val actionBg by animateColorAsState(
                         targetValue = if (isTextEmpty) {
                             if (palette.isDark) palette.surfaceVariant else palette.accentSoft
@@ -203,29 +324,44 @@ internal fun ChatComposerBar(
                         animationSpec = tween(200),
                         label = "SendMicBg"
                     )
-                    IconButton(
-                        onClick = {
-                            if (isTextEmpty) {
-                                if (!pendingMicStart) {
-                                    pendingMicStart = true
-                                    haptics.recordStart()
-                                    // Wait 110ms so the 38ms start cue finishes before opening the mic
-                                    view.postDelayed({
-                                        pendingMicStart = false
-                                        onMicClick()
-                                    }, 110L)
-                                }
-                            } else {
-                                haptics.messageSent()
-                                onSendClick()
-                            }
-                        },
-                        interactionSource = sendMicInteraction,
+                    val actionDesc = if (isTextEmpty) strings.attachmentVoice else strings.attachmentSend
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(48.dp)
                             .pressBounce(sendMicInteraction, pressedScale = 0.88f)
                             .clip(CircleShape)
                             .background(actionBg)
+                            .semantics { contentDescription = actionDesc }
+                            .combinedClickable(
+                                interactionSource = sendMicInteraction,
+                                indication = LocalIndication.current,
+                                role = Role.Button,
+                                onClick = {
+                                    if (isTextEmpty) {
+                                        if (!pendingMicStart) {
+                                            pendingMicStart = true
+                                            haptics.recordStart()
+                                            // Wait 110ms so the 38ms start cue finishes before opening the mic
+                                            view.postDelayed({
+                                                pendingMicStart = false
+                                                onMicClick()
+                                            }, 110L)
+                                        }
+                                    } else {
+                                        onDismissScheduleHint()
+                                        haptics.messageSent()
+                                        onSendClick()
+                                    }
+                                },
+                                onLongClick = if (!isTextEmpty) {
+                                    {
+                                        haptics.confirm()
+                                        onDismissScheduleHint()
+                                        onScheduleClick()
+                                    }
+                                } else null
+                            )
                     ) {
                         AnimatedContent(
                             targetState = isTextEmpty,
@@ -237,7 +373,7 @@ internal fun ChatComposerBar(
                         ) { empty ->
                             Icon(
                                 imageVector = if (empty) AppIcons.Mic else Icons.AutoMirrored.Filled.Send,
-                                contentDescription = if (empty) strings.attachmentVoice else strings.attachmentSend,
+                                contentDescription = null,
                                 tint = if (empty) palette.textPrimary else palette.accentText,
                                 modifier = Modifier.size(20.dp)
                             )

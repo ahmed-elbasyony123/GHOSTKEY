@@ -41,6 +41,7 @@ import java.util.Locale
 internal fun ScheduleMessageDialog(
     persistEncrypted: Boolean,
     ephemeralMode: Boolean,
+    initialTargetMs: Long? = null,
     onSchedule: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -49,16 +50,35 @@ internal fun ScheduleMessageDialog(
     val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
 
-    val initialCal = remember {
+    val initialCal = remember(initialTargetMs) {
         Calendar.getInstance().apply {
-            add(Calendar.MINUTE, 15)
+            if (initialTargetMs != null && initialTargetMs > System.currentTimeMillis() + 55_000L) {
+                timeInMillis = initialTargetMs
+            } else {
+                add(Calendar.MINUTE, 15)
+            }
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
     }
-    var dayOffset by remember { mutableIntStateOf(0) }
-    var selectedHour by remember { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
-    var selectedMinute by remember { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
+    val initialDayOffset = remember(initialCal) {
+        val todayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val targetStart = (initialCal.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        ((targetStart - todayStart) / 86_400_000L).toInt().coerceIn(0, 3)
+    }
+    var dayOffset by remember(initialTargetMs) { mutableIntStateOf(initialDayOffset) }
+    var selectedHour by remember(initialTargetMs) { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
+    var selectedMinute by remember(initialTargetMs) { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
 
     val targetMs = remember(dayOffset, selectedHour, selectedMinute) {
         Calendar.getInstance().apply {

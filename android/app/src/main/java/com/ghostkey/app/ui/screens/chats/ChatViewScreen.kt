@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -109,6 +110,7 @@ import com.ghostkey.app.ui.motion.rememberPulseProgress
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.util.GhostKeyUtils
+import com.ghostkey.app.util.ScheduleTimeParser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -232,9 +234,29 @@ fun ChatViewScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
+    val uiHintPrefs = remember(context) {
+        context.getSharedPreferences("ghostkey_ui_hints", android.content.Context.MODE_PRIVATE)
+    }
+    var showScheduleLongPressHint by remember {
+        mutableStateOf(!uiHintPrefs.getBoolean("schedule_long_press_hint_seen", false))
+    }
+    fun dismissScheduleHint() {
+        if (showScheduleLongPressHint) {
+            showScheduleLongPressHint = false
+            uiHintPrefs.edit().putBoolean("schedule_long_press_hint_seen", true).apply()
+        }
+    }
 
     var inputText by remember(chatId) { mutableStateOf("") }
     var replyingTo by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
+    var prefilledScheduleMs by remember(chatId) { mutableStateOf<Long?>(null) }
+    var dismissedSuggestionMatch by remember(chatId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(inputText) {
+        if (inputText.isBlank()) dismissedSuggestionMatch = null
+    }
+    val rawDetectedSchedule = remember(inputText) { ScheduleTimeParser.detect(inputText) }
+    val activeDetectedSchedule = rawDetectedSchedule?.takeIf { it.matchedText != dismissedSuggestionMatch }
     var showOverflow by remember(chatId) { mutableStateOf(false) }
     var showPeerInfoSheet by remember(chatId) { mutableStateOf(false) }
     var showPeerAvatarViewer by remember(chatId) { mutableStateOf(false) }
@@ -1268,11 +1290,26 @@ fun ChatViewScreen(
                         },
                         onScheduleClick = {
                             if (inputText.isNotBlank()) {
+                                prefilledScheduleMs = activeDetectedSchedule?.targetMs
                                 focusManager.clearFocus(force = true)
                                 keyboardController?.hide()
                                 showScheduleDialog = true
                             }
                         },
+                        detectedSchedule = activeDetectedSchedule,
+                        onAcceptDetectedSchedule = { targetMs ->
+                            if (inputText.isNotBlank()) {
+                                prefilledScheduleMs = targetMs
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                                showScheduleDialog = true
+                            }
+                        },
+                        onDismissDetectedSchedule = {
+                            dismissedSuggestionMatch = activeDetectedSchedule?.matchedText
+                        },
+                        showScheduleHint = showScheduleLongPressHint,
+                        onDismissScheduleHint = ::dismissScheduleHint,
                         onStopRecording = onStopRecording,
                         onCancelRecording = onCancelRecording
                     )
@@ -1414,16 +1451,21 @@ fun ChatViewScreen(
             ScheduleMessageDialog(
                 persistEncrypted = persistScheduledMessages,
                 ephemeralMode = ephemeralMode,
+                initialTargetMs = prefilledScheduleMs,
                 onSchedule = { scheduledAtMs ->
                     val toSend = inputText
                     val replyId = replyingTo?.id
                     inputText = ""
                     replyingTo = null
+                    prefilledScheduleMs = null
                     showScheduleDialog = false
                     onScheduleMessage(toSend, replyId, scheduledAtMs)
                     onShowToast(strings.scheduledQueuedNotice)
                 },
-                onDismiss = { showScheduleDialog = false }
+                onDismiss = {
+                    prefilledScheduleMs = null
+                    showScheduleDialog = false
+                }
             )
         }
 
