@@ -29,6 +29,8 @@ export function OwlyGuardian({
 }: OwlyGuardianProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isBlinking, setIsBlinking] = useState(false);
+  const [isGreetingWave, setIsGreetingWave] = useState(mood === "WAVING");
+  const waveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
@@ -43,6 +45,29 @@ export function OwlyGuardian({
   const haloShiftX = useTransform(smoothX, [-1, 1], [3.5, -3.5]);
   const haloShiftY = useTransform(smoothY, [-1, 1], [3.5, -3.5]);
 
+  const triggerGreetingWave = () => {
+    if (mood !== "WAVING") return;
+    if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
+    setIsGreetingWave(true);
+    waveTimerRef.current = setTimeout(() => {
+      setIsGreetingWave(false);
+    }, 1650);
+  };
+
+  useEffect(() => {
+    if (mood === "WAVING") {
+      setIsGreetingWave(true);
+      waveTimerRef.current = setTimeout(() => {
+        setIsGreetingWave(false);
+      }, 1650);
+    } else {
+      setIsGreetingWave(false);
+    }
+    return () => {
+      if (waveTimerRef.current) clearTimeout(waveTimerRef.current);
+    };
+  }, [mood]);
+
   useEffect(() => {
     let timerA: ReturnType<typeof setTimeout>;
     let timerB: ReturnType<typeof setTimeout>;
@@ -53,7 +78,7 @@ export function OwlyGuardian({
           setIsBlinking(false);
           scheduleBlink();
         }, 125);
-      }, 2900 + Math.random() * 1400);
+      }, 4500 + Math.random() * 2500);
     };
     scheduleBlink();
     return () => {
@@ -77,7 +102,7 @@ export function OwlyGuardian({
   };
 
   const isShy = mood === "SHY_PIN";
-  const isWaving = mood === "WAVING";
+  const isWaving = mood === "WAVING" && isGreetingWave;
   const isCurious = mood === "CURIOUS";
   const isKeygen = mood === "KEYGEN";
   const isVerified = mood === "VERIFIED";
@@ -96,8 +121,11 @@ export function OwlyGuardian({
       ref={containerRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
+      onClick={interactive && mood === "WAVING" ? triggerGreetingWave : undefined}
       style={{ width: size, height: size, perspective: 900 }}
-      className={`relative select-none flex items-center justify-center ${className}`}
+      className={`relative select-none flex items-center justify-center ${
+        interactive && mood === "WAVING" ? "cursor-pointer" : ""
+      } ${className}`}
     >
       <motion.div
         style={{
@@ -109,12 +137,12 @@ export function OwlyGuardian({
           isLocked
             ? { y: [0, -2, 0], scale: [1, 0.985, 1] }
             : isVerified
-              ? { y: [0, -7, 0], scale: [1, 1.025, 1] }
-              : { y: [0, -5, 0] }
+              ? { y: [0, -4, 0], scale: 1 }
+              : { y: 0, scale: 1 }
         }
         transition={{
           duration: isLocked ? 2.6 : 3.4,
-          repeat: Infinity,
+          repeat: isLocked || isVerified ? Infinity : 0,
           ease: "easeInOut",
         }}
         className="w-full h-full"
@@ -140,9 +168,13 @@ export function OwlyGuardian({
               r="78.9"
               animate={{
                 fill: haloFill,
-                scale: isKeygen ? [1, 1.045, 1] : [1, 1.018, 1],
+                scale: isKeygen ? [1, 1.045, 1] : 1,
               }}
-              transition={{ duration: isKeygen ? 1.5 : 3.6, repeat: Infinity, ease: "easeInOut" }}
+              transition={
+                isKeygen
+                  ? { duration: 1.5, repeat: Infinity, ease: "easeInOut" }
+                  : { duration: 0.35, ease: "easeOut" }
+              }
               style={P(119.8, 93.6)}
             />
             {isKeygen && (
@@ -178,14 +210,8 @@ export function OwlyGuardian({
           <motion.g
             id="tail"
             style={P(120.0, 203.8)}
-            animate={
-              isWaving
-                ? { rotate: [-2.5, 2.5, -2.5] }
-                : isKeygen
-                  ? { rotate: [-4, 4, -4] }
-                  : { rotate: 0 }
-            }
-            transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+            animate={isKeygen ? { rotate: [-4, 4, -4] } : { rotate: 0 }}
+            transition={{ duration: 2.2, repeat: isKeygen ? Infinity : 0, ease: "easeInOut" }}
           >
             <path id="tail-ink" d="M 112.0 225.5 C 115.6 229.1 115.3 231.0 121.1 230.2 C 122.7 230.0 124.2 229.9 125.4 228.8 C 126.7 227.7 127.4 226.1 128.5 224.9 C 130.3 225.1 132.3 225.5 134.0 224.7 C 139.2 222.3 146.9 211.8 146.2 206.0 C 146.1 205.1 145.8 204.0 145.0 203.4 C 144.1 202.7 136.7 202.3 135.3 202.3 C 134.1 202.3 132.9 201.7 131.7 201.6 C 127.6 200.9 123.2 200.6 119.1 200.4 C 117.7 200.3 116.2 200.3 114.9 200.4 C 114.2 200.4 113.4 200.8 112.7 200.7 C 111.6 200.7 110.2 200.0 109.1 200.2 C 108.4 200.3 108.0 200.9 107.4 201.2 C 106.4 201.6 104.9 201.4 104.0 201.3 C 102.1 201.3 94.9 200.3 93.8 201.4 C 91.3 203.9 94.2 209.5 95.4 212.0 C 97.2 215.8 100.0 219.7 103.3 222.4 C 104.1 223.0 104.9 223.3 105.7 223.9 C 106.3 224.3 106.9 225.1 107.6 225.3 C 109.1 225.8 110.5 225.7 112.0 225.5 Z" fill="#020E1C" />
             <path id="tail-feather-1" d="M 98.8 204.5 C 99.3 206.8 100.9 205.6 102.4 206.4 C 104.1 207.3 103.3 208.1 105.8 208.0 C 105.7 206.9 105.4 205.8 104.9 204.7 C 103.0 204.5 100.7 204.2 98.8 204.5 Z" fill="#0E2F51" />
@@ -267,17 +293,15 @@ export function OwlyGuardian({
               animate={
                 isShy
                   ? { rotate: 42 }
-                  : isWaving
-                    ? { rotate: [0, 3.5, 0] }
-                    : isKeygen
-                      ? { rotate: [0, 6, 0] }
-                      : isVerified
-                        ? { rotate: 8 }
-                        : { rotate: 0 }
+                  : isKeygen
+                    ? { rotate: [0, 6, 0] }
+                    : isVerified
+                      ? { rotate: 8 }
+                      : { rotate: 0 }
               }
               transition={{
                 duration: isShy ? 0.42 : 2.2,
-                repeat: isShy || isVerified ? 0 : Infinity,
+                repeat: isKeygen ? Infinity : 0,
                 ease: "easeInOut",
               }}
             >
@@ -336,7 +360,7 @@ export function OwlyGuardian({
                 isShy
                   ? { rotate: -42 }
                   : isWaving
-                    ? { rotate: [-12, -26, -12, -24, -12] }
+                    ? { rotate: [0, -22, -8, -20, 0] }
                     : isKeygen
                       ? { rotate: [0, -6, 0] }
                       : isVerified
@@ -344,8 +368,8 @@ export function OwlyGuardian({
                         : { rotate: 0 }
               }
               transition={{
-                duration: isShy ? 0.42 : isWaving ? 2.1 : 2.2,
-                repeat: isShy || isVerified ? 0 : Infinity,
+                duration: isShy ? 0.42 : isWaving ? 1.55 : 2.2,
+                repeat: isKeygen ? Infinity : 0,
                 ease: "easeInOut",
               }}
             >
@@ -356,12 +380,12 @@ export function OwlyGuardian({
                   isShy
                     ? { rotate: -44 }
                     : isWaving
-                      ? { rotate: [-8, -22, -6, -20, -8] }
+                      ? { rotate: [0, -18, -5, -16, 0] }
                       : { rotate: 0 }
                 }
                 transition={{
-                  duration: isShy ? 0.42 : 2.1,
-                  repeat: isShy ? 0 : Infinity,
+                  duration: isShy ? 0.42 : 1.55,
+                  repeat: 0,
                   ease: "easeInOut",
                 }}
               >
@@ -376,12 +400,12 @@ export function OwlyGuardian({
                     isShy
                       ? { rotate: -26 }
                       : isWaving
-                        ? { rotate: [-4, -14, -4, -12, -4] }
+                        ? { rotate: [0, -12, -3, -10, 0] }
                         : { rotate: 0 }
                   }
                   transition={{
-                    duration: isShy ? 0.42 : 2.1,
-                    repeat: isShy ? 0 : Infinity,
+                    duration: isShy ? 0.42 : 1.55,
+                    repeat: 0,
                     ease: "easeInOut",
                   }}
                 >
@@ -390,12 +414,12 @@ export function OwlyGuardian({
                     style={P(161.5, 129.8)}
                     animate={
                       isWaving
-                        ? { rotate: [0, -8, 0] }
+                        ? { rotate: [0, -6, 0] }
                         : isKeygen
                           ? { rotate: [0, -5, 0] }
                           : { rotate: 0 }
                     }
-                    transition={{ duration: 1.4, repeat: isWaving || isKeygen ? Infinity : 0 }}
+                    transition={{ duration: 1.4, repeat: isKeygen ? Infinity : 0 }}
                   >
                     <path id="wing-right-blade-1-ink" d="M 153.4 129.6 C 153.3 131.7 159.6 145.3 161.2 146.8 C 161.5 147.1 162.3 146.9 162.6 146.9 C 162.3 147.3 162.3 147.7 162.2 148.2 C 163.2 148.4 163.8 148.2 164.6 149.2 C 164.8 149.4 164.7 149.7 165.0 149.9 C 166.7 151.3 166.2 151.9 166.5 154.0 C 168.0 155.0 169.5 155.7 170.8 154.1 C 170.7 154.1 170.8 153.9 170.5 153.9 C 170.3 153.9 169.9 154.1 169.8 153.8 C 169.6 153.3 171.2 148.9 171.4 148.0 C 172.6 143.0 174.6 134.4 173.2 129.5 C 170.0 129.1 156.2 128.9 153.4 129.6 Z" fill="#020E1C" />
                     <path id="wing-right-blade-1-fill" d="M 151.9 128.0 C 151.3 131.8 153.0 134.3 155.2 137.3 C 154.8 134.9 153.7 132.5 153.6 130.1 C 154.9 131.4 155.9 133.6 157.0 135.3 C 158.6 138.1 160.4 140.7 162.1 143.4 C 163.5 145.9 164.9 148.8 166.8 150.9 C 169.1 146.9 170.4 132.4 169.0 128.0 C 165.4 127.4 155.7 127.5 151.9 128.0 Z" fill="#15436E" />
@@ -405,12 +429,12 @@ export function OwlyGuardian({
                     style={P(154.5, 140.7)}
                     animate={
                       isWaving
-                        ? { rotate: [0, -5, 0] }
+                        ? { rotate: [0, -4, 0] }
                         : isKeygen
                           ? { rotate: [0, -4, 0] }
                           : { rotate: 0 }
                     }
-                    transition={{ duration: 1.4, delay: 0.1, repeat: isWaving || isKeygen ? Infinity : 0 }}
+                    transition={{ duration: 1.4, delay: 0.1, repeat: isKeygen ? Infinity : 0 }}
                   >
                     <path id="wing-right-blade-2-ink" d="M 157.6 139.6 C 155.7 140.4 153.9 140.1 151.9 140.5 C 151.9 144.7 153.7 149.1 154.2 153.3 C 153.6 154.0 152.9 154.7 152.4 155.4 C 153.2 160.5 156.0 165.2 157.7 170.0 C 158.3 171.8 158.2 173.8 158.9 175.6 C 160.8 176.5 163.4 176.4 165.0 174.7 C 167.0 172.6 170.0 161.0 170.3 157.8 C 170.4 156.7 170.1 155.6 169.8 154.6 C 168.6 154.0 166.9 153.5 165.9 152.6 C 164.3 151.0 161.2 145.0 160.1 142.8 C 159.6 141.9 159.1 140.4 158.4 139.7 C 158.1 139.5 157.9 139.6 157.6 139.6 Z" fill="#020E1C" />
                     <path id="wing-right-blade-2-fill" d="M 152.0 138.9 C 152.3 145.3 157.5 166.2 161.1 171.1 C 162.1 169.8 165.6 158.6 165.3 157.0 C 164.9 155.5 160.5 148.5 159.4 146.6 C 158.0 144.1 157.1 141.4 155.9 138.9 C 154.6 138.7 153.3 138.7 152.0 138.9 Z" fill="#154572" />
@@ -420,12 +444,12 @@ export function OwlyGuardian({
                     style={P(145.5, 143.2)}
                     animate={
                       isWaving
-                        ? { rotate: [0, -3, 0] }
+                        ? { rotate: [0, -2, 0] }
                         : isKeygen
                           ? { rotate: [0, -3, 0] }
                           : { rotate: 0 }
                     }
-                    transition={{ duration: 1.4, delay: 0.2, repeat: isWaving || isKeygen ? Infinity : 0 }}
+                    transition={{ duration: 1.4, delay: 0.2, repeat: isKeygen ? Infinity : 0 }}
                   >
                     <path id="wing-right-blade-3-ink" d="M 147.0 141.1 C 146.3 141.4 145.0 141.9 144.7 142.8 C 144.3 144.4 144.5 146.2 144.3 147.8 C 143.8 151.3 143.4 154.8 142.9 158.3 C 142.2 163.5 140.6 168.5 139.6 173.6 C 139.3 174.8 139.3 176.1 139.1 177.4 C 138.7 179.1 138.1 181.5 138.4 183.2 C 138.6 184.2 139.4 185.2 139.9 186.0 C 140.4 186.9 140.7 187.9 141.3 188.8 C 143.0 191.1 146.3 192.3 149.0 192.3 C 150.9 190.3 159.4 178.0 159.7 175.7 C 159.8 175.2 158.7 170.1 158.5 169.4 C 157.6 166.9 156.4 164.4 155.4 162.0 C 154.2 159.0 153.2 155.9 152.0 152.9 C 150.9 150.0 150.0 147.0 148.9 144.0 C 148.6 143.2 148.5 142.3 148.1 141.5 C 147.8 141.0 147.5 141.2 147.0 141.1 Z" fill="#020E1C" />
                     <path id="wing-right-blade-3-fill" d="M 145.4 143.3 C 145.1 145.2 145.3 147.3 145.3 149.3 C 145.3 154.0 145.5 158.9 145.3 163.7 C 145.0 168.8 144.6 173.9 143.9 179.0 C 143.5 181.9 142.8 184.8 142.5 187.7 C 143.2 188.4 143.8 189.0 144.6 189.4 C 146.7 187.7 156.0 173.6 156.3 171.1 C 156.3 171.0 156.3 170.9 156.3 170.8 C 155.8 168.5 154.1 165.6 153.2 163.4 C 151.0 158.1 148.8 152.8 147.1 147.3 C 146.7 146.0 146.2 144.3 145.4 143.3 Z" fill="#144470" />
@@ -443,13 +467,11 @@ export function OwlyGuardian({
                   ? { rotate: [0, -8.5, -6, -8.5, 0] }
                   : isLocked
                     ? { rotate: [0, -5, 5, -3, 0] }
-                    : isWaving
-                      ? { rotate: [-1.2, 1.5, -1.2] }
-                      : { rotate: 0 }
+                    : { rotate: 0 }
               }
               transition={{
-                duration: isCurious ? 2.8 : isLocked ? 0.65 : 3.6,
-                repeat: isLocked ? 0 : Infinity,
+                duration: isCurious ? 2.8 : isLocked ? 0.65 : 0.4,
+                repeat: isCurious ? Infinity : 0,
                 ease: "easeInOut",
               }}
             >
@@ -459,16 +481,16 @@ export function OwlyGuardian({
               <motion.g
                 id="ear-left"
                 style={P(90.0, 44.0)}
-                animate={isCurious ? { rotate: -6 } : isShy ? { rotate: 6 } : { rotate: [0, -2, 0] }}
-                transition={{ duration: 2.6, repeat: isCurious || isShy ? 0 : Infinity }}
+                animate={isCurious ? { rotate: -6 } : isShy ? { rotate: 6 } : { rotate: 0 }}
+                transition={{ duration: 0.35 }}
               >
                 <path id="ear-left-fill" d="M 70.4 24.2 C 70.7 31.0 79.4 36.0 83.4 40.6 C 79.7 40.6 75.8 37.7 72.3 37.8 C 75.3 42.6 91.6 50.7 97.3 53.1 C 99.1 53.9 101.1 54.2 103.0 55.1 C 105.2 56.1 110.5 59.7 112.2 60.0 C 110.9 57.8 108.1 55.9 106.1 54.0 C 102.9 51.0 99.8 47.8 96.5 44.8 C 93.5 41.9 90.7 38.5 87.5 36.0 C 84.8 33.9 81.5 32.5 78.7 30.5 C 76.3 28.9 72.5 25.3 70.4 24.2 Z" fill="#226FAF" />
               </motion.g>
               <motion.g
                 id="ear-right"
                 style={P(150.0, 44.0)}
-                animate={isCurious ? { rotate: 6 } : isShy ? { rotate: -6 } : { rotate: [0, 2, 0] }}
-                transition={{ duration: 2.6, repeat: isCurious || isShy ? 0 : Infinity }}
+                animate={isCurious ? { rotate: 6 } : isShy ? { rotate: -6 } : { rotate: 0 }}
+                transition={{ duration: 0.35 }}
               >
                 <path id="ear-right-fill" d="M 169.5 24.4 C 166.8 26.6 164.1 28.9 161.2 30.8 C 158.5 32.6 155.4 34.0 152.8 36.0 C 149.7 38.4 147.1 41.7 144.2 44.4 C 140.9 47.4 137.8 50.6 134.5 53.7 C 132.4 55.7 129.3 57.9 127.8 60.4 C 130.0 59.8 133.9 56.8 136.4 55.6 C 138.5 54.5 140.8 54.0 143.0 53.1 C 148.0 51.1 166.0 42.0 168.0 37.7 C 164.4 38.1 160.7 40.7 157.0 40.6 C 157.8 39.5 159.0 38.7 160.0 37.7 C 163.5 34.4 168.1 30.9 169.6 26.2 C 169.7 25.7 170.0 25.1 169.9 24.6 C 169.8 24.4 169.5 24.5 169.5 24.4 Z" fill="#226EAD" />
               </motion.g>
@@ -482,18 +504,27 @@ export function OwlyGuardian({
               <g id="eye-left">
                 <path id="eye-left-socket" d="M 92.9 59.6 C 91.8 61.7 90.9 64.1 90.9 66.4 C 91.0 74.3 99.4 80.3 106.7 76.6 C 109.2 75.4 111.0 72.9 112.8 70.9 C 111.2 67.3 108.0 67.1 104.5 66.7 C 102.8 62.8 101.9 61.8 97.8 60.5 C 96.3 60.0 94.6 59.6 92.9 59.6 Z" fill="#020E1C" />
                 <motion.g
-                  id="iris-left"
+                  id="iris-left-track"
                   style={{
-                    ...P(101.2, 68.9),
                     x: interactive && !isShy ? pupilX : 0,
                     y: interactive && !isShy ? pupilY : 0,
                   }}
-                  animate={{ scaleY: isBlinking || isShy ? 0.1 : 1 }}
-                  transition={{ duration: 0.08 }}
                 >
-                  <path d="M 94.0 61.7 C 88.1 69.7 99.0 80.4 107.3 74.7 C 108.7 73.7 109.8 72.5 110.0 71.0 C 109.0 71.1 108.4 71.1 107.4 70.5 C 106.3 71.3 105.2 72.2 103.7 72.6 C 100.0 73.6 96.3 70.6 96.0 66.9 C 95.9 65.4 96.5 63.3 97.0 62.1 C 95.9 62.3 95.1 61.9 94.0 61.7 Z" fill="#FDBD1B" />
-                  <path d="M 107.8 69.6 C 107.9 71.5 108.8 71.4 110.1 70.4 C 109.2 69.6 108.9 69.4 107.8 69.6 Z" fill="#A96418" />
-                  <path id="glint-left" d="M 99.2 62.4 C 98.6 62.7 98.2 62.8 97.7 63.2 C 97.4 64.4 97.5 64.8 98.4 65.6 C 99.8 65.8 100.1 65.6 100.8 64.4 C 100.5 63.2 100.4 62.9 99.2 62.4 Z" fill="#F4F7FB" />
+                  <motion.g
+                    id="iris-left"
+                    style={{
+                      transformBox: "fill-box",
+                      transformOrigin: "50% 50%",
+                      originX: 0.5,
+                      originY: 0.5,
+                    }}
+                    animate={{ scaleY: isBlinking || isShy ? 0.1 : 1 }}
+                    transition={{ duration: 0.08 }}
+                  >
+                    <path d="M 94.0 61.7 C 88.1 69.7 99.0 80.4 107.3 74.7 C 108.7 73.7 109.8 72.5 110.0 71.0 C 109.0 71.1 108.4 71.1 107.4 70.5 C 106.3 71.3 105.2 72.2 103.7 72.6 C 100.0 73.6 96.3 70.6 96.0 66.9 C 95.9 65.4 96.5 63.3 97.0 62.1 C 95.9 62.3 95.1 61.9 94.0 61.7 Z" fill="#FDBD1B" />
+                    <path d="M 107.8 69.6 C 107.9 71.5 108.8 71.4 110.1 70.4 C 109.2 69.6 108.9 69.4 107.8 69.6 Z" fill="#A96418" />
+                    <path id="glint-left" d="M 99.2 62.4 C 98.6 62.7 98.2 62.8 97.7 63.2 C 97.4 64.4 97.5 64.8 98.4 65.6 C 99.8 65.8 100.1 65.6 100.8 64.4 C 100.5 63.2 100.4 62.9 99.2 62.4 Z" fill="#F4F7FB" />
+                  </motion.g>
                 </motion.g>
                 <motion.g
                   id="eyelid-left"
@@ -509,19 +540,28 @@ export function OwlyGuardian({
               <g id="eye-right">
                 <path id="eye-right-socket" d="M 140.0 62.6 C 137.4 62.5 135.4 62.6 134.1 65.3 C 133.8 65.7 133.6 66.3 133.2 66.6 C 132.7 66.9 131.9 67.0 131.3 67.2 C 129.7 67.8 128.3 69.3 127.5 70.8 C 129.2 72.9 131.1 75.4 133.6 76.6 C 140.7 80.2 148.3 74.9 149.4 67.6 C 149.8 64.9 148.7 62.0 147.7 59.6 C 144.5 58.9 142.2 60.5 140.0 62.6 Z" fill="#020E1C" />
                 <motion.g
-                  id="iris-right"
+                  id="iris-right-track"
                   style={{
-                    ...P(139.1, 69.5),
                     x: interactive && !isShy ? pupilX : 0,
                     y: interactive && !isShy ? pupilY : 0,
                   }}
-                  animate={{ scaleY: isBlinking || isShy ? 0.1 : 1 }}
-                  transition={{ duration: 0.08 }}
                 >
-                  <path d="M 146.8 62.8 C 145.8 63.2 144.9 63.6 144.0 64.1 C 145.5 71.4 139.2 75.3 133.4 70.7 C 132.3 70.8 131.3 71.0 130.4 71.5 C 131.0 73.2 132.4 74.5 134.1 75.4 C 140.2 78.4 146.4 74.2 147.8 68.1 C 148.2 66.3 147.9 64.2 146.8 62.8 Z" fill="#FDBD1B" />
-                  <path d="M 145.5 61.1 C 144.6 61.4 143.8 61.8 143.1 62.4 C 143.3 63.0 143.4 63.3 143.9 63.8 C 145.0 63.5 146.0 63.1 146.9 62.3 C 146.5 61.4 146.4 61.4 145.5 61.1 Z" fill="#C47619" />
-                  <path d="M 131.9 69.1 C 131.0 69.6 130.5 70.0 130.0 70.9 C 131.1 71.1 131.9 70.9 132.9 70.4 C 132.7 69.5 132.7 69.6 131.9 69.1 Z" fill="#BD7417" />
-                  <path id="glint-right" d="M 136.4 64.0 C 135.9 64.9 135.9 64.9 136.2 65.8 C 137.2 65.9 137.2 65.9 137.9 65.3 C 137.6 64.2 137.5 64.1 136.4 64.0 Z" fill="#F4F5F9" />
+                  <motion.g
+                    id="iris-right"
+                    style={{
+                      transformBox: "fill-box",
+                      transformOrigin: "50% 50%",
+                      originX: 0.5,
+                      originY: 0.5,
+                    }}
+                    animate={{ scaleY: isBlinking || isShy ? 0.1 : 1 }}
+                    transition={{ duration: 0.08 }}
+                  >
+                    <path d="M 146.8 62.8 C 145.8 63.2 144.9 63.6 144.0 64.1 C 145.5 71.4 139.2 75.3 133.4 70.7 C 132.3 70.8 131.3 71.0 130.4 71.5 C 131.0 73.2 132.4 74.5 134.1 75.4 C 140.2 78.4 146.4 74.2 147.8 68.1 C 148.2 66.3 147.9 64.2 146.8 62.8 Z" fill="#FDBD1B" />
+                    <path d="M 145.5 61.1 C 144.6 61.4 143.8 61.8 143.1 62.4 C 143.3 63.0 143.4 63.3 143.9 63.8 C 145.0 63.5 146.0 63.1 146.9 62.3 C 146.5 61.4 146.4 61.4 145.5 61.1 Z" fill="#C47619" />
+                    <path d="M 131.9 69.1 C 131.0 69.6 130.5 70.0 130.0 70.9 C 131.1 71.1 131.9 70.9 132.9 70.4 C 132.7 69.5 132.7 69.6 131.9 69.1 Z" fill="#BD7417" />
+                    <path id="glint-right" d="M 136.4 64.0 C 135.9 64.9 135.9 64.9 136.2 65.8 C 137.2 65.9 137.2 65.9 137.9 65.3 C 137.6 64.2 137.5 64.1 136.4 64.0 Z" fill="#F4F5F9" />
+                  </motion.g>
                 </motion.g>
                 <motion.g
                   id="eyelid-right"
