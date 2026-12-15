@@ -1,0 +1,76 @@
+name: IndexNow Submit (owly.software)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "website/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit-indexnow:
+    name: Wait for Vercel deploy & submit to IndexNow
+    runs-on: ubuntu-latest
+    env:
+      CANONICAL_HOST: www.owly.software
+      INDEXNOW_KEY: 8bbd1f6fc3c3dbddcd42357902097fec
+    steps:
+      - name: Wait for Vercel deployment & verify live key + robots.txt
+        run: |
+          set -euo pipefail
+          echo "Waiting 45s for Vercel build & propagation..."
+          sleep 45
+
+          KEY_URL="https://${CANONICAL_HOST}/${INDEXNOW_KEY}.txt"
+          ROBOTS_URL="https://${CANONICAL_HOST}/robots.txt"
+          MAX_ATTEMPTS=15
+          SLEEP_SECS=15
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            KEY_BODY=$(curl -fsSL --max-time 15 "$KEY_URL" 2>/dev/null || true)
+            ROBOTS_BODY=$(curl -fsSL --max-time 15 "$ROBOTS_URL" 2>/dev/null || true)
+
+            if [ "$KEY_BODY" = "$INDEXNOW_KEY" ] && echo "$ROBOTS_BODY" | grep -q "Sitemap: https://${CANONICAL_HOST}/sitemap.xml"; then
+              echo "Verified live key file and robots.txt on attempt ${attempt}."
+              exit 0
+            fi
+
+            echo "Attempt ${attempt}/${MAX_ATTEMPTS}: deployment not live yet; retrying in ${SLEEP_SECS}s..."
+            sleep "$SLEEP_SECS"
+          done
+
+          echo "::error::Timed out waiting for ${KEY_URL} and ${ROBOTS_URL} to go live."
+          exit 1
+
+      - name: Submit canonical URLs to IndexNow
+        run: |
+          set -euo pipefail
+          HTTP_STATUS=$(curl -sS -o /tmp/indexnow_resp.txt -w "%{http_code}" \
+            -X POST "https://api.indexnow.org/indexnow" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "{
+              \"host\": \"${CANONICAL_HOST}\",
+              \"key\": \"${INDEXNOW_KEY}\",
+              \"keyLocation\": \"https://${CANONICAL_HOST}/${INDEXNOW_KEY}.txt\",
+              \"urlList\": [
+                \"https://${CANONICAL_HOST}/\",
+                \"https://${CANONICAL_HOST}/security/\",
+                \"https://${CANONICAL_HOST}/download/\",
+                \"https://${CANONICAL_HOST}/docs/\",
+                \"https://${CANONICAL_HOST}/pair/\",
+                \"https://${CANONICAL_HOST}/relay/\"
+              ]
+            }")
+
+          echo "IndexNow HTTP status: ${HTTP_STATUS}"
+          cat /tmp/indexnow_resp.txt || true
+          echo ""
+
+          if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "202" ]; then
+            echo "::error::IndexNow returned unexpected HTTP status ${HTTP_STATUS}"
+            exit 1
+          fi

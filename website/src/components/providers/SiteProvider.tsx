@@ -33,25 +33,23 @@ interface SwoopSession {
 const SWOOP_DURATION_MS = 920;
 
 export function SiteProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>("ar");
+  const [lang, setLang] = useState<Lang>("en");
   const [theme, setTheme] = useState<Theme>("dark");
   const [owlyMood, setOwlyMood] = useState<OwlyMood>("WAVING");
   const [swoop, setSwoop] = useState<SwoopSession | null>(null);
-  const [bootVisible, setBootVisible] = useState(true);
+  const [bootVisible, setBootVisible] = useState(false);
 
   const shellRef = useRef<HTMLDivElement | null>(null);
   const cloneHostRef = useRef<HTMLDivElement | null>(null);
   const swoopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idCounter = useRef(0);
 
-  // Default language is Arabic unless explicitly switched and saved by the visitor.
+  // Default language is English (matching static SSR HTML) unless the visitor saved Arabic or English.
   useEffect(() => {
     try {
       const savedLang = window.localStorage.getItem("owly_lang");
       if (savedLang === "ar" || savedLang === "en") {
         setLang(savedLang);
-      } else {
-        setLang("ar");
       }
 
       const savedTheme = window.localStorage.getItem("owly_theme");
@@ -64,19 +62,6 @@ export function SiteProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // keep defaults
     }
-
-    try {
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      if (reduceMotion || window.sessionStorage.getItem("owly_boot_done")) {
-        setBootVisible(false);
-        return;
-      }
-      window.sessionStorage.setItem("owly_boot_done", "1");
-    } catch {
-      // ignore
-    }
-    const bootTimer = setTimeout(() => setBootVisible(false), 520);
-    return () => clearTimeout(bootTimer);
   }, []);
 
   useEffect(() => {

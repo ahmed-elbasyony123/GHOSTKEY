@@ -27,8 +27,8 @@ export const COPY = {
     },
     hero: {
       badge: "Tor Arti مدمج · خوادم لا يُوثق بها (Zero-Trust) · Ghost Relay",
-      titleStart: "تراسل مشفّر بالكامل",
-      titleAccent: "بلا أثر، وبلا خوادم تعرف من أنت.",
+      titleStart: "GhostKey (owly.software):",
+      titleAccent: "تراسل مشفّر بالكامل عبر Tor وOpenPGP بلا أثر.",
       subtitle:
         "GhostKey يجمع بين تشفير OpenPGP الحديث ومحرك Tor الرسمي بلغة Rust (Arti) مدمجاً داخل التطبيق مع حجب OS DNS عبر DoH، وسائط محمية في RAM، ومشاركة مباشرة — مع خادم أعمى محصّن أو استضافة ذاتية بنقرة واحدة أو تطبيق Ghost Relay المدمج به Arti Tor v3 بوضعي Simple وPro.",
       ctaDownload: "تحميل APK الموقّع",
@@ -578,8 +578,8 @@ $(terraform output -raw qr_logs_command)`,
     },
     hero: {
       badge: "Embedded Arti Tor · Zero-Trust Relay Hardening · Ghost Relay",
-      titleStart: "End-to-End Encrypted Messaging",
-      titleAccent: "Zero Trace. Zero Trust Relays.",
+      titleStart: "GhostKey (owly.software):",
+      titleAccent: "End-to-End Encrypted Tor & OpenPGP Messenger.",
       subtitle:
         "GhostKey pairs modern OpenPGP cryptography with The Tor Project's official Rust engine (Arti) built directly in-app with Fail-Closed DNS/DoH, RAM-protected media, and direct Share Target — backed by hardened RAM-only relays, 1-click self-hosting, or Ghost Relay with embedded Arti Tor v3 and Simple/Pro modes.",
       ctaDownload: "Download Signed APK",

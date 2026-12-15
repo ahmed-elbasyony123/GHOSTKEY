@@ -7,6 +7,8 @@ import { Footer } from "@/components/layout/Footer";
 import { QuickPairHashHandler } from "@/components/pair/QuickPairHashHandler";
 import { RelayImportHashHandler } from "@/components/relay/RelayImportHashHandler";
 
+import { CANONICAL_ORIGIN, OG_IMAGE_URL, ROOT_JSONLD_GRAPH } from "@/lib/seo";
+
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-sans",
@@ -34,36 +36,60 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: "GhostKey · owly.software — Embedded Tor & OpenPGP E2EE Messaging",
+    default: "GhostKey by Owly Software (owly.software) — Open-Source E2EE Tor & OpenPGP Messenger",
     template: "%s · GhostKey (owly.software)",
   },
   description:
-    "End-to-end encrypted messaging powered by OpenPGP (Ed25519/X25519), embedded Arti Tor (Rust), blind RAM-only relays, off-grid Mesh, zero-leak in-app PDF viewer, and zero-knowledge Quick Pair.",
+    "GhostKey (owly.software) is an open-source MIT-licensed E2EE Tor messenger for Android & Web with embedded Arti Tor in Rust (no Orbot/VPN), OpenPGP Ed25519/X25519, blind RAM-only dead-drop relays, and off-grid BLE/Wi-Fi Direct mesh.",
   keywords: [
     "GhostKey",
     "owly.software",
-    "OpenPGP",
-    "Arti Tor",
-    "Rust Tor",
-    "E2EE messaging",
+    "Owly Software",
+    "E2EE Tor messenger",
+    "OpenPGP messenger",
+    "Arti Tor Rust",
     "Android privacy messenger",
-    "BLE Mesh",
+    "Blind dead-drop relay",
+    "BLE Mesh messenger",
+    "Wi-Fi Direct encrypted chat",
     "Zero-knowledge Quick Pair",
   ],
-  metadataBase: new URL("https://www.owly.software"),
+  metadataBase: new URL(CANONICAL_ORIGIN),
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-snippet": -1,
+      "max-image-preview": "large",
+      "max-video-preview": -1,
+    },
+  },
   openGraph: {
     type: "website",
-    url: "https://www.owly.software",
-    siteName: "GhostKey · owly.software",
-    title: "GhostKey — Embedded Tor & OpenPGP E2EE Messaging",
+    url: `${CANONICAL_ORIGIN}/`,
+    siteName: "GhostKey · Owly Software (owly.software)",
+    locale: "en_US",
+    alternateLocale: ["ar_EG"],
+    title: "GhostKey (owly.software) — Open-Source E2EE Tor & OpenPGP Messenger",
     description:
-      "Zero trace. Zero trust relays. Native Android messaging with embedded Rust Arti Tor, OpenPGP Ed25519/X25519, off-grid Mesh, and zero-leak media.",
+      "End-to-end encrypted Android & Web messenger powered by embedded Arti Tor in Rust (no Orbot/VPN), OpenPGP Ed25519/X25519, blind RAM-only relays, and off-grid BLE/Wi-Fi Direct mesh.",
+    images: [
+      {
+        url: OG_IMAGE_URL,
+        width: 1200,
+        height: 630,
+        alt: "GhostKey by Owly Software (owly.software) — Embedded Arti Tor & OpenPGP E2EE Messenger",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "GhostKey · owly.software",
+    title: "GhostKey (owly.software) — Embedded Arti Tor & OpenPGP E2EE Messenger",
     description:
-      "Embedded Arti Tor + OpenPGP E2EE messaging for Android. Blind RAM-only relays, off-grid Mesh & Panic Wipe.",
+      "Open-source E2EE Tor messenger for Android & Web. Embedded Rust Arti Tor (no Orbot/VPN), blind RAM-only relays, BLE/Wi-Fi Direct mesh & Panic Wipe.",
+    images: [OG_IMAGE_URL],
   },
   icons: {
     icon: "/owly-guardian.svg",
@@ -77,12 +103,18 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="ar"
-      dir="rtl"
+      lang="en"
+      dir="ltr"
       data-theme="dark"
       suppressHydrationWarning
       className={`${inter.variable} ${cairo.variable} ${jetbrainsMono.variable}`}
     >
+      <head>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(ROOT_JSONLD_GRAPH) }}
+        />
+      </head>
       <body>
         <SiteProvider>
           <Navbar />
