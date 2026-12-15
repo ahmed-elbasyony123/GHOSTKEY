@@ -76,14 +76,14 @@ export function Navbar() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={`relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                  active ? "text-white" : "text-muted hover:text-text"
+                  active ? "text-accent font-bold" : "text-muted hover:text-text"
                 }`}
               >
                 {active && (
                   <motion.span
                     layoutId="nav-active-pill"
                     transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                    className="absolute inset-0 rounded-full bg-accent shadow-sm"
+                    className="absolute inset-0 rounded-full bg-accent/15 border border-accent/25"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>

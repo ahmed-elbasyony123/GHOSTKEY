@@ -45,8 +45,9 @@ const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>>
 };
 
 export default function HomePage() {
-  const { t, lang } = useSite();
+  const { t, lang, theme } = useSite();
   const isAr = lang === "ar";
+  const isDark = theme === "dark";
   const [copiedCardId, setCopiedCardId] = useState<string | null>(null);
 
   const copyCommand = async (id: string, cmd: string) => {
@@ -72,35 +73,59 @@ export default function HomePage() {
           }}
         />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-16 sm:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-16 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-12 items-center">
           {/* Editorial Copy & Focused CTAs */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-7 space-y-7 text-center lg:text-start"
+            className="lg:col-span-7 space-y-4 sm:space-y-6 text-center lg:text-start"
           >
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface/90 border border-border text-xs font-bold text-accent">
-              <Sparkles className="w-3.5 h-3.5 text-owly-gold" />
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface/90 border border-border text-[11px] sm:text-xs font-bold text-accent leading-snug">
+              <Sparkles className="w-3.5 h-3.5 text-owly-gold shrink-0" />
               <CipherScrambleText text={t.hero.badge} speedMs={18} />
             </div>
 
-            <h1 className="text-3xl sm:text-5xl lg:text-[3.35rem] font-extrabold tracking-tight leading-[1.18] text-text">
-              {t.hero.titleStart}{" "}
-              <span className="bg-gradient-to-r from-[#22B2F5] via-[#3FA9F5] to-[#F5A623] bg-clip-text text-transparent">
-                {t.hero.titleAccent}
-              </span>
+            <h1 className="text-[1.75rem] sm:text-5xl lg:text-[3.25rem] font-extrabold tracking-tight leading-[1.2] text-text">
+              {isAr ? (
+                <>
+                  <span>{t.hero.titleStart} </span>
+                  <span
+                    className={`bg-gradient-to-r bg-clip-text text-transparent ${
+                      isDark
+                        ? "from-[#38BDF8] via-[#60A5FA] to-[#34D399]"
+                        : "from-[#0284C7] via-[#0369A1] to-[#0F766E]"
+                    }`}
+                  >
+                    {t.hero.titleAccent}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="block">{t.hero.titleStart}</span>
+                  <span
+                    className={`block bg-gradient-to-r bg-clip-text text-transparent ${
+                      isDark
+                        ? "from-[#38BDF8] via-[#60A5FA] to-[#34D399]"
+                        : "from-[#0284C7] via-[#0369A1] to-[#0F766E]"
+                    }`}
+                  >
+                    {t.hero.titleAccent}
+                  </span>
+                </>
+              )}
             </h1>
 
             <p className="text-sm sm:text-lg text-muted leading-relaxed max-w-2xl mx-auto lg:mx-0">
               {t.hero.subtitle}
             </p>
 
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3.5 pt-1">
+            {/* Primary + Secondary CTA Row */}
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
               <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                 <Link
                   href="/download/"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm bg-accent hover:bg-[var(--accent-strong)] text-white shadow-[0_12px_30px_rgba(34,178,245,0.28)] transition-colors"
+                  className="inline-flex items-center gap-2 px-6 py-3 sm:py-3.5 rounded-2xl font-bold text-sm bg-accent hover:bg-[var(--accent-strong)] text-white shadow-[0_12px_30px_rgba(34,178,245,0.28)] transition-colors"
                 >
                   <Download className="w-4 h-4" />
                   <span>{t.hero.ctaDownload}</span>
@@ -110,32 +135,31 @@ export default function HomePage() {
               <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                 <Link
                   href="/security/"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm bg-surface border border-border hover:border-accent text-text transition-colors"
+                  className="inline-flex items-center gap-2 px-6 py-3 sm:py-3.5 rounded-2xl font-bold text-sm bg-surface border border-border hover:border-accent text-text transition-colors"
                 >
                   <ShieldCheck className="w-4 h-4 text-accent" />
                   <span>{t.hero.ctaSecurity}</span>
                 </Link>
               </motion.div>
+            </div>
 
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-                <Link
-                  href="/pair/"
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm bg-surface/60 border border-border hover:border-owly-gold text-text transition-colors"
-                >
-                  <QrCode className="w-4 h-4 text-owly-gold" />
-                  <span>{t.hero.ctaPair}</span>
-                </Link>
-              </motion.div>
-
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-                <Link
-                  href="/relay/"
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl font-bold text-sm bg-surface/60 border border-border hover:border-ok text-text transition-colors"
-                >
-                  <Server className="w-4 h-4 text-ok" />
-                  <span>{t.hero.ctaRelay}</span>
-                </Link>
-              </motion.div>
+            {/* Compact Secondary Quick-Action Links */}
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-4 gap-y-1.5 text-xs sm:text-sm font-semibold text-muted">
+              <Link
+                href="/pair/"
+                className="inline-flex items-center gap-1.5 hover:text-accent transition-colors"
+              >
+                <QrCode className="w-3.5 h-3.5 text-owly-gold" />
+                <span>{t.hero.ctaPair}</span>
+              </Link>
+              <span aria-hidden="true" className="text-border">·</span>
+              <Link
+                href="/relay/"
+                className="inline-flex items-center gap-1.5 hover:text-accent transition-colors"
+              >
+                <Server className="w-3.5 h-3.5 text-ok" />
+                <span>{t.hero.ctaRelay}</span>
+              </Link>
             </div>
           </motion.div>
 
@@ -148,13 +172,15 @@ export default function HomePage() {
           >
             <div
               aria-hidden="true"
-              className="absolute w-72 h-72 rounded-full blur-3xl opacity-45"
+              className="absolute w-52 h-52 sm:w-72 sm:h-72 rounded-full blur-3xl opacity-45"
               style={{
                 background:
                   "radial-gradient(circle, rgba(34,178,245,0.42) 0%, rgba(245,166,35,0.18) 65%, transparent 80%)",
               }}
             />
-            <OwlyGuardian mood="WAVING" size={320} interactive />
+            <div className="w-[185px] h-[185px] sm:w-[270px] sm:h-[270px] lg:w-[320px] lg:h-[320px] flex items-center justify-center">
+              <OwlyGuardian mood="WAVING" size={320} interactive className="!w-full !h-full" />
+            </div>
           </motion.div>
         </div>
       </section>
@@ -164,7 +190,7 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-9 grid grid-cols-2 lg:grid-cols-4 gap-6">
           {t.stats.map((stat, idx) => (
             <RevealBlock key={stat.value} delay={idx * 0.06} className="text-center space-y-1">
-              <div className="text-xl sm:text-2xl font-extrabold font-mono text-accent">
+              <div className={`text-lg sm:text-2xl font-extrabold text-accent ${isAr ? "" : "font-mono"}`}>
                 {stat.value}
               </div>
               <div className="text-xs font-medium text-muted">{stat.label}</div>
@@ -442,7 +468,11 @@ export default function HomePage() {
 
       {/* FINAL CTA BANNER */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-24">
-        <RevealBlock className="relative overflow-hidden rounded-3xl bg-surface border border-border p-8 sm:p-12 text-center space-y-6">
+        <RevealBlock
+          className={`relative overflow-hidden rounded-3xl bg-surface border p-8 sm:p-12 text-center space-y-6 ${
+            isDark ? "border-border" : "border-slate-300/80 shadow-sm"
+          }`}
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[220px] rounded-full blur-3xl opacity-60"

@@ -8,12 +8,13 @@ import { OwlyLogoMark } from "@/components/owly/OwlyGuardian";
 import { FDROID_METADATA_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "@/lib/i18n";
 
 export function Footer() {
-  const { t } = useSite();
+  const { t, theme } = useSite();
+  const isDark = theme === "dark";
 
   return (
     <footer className="mt-auto border-t border-border bg-surface/60">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
-        <div className="space-y-3">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
+        <div className="md:col-span-5 space-y-3">
           <div className="flex items-center gap-2.5">
             <OwlyLogoMark size={30} />
             <div>
@@ -24,13 +25,19 @@ export function Footer() {
           <p className="text-xs text-muted leading-relaxed max-w-sm">
             {t.footer.tagline}
           </p>
-          <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ok bg-surface px-2.5 py-1 rounded-full border border-border">
-            <ShieldCheck className="w-3.5 h-3.5" />
+          <div
+            className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1 rounded-full border ${
+              isDark
+                ? "bg-emerald-950/50 text-emerald-300 border-emerald-500/30"
+                : "bg-emerald-50 text-emerald-800 border-emerald-300"
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
             <span>{t.footer.privacyNote}</span>
           </div>
         </div>
 
-        <div>
+        <div className="md:col-span-4">
           <h3 className="text-xs font-bold uppercase tracking-wider text-muted mb-3">
             {t.footer.linksTitle}
           </h3>
@@ -68,7 +75,7 @@ export function Footer() {
           </ul>
         </div>
 
-        <div>
+        <div className="md:col-span-3">
           <h3 className="text-xs font-bold uppercase tracking-wider text-muted mb-3">
             {t.footer.projectTitle}
           </h3>

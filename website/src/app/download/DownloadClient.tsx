@@ -44,6 +44,30 @@ interface ReleaseData {
   relayApkSizeMb?: string;
   legacyApks: AbiAssetLink[];
   notes?: string;
+  changelogUrl?: string;
+}
+
+function parseReleaseNotes(rawBody: unknown): { summary?: string; changelogUrl?: string } {
+  if (typeof rawBody !== "string" || !rawBody.trim()) return {};
+  const urlMatch = rawBody.match(/https:\/\/github\.com\/[^\s)\]]+/);
+  const changelogUrl = urlMatch ? sanitizeSafeReleaseAssetUrl(urlMatch[0]) : undefined;
+  const cleanedLines = rawBody
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .filter((line) => !/^\*{0,2}Full Changelog\*{0,2}\s*:/i.test(line))
+    .map((line) =>
+      line
+        .replace(/^#+\s*/, "")
+        .replace(/^[-*]\s+/, "")
+        .replace(/\*\*(.*?)\*\*/g, "$1")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/https?:\/\/\S+/g, "")
+        .trim()
+    )
+    .filter((line) => line.length > 0);
+  const summary = cleanedLines.length > 0 ? cleanedLines.slice(0, 2).join(" · ").slice(0, 200) : undefined;
+  return { summary, changelogUrl };
 }
 
 const BUILD_COMMANDS = `git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
@@ -73,7 +97,8 @@ function sanitizeSafeReleaseAssetUrl(raw: unknown): string {
 }
 
 export default function DownloadPage() {
-  const { t, lang } = useSite();
+  const { t, lang, theme } = useSite();
+  const isDark = theme === "dark";
   const [release, setRelease] = useState<ReleaseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -167,10 +192,11 @@ export default function DownloadPage() {
             const order = ["armeabi-v7a", "x86_64", "x86"];
             return order.indexOf(a.abiLabel) - order.indexOf(b.abiLabel);
           });
+        const parsedNotes = parseReleaseNotes(json.body);
         setRelease({
           tag: json.tag_name || "latest",
           publishedAt: json.published_at
-            ? new Date(json.published_at).toLocaleDateString(lang === "ar" ? "ar-EG" : "en-US")
+            ? new Date(json.published_at).toISOString().slice(0, 10)
             : "-",
           apkUrl: sanitizeSafeReleaseAssetUrl(apk.browser_download_url),
           apkName: apk.name,
@@ -178,10 +204,8 @@ export default function DownloadPage() {
           relayApkUrl: relayApk ? sanitizeSafeReleaseAssetUrl(relayApk.browser_download_url) : undefined,
           relayApkSizeMb: relayApk ? `${(relayApk.size / (1024 * 1024)).toFixed(1)} MB` : undefined,
           legacyApks,
-          notes:
-            typeof json.body === "string" && json.body.trim().length > 0
-              ? json.body.trim().slice(0, 260)
-              : undefined,
+          notes: parsedNotes.summary,
+          changelogUrl: parsedNotes.changelogUrl || (typeof json.html_url === "string" ? sanitizeSafeReleaseAssetUrl(json.html_url) : GITHUB_RELEASES_URL),
         });
         setLoading(false);
       })
@@ -253,17 +277,30 @@ export default function DownloadPage() {
                     </div>
                     <div className="rounded-xl bg-bg border border-border p-3">
                       <div className="text-[11px] text-muted">{t.downloadPage.dateLabel}</div>
-                      <div className="font-bold text-xs text-text mt-1">{release.publishedAt}</div>
+                      <div dir="ltr" className="font-mono font-bold text-sm text-text mt-0.5">
+                        {release.publishedAt}
+                      </div>
                     </div>
                   </div>
-                  {release.notes && (
-                    <div
-                      dir="ltr"
-                      className="rounded-xl bg-bg/70 border border-border p-3 font-mono text-[11px] text-muted leading-relaxed line-clamp-3"
-                    >
-                      {release.notes}
-                    </div>
-                  )}
+                  <div className="rounded-xl bg-bg/70 border border-border p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <p className="text-xs text-muted leading-relaxed flex-1 min-w-[200px]">
+                      {release.notes ||
+                        (lang === "ar"
+                          ? "إصدار موقّع يتضمن أحدث تحسينات محرك \u2066Arti Tor\u2069 والأمان والخصوصية."
+                          : "Signed release build with the latest Arti Tor transport and security updates.")}
+                    </p>
+                    {release.changelogUrl && (
+                      <a
+                        href={release.changelogUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-accent hover:underline shrink-0 whitespace-nowrap"
+                      >
+                        <span>{lang === "ar" ? "عرض سجل التغييرات الكامل" : "View full changelog"}</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -301,17 +338,68 @@ export default function DownloadPage() {
           {/* F-Droid Inclusion Card */}
           <SpotlightCard delay={0.08} className="space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-lg font-extrabold text-text flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-owly-gold" />
+                  <ShieldCheck className="w-5 h-5 text-owly-gold shrink-0" />
                   <span>{t.downloadPage.fdroidTitle}</span>
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-owly-gold/15 text-owly-gold">
+                <span
+                  className={`whitespace-nowrap shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border ${
+                    isDark
+                      ? "bg-amber-400/15 text-amber-300 border-amber-400/30"
+                      : "bg-amber-50 text-amber-800 border-amber-300"
+                  }`}
+                >
                   {t.downloadPage.fdroidBadge}
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                {t.downloadPage.fdroidDesc}
+                {lang === "ar" ? (
+                  <>
+                    ملفا تعريف{" "}
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+                      F&#8209;Droid
+                    </span>{" "}
+                    <code
+                      dir="ltr"
+                      style={{ unicodeBidi: "isolate" }}
+                      className="px-1.5 py-0.5 rounded bg-bg border border-border font-mono text-[11px] text-text"
+                    >
+                      metadata/com.ghostkey.app.yml
+                    </code>{" "}
+                    و{" "}
+                    <code
+                      dir="ltr"
+                      style={{ unicodeBidi: "isolate" }}
+                      className="px-1.5 py-0.5 rounded bg-bg border border-border font-mono text-[11px] text-text"
+                    >
+                      metadata/com.ghostkey.relay.yml
+                    </code>{" "}
+                    وقوائم المتجر بالعربية والإنجليزية مرفوعة في المستودع مع حذف ملفات{" "}
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }} className="font-mono text-text/90">
+                      .so
+                    </span>{" "}
+                    الجاهزة وبناء{" "}
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+                      Rust
+                    </span>{" "}
+                    دون إنترنت. وحتى الإدراج الرسمي، ثبّت الـ{" "}
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+                      APK
+                    </span>{" "}
+                    الموقّع بمفتاح{" "}
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+                      RSA&#8209;4096
+                    </span>{" "}
+                    من{" "}
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+                      GitHub Releases
+                    </span>
+                    .
+                  </>
+                ) : (
+                  t.downloadPage.fdroidDesc
+                )}
               </p>
             </div>
 
@@ -320,21 +408,21 @@ export default function DownloadPage() {
                 href={FDROID_METADATA_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-accent text-text transition-colors whitespace-nowrap"
               >
-                <FileCode2 className="w-4 h-4 text-accent" />
+                <FileCode2 className="w-4 h-4 text-accent shrink-0" />
                 <span>{t.downloadPage.fdroidBtn}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               </a>
               <a
                 href={FDROID_RELAY_METADATA_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-ok text-text transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-bg border border-border hover:border-ok text-text transition-colors whitespace-nowrap"
               >
-                <FileCode2 className="w-4 h-4 text-ok" />
+                <FileCode2 className="w-4 h-4 text-ok shrink-0" />
                 <span>{t.downloadPage.fdroidRelayBtn}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               </a>
             </div>
           </SpotlightCard>

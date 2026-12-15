@@ -552,42 +552,44 @@ export function OwlyGuardian({
             </motion.g>
           </motion.g>
 
-          {/* Status Badges (Verified Check / Locked Padlock) */}
+          {/* Status Badges (Verified Check / Locked Padlock) anchored on halo perimeter */}
           {isVerified && (
-            <motion.g
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 320, damping: 18 }}
-              transform="translate(178, 152)"
-            >
-              <circle r="16" fill="#22B853" stroke="#020E1C" strokeWidth="3" />
-              <path
-                d="M-6 1 L-1 6 L7 -5"
-                fill="none"
-                stroke="#FFFFFF"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </motion.g>
+            <g transform="translate(176, 148)">
+              <motion.g
+                initial={{ scale: 0, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 320, damping: 18 }}
+              >
+                <circle r="16" fill="#22B853" stroke="#020E1C" strokeWidth="3" />
+                <path
+                  d="M-6 1 L-1 6 L7 -5"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </motion.g>
+            </g>
           )}
           {isLocked && (
-            <motion.g
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: "spring", stiffness: 320, damping: 18 }}
-              transform="translate(178, 152)"
-            >
-              <circle r="16" fill="#E53935" stroke="#020E1C" strokeWidth="3" />
-              <path
-                d="M-4 -1 V-4 A4 4 0 0 1 4 -4 V-1 M-6 -1 H6 V7 H-6 Z"
-                fill="none"
-                stroke="#FFFFFF"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </motion.g>
+            <g transform="translate(176, 148)">
+              <motion.g
+                initial={{ scale: 0, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 320, damping: 18 }}
+              >
+                <circle r="16" fill="#E53935" stroke="#020E1C" strokeWidth="3" />
+                <path
+                  d="M-4 -1 V-4 A4 4 0 0 1 4 -4 V-1 M-6 -1 H6 V7 H-6 Z"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </motion.g>
+            </g>
           )}
         </svg>
       </motion.div>

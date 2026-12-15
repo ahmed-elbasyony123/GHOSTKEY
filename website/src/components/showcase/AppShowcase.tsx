@@ -78,7 +78,7 @@ export function AppShowcase() {
       titleAr: "تراسل Arti Tor + وسائط RAM والمشاركة المباشرة",
       titleEn: "Arti Tor Chat + RAM Media & Share Target",
       descAr:
-        "محادثات OpenPGP عبر Arti (Fail-Closed DoH وKeep-Alive) مع وسائط محمية في RAM، مشاركة أندرويد مباشرة، رسائل مجدولة ومجلدات محادثات.",
+        "محادثات \u2066OpenPGP\u2069 عبر \u2066Arti\u2069 (\u2066Fail-Closed DoH\u2069 و \u2066Keep-Alive\u2069) مع وسائط محمية في \u2066RAM\u2069، مشاركة أندرويد مباشرة، رسائل مجدولة ومجلدات محادثات.",
       descEn:
         "OpenPGP over Arti Tor (Fail-Closed DoH & Keep-Alive) with RAM-only protected media, direct Android Share Target, scheduled send, and chat folders.",
     },
@@ -98,7 +98,7 @@ export function AppShowcase() {
       titleAr: "شبكة Mesh بدون إنترنت",
       titleEn: "Off-Grid Mesh (Zero Internet)",
       descAr:
-        "استمر في التراسل المشفّر حتى عند انقطاع الإنترنت أو حجبه عبر BLE Mesh وWi-Fi Direct وLAN mDNS بنفس تشفير Wire v2.",
+        "استمر في التراسل المشفّر حتى عند انقطاع الإنترنت أو حجبه عبر \u2066BLE Mesh\u2069 و \u2066Wi-Fi Direct\u2069 و \u2066LAN mDNS\u2069 بنفس تشفير \u2066Wire v2\u2069.",
       descEn:
         "Keep communicating during blackouts or censorship via BLE Mesh (~100m), Wi-Fi Direct (~200m), and LAN mDNS with full Wire v2 E2EE.",
     },
@@ -264,14 +264,14 @@ export function AppShowcase() {
                     </div>
 
                     {/* Outgoing encrypted message with TTL */}
-                    <div className="ms-auto max-w-[85%] rounded-2xl rounded-te-sm bg-accent text-white px-3.5 py-2.5 text-xs shadow-md space-y-1.5">
+                    <div className="ms-auto max-w-[85%] rounded-2xl rounded-te-sm bg-[#1D4ED8] text-white px-3.5 py-2.5 text-xs shadow-md space-y-1.5">
                       <p className="leading-relaxed">
                         {isAr
-                          ? "تمام، الخادم الأعمى مسح الحزمة من الـ RAM فور وصول الـ ACK."
+                          ? "تمام، الخادم الأعمى مسح الحزمة من الـ \u2066RAM\u2069 فور وصول الـ \u2066ACK\u2069."
                           : "Confirmed—blind relay shredded the ciphertext from RAM on ACK."}
                       </p>
-                      <div className="flex items-center justify-between gap-2 text-[10px] text-white/85 font-mono">
-                        <span className="inline-flex items-center gap-1 opacity-90">
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-white/95 font-mono">
+                        <span className="inline-flex items-center gap-1">
                           <Clock className="w-2.5 h-2.5" /> TTL 5m
                         </span>
                         <span className="inline-flex items-center gap-1">
@@ -281,13 +281,13 @@ export function AppShowcase() {
                     </div>
 
                     {/* Outgoing Opus Voice Note */}
-                    <div className="ms-auto max-w-[85%] rounded-2xl rounded-te-sm bg-accent text-white px-3.5 py-2.5 text-xs shadow-md space-y-1.5">
+                    <div className="ms-auto max-w-[85%] rounded-2xl rounded-te-sm bg-[#1D4ED8] text-white px-3.5 py-2.5 text-xs shadow-md space-y-1.5">
                       <div className="flex items-center gap-2.5">
                         <button
                           type="button"
                           onClick={() => setVoicePlaying((v) => !v)}
                           aria-label={voicePlaying ? "Pause voice note" : "Play voice note"}
-                          className="w-8 h-8 rounded-full bg-white text-accent flex items-center justify-center shrink-0 shadow-sm"
+                          className="w-8 h-8 rounded-full bg-white text-[#1D4ED8] flex items-center justify-center shrink-0 shadow-sm"
                         >
                           {voicePlaying ? (
                             <Pause className="w-3.5 h-3.5" />
@@ -309,13 +309,13 @@ export function AppShowcase() {
                                 repeat: voicePlaying ? Infinity : 0,
                                 delay: i * 0.05,
                               }}
-                              className="flex-1 rounded-full bg-white/85"
+                              className="flex-1 rounded-full bg-white/90"
                             />
                           ))}
                         </div>
-                        <span className="font-mono text-[10px] text-white/90">0:14</span>
+                        <span className="font-mono text-[10px] text-white/95">0:14</span>
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-white/80 font-mono">
+                      <div className="flex items-center justify-between text-[10px] text-white/90 font-mono">
                         <span>OPUS 32kbps · RAM</span>
                         <span className="inline-flex items-center gap-1">
                           21:00 <OwlyEyeDeliveryMark state="wing" />

@@ -36,8 +36,8 @@ export default function SecurityPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {t.securityPage.pillars.map((pillar, idx) => (
             <SpotlightCard key={pillar.title} delay={idx * 0.06} className="space-y-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 mt-0.5 shrink-0 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
                   {idx === 0 ? (
                     <Network className="w-4 h-4" />
                   ) : idx === 1 ? (
