@@ -395,7 +395,7 @@ fun MediaViewerDialog(
                                     )
                                 )
                                 .navigationBarsPadding()
-                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 22.dp)
                         ) {
                             Text(
                                 text = subtitle.orEmpty(),
@@ -469,7 +469,7 @@ private fun MediaViewerTopBar(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = baseName,
+                            text = baseName.trimEnd('.'),
                             color = Color.White,
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -478,14 +478,27 @@ private fun MediaViewerTopBar(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (extPart.isNotEmpty()) {
-                            Text(
-                                text = "\u2066\u200E$extPart\u200E\u2069",
-                                color = Color.White,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                MaterialSurface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color.White.copy(alpha = 0.15f),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.5.dp,
+                                        Color.White.copy(alpha = 0.25f)
+                                    )
+                                ) {
+                                    Text(
+                                        text = extPart,
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -186,6 +186,14 @@ internal fun QuickReactionsEditorSheet(
                     onClick = { addEmoji(customInput) },
                     enabled = customInput.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
+                    border = if (customInput.isBlank()) {
+                        BorderStroke(
+                            1.dp,
+                            if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.divider.copy(alpha = 0.65f)
+                        )
+                    } else {
+                        null
+                    },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = palette.accentSoft,
                         contentColor = palette.accent,

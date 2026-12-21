@@ -1001,12 +1001,13 @@ private fun FileItemRow(
                 val dir = Character.getDirectionality(ch)
                 dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
             }
-            CompositionLocalProvider(
-                LocalLayoutDirection provides if (isRtlName) LayoutDirection.Rtl else LayoutDirection.Ltr
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            if (isRtlName && extPart.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        text = baseName,
+                        text = baseName.trimEnd('.'),
                         color = palette.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -1014,17 +1015,35 @@ private fun FileItemRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (extPart.isNotEmpty()) {
-                        Text(
-                            text = "\u2066\u200E$extPart\u200E\u2069",
-                            color = palette.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides LayoutDirection.Ltr
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = palette.surfaceVariant,
+                            border = BorderStroke(0.5.dp, palette.divider.copy(alpha = 0.7f))
+                        ) {
+                            Text(
+                                text = extPart,
+                                color = palette.textSecondary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
                     }
                 }
+            } else {
+                Text(
+                    text = item.name,
+                    color = palette.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             val detail = when {
                 item.isDirectory -> strings.folderLabel

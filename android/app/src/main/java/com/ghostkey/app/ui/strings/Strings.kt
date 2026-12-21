@@ -1124,7 +1124,7 @@ val EnStrings = AppStrings(mapOf(
 
     "quickReactionsTitle" to "Quick Reactions",
     "quickReactionsSubtitle" to "Customize the emojis shown when long-pressing a message",
-    "quickReactionsHint" to "Tap an active emoji to remove (min 1), or pick below.",
+    "quickReactionsHint" to "Tap an active emoji to remove it (min 1).",
     "quickReactionsCustomPlaceholder" to "Type or paste any emoji",
     "quickReactionsAddBtn" to "Add",
     "quickReactionsResetBtn" to "Reset Defaults",
@@ -1715,7 +1715,7 @@ val ArStrings = AppStrings(mapOf(
 
     "quickReactionsTitle" to "التفاعلات السريعة",
     "quickReactionsSubtitle" to "تخصيص الإيموجي الظاهرة عند الضغط المطوّل على الرسائل",
-    "quickReactionsHint" to "اضغط على إيموجي مفعّل لإزالته (بحد أدنى 1)، أو اختر من الأسفل.",
+    "quickReactionsHint" to "اضغط على إيموجي مفعّل لإزالته (الحد الأدنى 1).",
     "quickReactionsCustomPlaceholder" to "اكتب أو الصق أي إيموجي",
     "quickReactionsAddBtn" to "إضافة",
     "quickReactionsResetBtn" to "استعادة الافتراضي",
