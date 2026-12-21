@@ -630,15 +630,20 @@ fun GhostDialogCard(
                                     onDismiss()
                                 },
                                 shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, palette.divider),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = palette.surfaceVariant.copy(alpha = 0.5f),
+                                    contentColor = palette.textPrimary
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
                             ) {
                                 Text(
                                     text = cancelText,
-                                    color = palette.textSecondary,
+                                    color = palette.textPrimary,
                                     fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center
                                 )
@@ -650,7 +655,7 @@ fun GhostDialogCard(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = tint,
+                                    containerColor = if (isDestructive) Color(0xFFDC2626) else tint,
                                     contentColor = if (isDestructive) Color.White else palette.accentText
                                 ),
                                 modifier = Modifier
@@ -660,7 +665,7 @@ fun GhostDialogCard(
                                 Text(
                                     text = confirmText,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center
                                 )

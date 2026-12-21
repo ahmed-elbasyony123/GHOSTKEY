@@ -8,8 +8,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,7 +62,8 @@ internal fun AvatarPrivacySheet(
         title = strings.avatarPrivacyTitle,
         subtitle = strings.avatarPrivacySubtitle,
         headerIcon = AppIcons.Shield,
-        headerIconTint = palette.connected
+        headerIconTint = palette.connected,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -101,9 +105,10 @@ internal fun AvatarPrivacySheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface)
+                    .border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
                     .padding(vertical = 4.dp)
             ) {
-                modes.forEach { (mode, label) ->
+                modes.forEachIndexed { idx, (mode, label) ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -119,7 +124,11 @@ internal fun AvatarPrivacySheet(
                             onClick = {
                                 haptics.tick()
                                 selectedMode = mode
-                            }
+                            },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = palette.accent,
+                                unselectedColor = palette.textSecondary
+                            )
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -130,20 +139,56 @@ internal fun AvatarPrivacySheet(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    if (idx < modes.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.6.dp,
+                            color = palette.divider.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                    }
                 }
             }
 
             if (selectedMode == AvatarPrivacyMode.ALLOW_LIST || selectedMode == AvatarPrivacyMode.BLOCK_LIST) {
+                val cleanCount = remember(verifiedContacts, selectedDropIds) {
+                    verifiedContacts.count { it.dropId in selectedDropIds }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = strings.avatarPrivacySelectedContactsLabel,
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accentSoft)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "$cleanCount ${strings.avatarPrivacySelectedSuffix}",
+                            color = palette.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 200.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(palette.surface)
-                        .border(0.5.dp, palette.divider.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
                         .verticalScroll(rememberScrollState())
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(8.dp)
                 ) {
                     if (verifiedContacts.isEmpty()) {
                         Text(
@@ -153,7 +198,7 @@ internal fun AvatarPrivacySheet(
                             modifier = Modifier.padding(8.dp)
                         )
                     } else {
-                        verifiedContacts.forEach { contact ->
+                        verifiedContacts.forEachIndexed { idx, contact ->
                             val checked = contact.dropId in selectedDropIds
                             Row(
                                 modifier = Modifier
@@ -179,7 +224,12 @@ internal fun AvatarPrivacySheet(
                                         } else {
                                             selectedDropIds - contact.dropId
                                         }
-                                    }
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = palette.accent,
+                                        uncheckedColor = palette.textSecondary,
+                                        checkmarkColor = palette.accentText
+                                    )
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -189,6 +239,13 @@ internal fun AvatarPrivacySheet(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (idx < verifiedContacts.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 0.6.dp,
+                                    color = palette.divider.copy(alpha = 0.55f),
+                                    modifier = Modifier.padding(horizontal = 12.dp)
                                 )
                             }
                         }

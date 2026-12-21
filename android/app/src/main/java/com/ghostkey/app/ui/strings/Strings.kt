@@ -525,6 +525,7 @@ class AppStrings(values: Map<String, String>) {
     val avatarPrivacyNobody: String get() = values.getValue("avatarPrivacyNobody")
     val avatarPrivacyNoVerifiedHint: String get() = values.getValue("avatarPrivacyNoVerifiedHint")
     val avatarPrivacySelectedSuffix: String get() = values.getValue("avatarPrivacySelectedSuffix")
+    val avatarPrivacySelectedContactsLabel: String get() = values.getValue("avatarPrivacySelectedContactsLabel")
     val avatarPrivacySavedNotice: String get() = values.getValue("avatarPrivacySavedNotice")
 
     // Chat UX & Customization (Batch 3)
@@ -762,19 +763,19 @@ val EnStrings = AppStrings(mapOf(
     "changePhotoBtn" to "Change Photo",
     "dropIdLabel" to "Drop ID",
     "fingerprintLabel" to "PGP Fingerprint",
-    "myQrButton" to "My Contact QR",
-    "scanQrButton" to "Scan Contact QR",
+    "myQrButton" to "My QR",
+    "scanQrButton" to "Scan QR",
     "copyPublicKeyButton" to "Copy Public Key",
-    "panicWipeButton" to "PANIC WIPE",
+    "panicWipeButton" to "Panic Wipe",
     "panicWipeConfirmTitle" to "Execute Panic Wipe?",
-    "panicWipeConfirmBody" to "This immediately erases all cryptographic keys, contacts, groups, and RAM messages.",
+    "panicWipeConfirmBody" to "This immediately erases all cryptographic keys, contacts, groups, and RAM messages. This cannot be undone without an exported backup.",
 
     "lockScreenHeader" to "GHOSTKEY LOCKED",
     "lockScreenSubtitle" to "Enter your PIN to unlock your session",
     "invalidPinError" to "Incorrect PIN. Try again.",
     "deviceLockFallback" to "Use Device Lock",
 
-    "quickPairAction" to "Quick Pair (5m Link)",
+    "quickPairAction" to "Quick Pair",
     "quickPairTitle" to "Quick Pair (5-Minute Link)",
     "quickPairTabCreate" to "Share Link",
     "quickPairTabRedeem" to "Enter Code",
@@ -1110,7 +1111,7 @@ val EnStrings = AppStrings(mapOf(
     "scheduleDetectedPrefix" to "Schedule for",
 
     "avatarPrivacyTitle" to "Profile Photo Privacy",
-    "avatarPrivacySubtitle" to "Control which verified contacts can see your photo",
+    "avatarPrivacySubtitle" to "Choose which verified contacts see your photo",
     "avatarPrivacyUnverifiedNote" to "Unverified contacts are always blocked from seeing your profile photo automatically.",
     "avatarPrivacyAllVerified" to "All Verified Contacts",
     "avatarPrivacyAllowList" to "Only Selected Verified Contacts",
@@ -1118,6 +1119,7 @@ val EnStrings = AppStrings(mapOf(
     "avatarPrivacyNobody" to "Nobody",
     "avatarPrivacyNoVerifiedHint" to "No verified contacts yet. Verify a contact's safety number first.",
     "avatarPrivacySelectedSuffix" to "selected",
+    "avatarPrivacySelectedContactsLabel" to "Verified Contacts",
     "avatarPrivacySavedNotice" to "Profile photo privacy updated",
 
     "quickReactionsTitle" to "Quick Reactions",
@@ -1352,19 +1354,19 @@ val ArStrings = AppStrings(mapOf(
     "changePhotoBtn" to "تغيير الصورة",
     "dropIdLabel" to "معرّف الاستقبال (Drop ID)",
     "fingerprintLabel" to "بصمة المفتاح (Fingerprint)",
-    "myQrButton" to "كود QR الخاص بي",
-    "scanQrButton" to "مسح كود QR لصاحبك",
+    "myQrButton" to "كود QR الخاص",
+    "scanQrButton" to "مسح كود QR",
     "copyPublicKeyButton" to "نسخ المفتاح العام",
-    "panicWipeButton" to "تدمير فوري (PANIC WIPE)",
+    "panicWipeButton" to "تدمير فوري",
     "panicWipeConfirmTitle" to "تنفيذ التدمير الفوري؟",
-    "panicWipeConfirmBody" to "سيتم مسح جميع مفاتيح التشفير وجهات الاتصال والمجموعات والرسائل من الذاكرة فوراً.",
+    "panicWipeConfirmBody" to "سيتم مسح جميع مفاتيح التشفير وجهات الاتصال والمجموعات والرسائل من الذاكرة فوراً. لا يمكن التراجع عن هذا الإجراء دون نسخة احتياطية.",
 
     "lockScreenHeader" to "التطبيق مقفول",
     "lockScreenSubtitle" to "أدخل رمز القفل لفتح جلستك المشفرة",
     "invalidPinError" to "الرمز غير صحيح. حاول مرة أخرى.",
     "deviceLockFallback" to "استخدام قفل الجهاز",
 
-    "quickPairAction" to "ربط سريع (رابط 5د)",
+    "quickPairAction" to "ربط سريع",
     "quickPairTitle" to "ربط سريع (رابط / كود 5 دقائق)",
     "quickPairTabCreate" to "إنشاء رابط",
     "quickPairTabRedeem" to "إدخال كود / رابط",
@@ -1700,7 +1702,7 @@ val ArStrings = AppStrings(mapOf(
     "scheduleDetectedPrefix" to "جدولة في",
 
     "avatarPrivacyTitle" to "خصوصية صورة الملف الشخصي",
-    "avatarPrivacySubtitle" to "تحكم في جهات الاتصال الموثقة التي ترى صورتك",
+    "avatarPrivacySubtitle" to "تحكم في الموثقين الذين يرون صورتك",
     "avatarPrivacyUnverifiedNote" to "جهات الاتصال غير الموثقة محجوبة تلقائياً عن رؤية صورتك في جميع الأوضاع.",
     "avatarPrivacyAllVerified" to "جميع الموثقين",
     "avatarPrivacyAllowList" to "جهات اتصال موثقة محددة فقط",
@@ -1708,6 +1710,7 @@ val ArStrings = AppStrings(mapOf(
     "avatarPrivacyNobody" to "لا أحد",
     "avatarPrivacyNoVerifiedHint" to "لا توجد جهات اتصال موثقة بعد. وثّق رقم الأمان أولاً.",
     "avatarPrivacySelectedSuffix" to "محدد",
+    "avatarPrivacySelectedContactsLabel" to "جهات الاتصال الموثقة",
     "avatarPrivacySavedNotice" to "تم تحديث خصوصية صورة الملف الشخصي",
 
     "quickReactionsTitle" to "التفاعلات السريعة",

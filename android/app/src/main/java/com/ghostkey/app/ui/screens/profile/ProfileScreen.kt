@@ -74,7 +74,10 @@ fun ProfileScreen(
     onShowMyQr: () -> Unit,
     onQuickPair: () -> Unit,
     onPairContactQr: () -> Unit,
-    onEmergencyPanic: () -> Unit
+    onEmergencyPanic: () -> Unit,
+    initialIsEditingName: Boolean = false,
+    initialShowAvatarPrivacySheet: Boolean = false,
+    initialShowPanicConfirm: Boolean = false
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -83,11 +86,11 @@ fun ProfileScreen(
     val panicInteraction = remember { MutableInteractionSource() }
 
     var editingAlias by remember(userAlias) { mutableStateOf(userAlias) }
-    var isEditingName by remember { mutableStateOf(false) }
-    var showPanicConfirm by remember { mutableStateOf(false) }
+    var isEditingName by remember { mutableStateOf(initialIsEditingName) }
+    var showPanicConfirm by remember { mutableStateOf(initialShowPanicConfirm) }
     var showAvatarSheet by remember { mutableStateOf(false) }
     var showAvatarViewer by remember { mutableStateOf(false) }
-    var showAvatarPrivacySheet by remember { mutableStateOf(false) }
+    var showAvatarPrivacySheet by remember { mutableStateOf(initialShowAvatarPrivacySheet) }
     var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(
@@ -99,17 +102,20 @@ fun ProfileScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-    val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
+            .navigationBarsPadding()
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
             .statusBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = navBottomPad + 124.dp),
+            .padding(bottom = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -132,7 +138,11 @@ fun ProfileScreen(
             color = palette.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+                .border(
+                    0.85.dp,
+                    if (palette.isDark) palette.divider.copy(alpha = 0.75f) else palette.divider,
+                    RoundedCornerShape(22.dp)
+                )
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
@@ -151,13 +161,20 @@ fun ProfileScreen(
                             }
                         }
                 ) {
-                    AvatarView(
-                        title = userAlias.ifBlank { strings.appName },
-                        seed = myPgpKeys?.dropId ?: userAlias,
-                        avatarBase64 = myAvatarBase64,
-                        isVerifiedRing = true,
-                        size = 94.dp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .border(2.dp, palette.accent.copy(alpha = 0.32f), CircleShape)
+                            .padding(2.dp)
+                    ) {
+                        AvatarView(
+                            title = userAlias.ifBlank { strings.appName },
+                            seed = myPgpKeys?.dropId ?: userAlias,
+                            avatarBase64 = myAvatarBase64,
+                            isVerifiedRing = false,
+                            size = 90.dp
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .size(30.dp)
@@ -193,33 +210,50 @@ fun ProfileScreen(
                     if (editing) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(0.92f)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(
                                 value = editingAlias,
                                 onValueChange = { editingAlias = it },
+                                placeholder = {
+                                    Text(
+                                        text = strings.displayNameLabel,
+                                        color = palette.textTertiary
+                                    )
+                                },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = palette.accent,
-                                    unfocusedBorderColor = palette.divider,
+                                    unfocusedBorderColor = palette.accent,
                                     focusedContainerColor = palette.surfaceVariant,
                                     unfocusedContainerColor = palette.surfaceVariant,
                                     focusedTextColor = palette.textPrimary,
                                     unfocusedTextColor = palette.textPrimary
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(1.5.dp, palette.accent, RoundedCornerShape(14.dp))
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
                             IconButton(
                                 onClick = {
                                     haptics.tick()
                                     editingAlias = userAlias
                                     isEditingName = false
                                 },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.surfaceVariant)
+                                    .border(1.dp, palette.divider, CircleShape)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = strings.cancelBtn, tint = palette.textSecondary)
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = strings.cancelBtn,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                             IconButton(
                                 onClick = {
@@ -233,11 +267,16 @@ fun ProfileScreen(
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .background(palette.accent)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = strings.saveBtn, tint = palette.accentText)
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = strings.saveBtn,
+                                    tint = palette.accentText,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     } else {
@@ -272,7 +311,9 @@ fun ProfileScreen(
 
                 // 3-Button Quick Action Bar directly under profile identity
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ProfileQuickActionTile(
@@ -280,21 +321,27 @@ fun ProfileScreen(
                         label = strings.myQrButton,
                         tint = palette.accent,
                         onClick = { haptics.tap(); onShowMyQr() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     ProfileQuickActionTile(
                         icon = AppIcons.Handshake,
                         label = strings.quickPairAction,
                         tint = palette.accent,
                         onClick = { haptics.tap(); onQuickPair() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                     ProfileQuickActionTile(
                         icon = AppIcons.QrCodeScanner,
                         label = strings.scanQrButton,
                         tint = palette.connected,
                         onClick = { haptics.tap(); onPairContactQr() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
                 }
             }
@@ -302,8 +349,18 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        val formattedFingerprint = remember(myPgpKeys?.fingerprint) {
+            val raw = myPgpKeys?.fingerprint ?: return@remember "—"
+            val chunks = raw.replace(Regex("\\s+"), "").uppercase().chunked(4)
+            when {
+                chunks.size == 10 -> "${chunks.take(5).joinToString(" ")}\n${chunks.drop(5).joinToString(" ")}"
+                chunks.size == 8 -> "${chunks.take(4).joinToString(" ")}\n${chunks.drop(4).joinToString(" ")}"
+                else -> chunks.joinToString(" ")
+            }
+        }
+
         SettingsSectionCard(
-            title = if (GhostTheme.isRtl) strings.cryptoIdentityGroup else strings.cryptoIdentityGroup.uppercase()
+            title = strings.cryptoIdentityGroup
         ) {
             CryptographicIdRow(
                 label = strings.dropIdLabel,
@@ -319,7 +376,7 @@ fun ProfileScreen(
 
             CryptographicIdRow(
                 label = strings.fingerprintLabel,
-                value = myPgpKeys?.fingerprint?.chunked(4)?.joinToString(" ") ?: "—",
+                value = formattedFingerprint,
                 maxLines = 2,
                 onClick = {
                     haptics.confirm()
@@ -352,7 +409,15 @@ fun ProfileScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(22.dp))
+
+        HorizontalDivider(
+            thickness = 0.6.dp,
+            color = palette.divider.copy(alpha = 0.55f),
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         Button(
             onClick = {
@@ -368,11 +433,18 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
+                .border(1.dp, palette.error.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                 .pressBounce(panicInteraction, pressedScale = 0.96f)
         ) {
             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(strings.panicWipeButton, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(
+                text = strings.panicWipeButton,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 
@@ -502,10 +574,15 @@ private fun ProfileQuickActionTile(
             .pressBounce(interaction, pressedScale = 0.94f)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.surfaceVariant.copy(alpha = 0.7f))
+            .border(
+                0.75.dp,
+                palette.divider.copy(alpha = if (palette.isDark) 0.6f else 0.9f),
+                RoundedCornerShape(14.dp)
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
     ) {
         Box(
             modifier = Modifier
