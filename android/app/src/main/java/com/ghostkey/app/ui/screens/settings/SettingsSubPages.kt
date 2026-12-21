@@ -115,7 +115,7 @@ internal fun SettingsSubPageScaffold(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
-                .padding(bottom = navBottomPad + 48.dp),
+                .padding(bottom = navBottomPad + 64.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content
         )

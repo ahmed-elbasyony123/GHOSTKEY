@@ -590,7 +590,11 @@ private fun SettingsHubPage(
                 .replaceFirst(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://"), "")
                 .substringBefore("/")
             val shortHost = if (cleanHost.length > 22) {
-                "${cleanHost.take(10)}…${cleanHost.takeLast(6)}"
+                if (cleanHost.endsWith(".onion", ignoreCase = true)) {
+                    "${cleanHost.take(10)}…onion"
+                } else {
+                    "${cleanHost.take(10)}…${cleanHost.takeLast(6)}"
+                }
             } else {
                 cleanHost
             }

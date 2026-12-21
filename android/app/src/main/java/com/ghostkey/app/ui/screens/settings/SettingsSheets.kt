@@ -434,6 +434,16 @@ internal fun BackupExportSheet(
                     label = { Text(if (isRtl) "تأكيد كلمة مرور النسخة" else "Confirm Passphrase") },
                     visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                            Icon(
+                                imageVector = if (showPassphrase) AppIcons.VisibilityOff else AppIcons.Visibility,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
                     isError = hasMismatch,
                     supportingText = if (hasMismatch) {
                         {
@@ -480,6 +490,15 @@ internal fun BackupExportSheet(
                 PrimaryActionButton(
                     text = strings.encryptBtn,
                     enabled = canExport,
+                    modifier = if (!canExport && palette.isDark) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    } else {
+                        Modifier
+                    },
                     onClick = {
                         if (passphrase.length < 6) {
                             haptics.reject()
