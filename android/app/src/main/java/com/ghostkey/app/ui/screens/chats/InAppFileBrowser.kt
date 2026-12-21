@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,10 +55,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -75,6 +78,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -145,7 +149,9 @@ internal fun InAppFileBrowser(
     onToggleSelectUri: (Uri) -> Unit,
     onSwitchToGallery: () -> Unit,
     onOpenSystemPicker: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    previewRecentFiles: List<BrowsableFileItem>? = null,
+    previewHasAllFilesAccess: Boolean? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -159,7 +165,7 @@ internal fun InAppFileBrowser(
     var activeFilter by remember { mutableStateOf(FileTypeFilter.ALL) }
     var searchQuery by remember { mutableStateOf("") }
 
-    var hasAllFilesAccess by remember { mutableStateOf(checkAllFilesAccess()) }
+    var hasAllFilesAccess by remember { mutableStateOf(previewHasAllFilesAccess ?: checkAllFilesAccess()) }
     var hasAudioAccess by remember { mutableStateOf(checkAudioAccess(context)) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
@@ -248,7 +254,7 @@ internal fun InAppFileBrowser(
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                hasAllFilesAccess = checkAllFilesAccess()
+                hasAllFilesAccess = previewHasAllFilesAccess ?: checkAllFilesAccess()
                 hasAudioAccess = checkAudioAccess(context)
                 reloadNonce++
             }
@@ -291,12 +297,13 @@ internal fun InAppFileBrowser(
     }
 
     val recentFiles by produceState<List<BrowsableFileItem>>(
-        initialValue = emptyList(),
+        initialValue = previewRecentFiles ?: emptyList(),
         hasAllFilesAccess,
         hasAudioAccess,
-        reloadNonce
+        reloadNonce,
+        previewRecentFiles
     ) {
-        value = withContext(Dispatchers.IO) {
+        value = previewRecentFiles ?: withContext(Dispatchers.IO) {
             loadRecentDocuments(context, hasAllFilesAccess, hasAudioAccess)
         }
     }
@@ -502,6 +509,11 @@ internal fun InAppFileBrowser(
                                 }
                             }
                         )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = palette.divider.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(start = 72.dp)
+                        )
                     }
                     item(key = "shortcut-app") {
                         FileShortcutRow(
@@ -519,6 +531,11 @@ internal fun InAppFileBrowser(
                                 }
                             }
                         )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = palette.divider.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(start = 72.dp)
+                        )
                     }
                     item(key = "shortcut-gallery") {
                         FileShortcutRow(
@@ -530,6 +547,11 @@ internal fun InAppFileBrowser(
                                 haptics.tap()
                                 onSwitchToGallery()
                             }
+                        )
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = palette.divider.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(start = 72.dp)
                         )
                     }
                     item(key = "shortcut-system") {
@@ -552,13 +574,35 @@ internal fun InAppFileBrowser(
                             .fillMaxWidth()
                             .background(palette.surfaceVariant.copy(alpha = 0.45f))
                     ) {
-                        Text(
-                            text = strings.fileBrowserRecentFiles,
-                            color = palette.accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = strings.fileBrowserRecentFiles,
+                                color = palette.accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (selectedUris.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.accentSoft)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "${selectedUris.size} ${strings.selectedCountSuffix}",
+                                        color = palette.accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                         FileFilterChipsRow(
                             selected = activeFilter,
                             onSelect = { filter ->
@@ -728,12 +772,14 @@ private fun FileSearchBar(
     placeholder: String
 ) {
     val palette = GhostTheme.colors
+    val barBorder = if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider.copy(alpha = 0.85f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(palette.surfaceVariant)
+            .border(1.dp, barBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -801,10 +847,15 @@ private fun FileFilterChipsRow(
     ) {
         items(filters) { (filter, label) ->
             val isSelected = filter == selected
+            val chipBorder = if (isSelected) null else BorderStroke(
+                1.dp,
+                if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider.copy(alpha = 0.85f)
+            )
             Surface(
                 onClick = { onSelect(filter) },
                 shape = RoundedCornerShape(14.dp),
-                color = if (isSelected) palette.accent else palette.surfaceVariant
+                color = if (isSelected) palette.accent else palette.surfaceVariant,
+                border = chipBorder
             ) {
                 Text(
                     text = label,
@@ -942,14 +993,39 @@ private fun FileItemRow(
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.name,
-                color = palette.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            val dotIdx = if (!item.isDirectory) item.name.lastIndexOf('.') else -1
+            val hasExt = dotIdx in 1 until item.name.length - 1 && item.name.length - dotIdx <= 6
+            val baseName = if (hasExt) item.name.substring(0, dotIdx) else item.name
+            val extPart = if (hasExt) item.name.substring(dotIdx) else ""
+            val isRtlName = baseName.any { ch ->
+                val dir = Character.getDirectionality(ch)
+                dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+            }
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (isRtlName) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = baseName,
+                        color = palette.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (extPart.isNotEmpty()) {
+                        Text(
+                            text = "\u2066\u200E$extPart\u200E\u2069",
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
             val detail = when {
                 item.isDirectory -> strings.folderLabel
                 isAudio && audioDurMs > 0 -> {
@@ -960,7 +1036,7 @@ private fun FileItemRow(
                     }
                     "$durLabel · ${formatBytes(item.sizeBytes, strings)}"
                 }
-                else -> "${formatBytes(item.sizeBytes, strings)} · ${formatShortDate(item.modifiedSec)}"
+                else -> "${formatBytes(item.sizeBytes, strings)} · ${formatShortDate(item.modifiedSec, GhostTheme.isRtl)}"
             }
             Text(
                 text = detail,
@@ -1191,7 +1267,18 @@ private fun formatBytes(bytes: Long, strings: com.ghostkey.app.ui.strings.AppStr
     else -> "$bytes ${strings.unitBytes}"
 }
 
-private fun formatShortDate(epochSec: Long): String {
+private fun formatShortDate(epochSec: Long, isRtl: Boolean): String {
     if (epochSec <= 0L) return ""
-    return SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(epochSec * 1000L))
+    val date = Date(epochSec * 1000L)
+    if (!isRtl) {
+        return SimpleDateFormat("MMM d", Locale.US).format(date)
+    }
+    val cal = Calendar.getInstance().apply { time = date }
+    val arMonths = arrayOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+    val month = arMonths[cal.get(Calendar.MONTH).coerceIn(0, 11)]
+    return "$day $month"
 }

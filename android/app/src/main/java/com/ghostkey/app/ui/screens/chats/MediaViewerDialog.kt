@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -341,7 +342,7 @@ fun MediaViewerDialog(
                     }
                     MediaViewerTopBar(
                         title = title,
-                        subtitle = subtitle,
+                        subtitle = if (activeItem is MediaViewerContent.Video) subtitle else null,
                         pageCounter = pageCounter,
                         allowSave = itemAllowSave,
                         onSave = {
@@ -450,15 +451,44 @@ private fun MediaViewerTopBar(
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
+                val dotIdx = title.lastIndexOf('.')
+                val hasExt = dotIdx in 1 until title.length - 1 && title.length - dotIdx <= 6
+                val baseName = if (hasExt) title.substring(0, dotIdx) else title
+                val extPart = if (hasExt) title.substring(dotIdx) else ""
+                val isRtlName = baseName.any { ch ->
+                    val dir = Character.getDirectionality(ch)
+                    dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+                }
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isRtlName) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = baseName,
+                            color = Color.White,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (extPart.isNotEmpty()) {
+                            Text(
+                                text = "\u2066\u200E$extPart\u200E\u2069",
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
@@ -487,7 +517,8 @@ private fun MediaViewerTopBar(
             } else {
                 MaterialSurface(
                     shape = RoundedCornerShape(12.dp),
-                    color = palette.connected.copy(alpha = 0.25f)
+                    color = palette.connected.copy(alpha = 0.25f),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -511,16 +542,19 @@ private fun MediaViewerTopBar(
             }
             if (!pageCounter.isNullOrBlank()) {
                 Spacer(modifier = Modifier.width(6.dp))
-                MaterialSurface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White.copy(alpha = 0.16f)
-                ) {
-                    Text(
-                        text = pageCounter,
-                        color = Color.White,
-                        style = TabularMonoStyle.copy(fontSize = 11.5.sp),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    MaterialSurface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White.copy(alpha = 0.16f),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f))
+                    ) {
+                        Text(
+                            text = "\u2066$pageCounter\u2069",
+                            color = Color.White,
+                            style = TabularMonoStyle.copy(fontSize = 11.5.sp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }

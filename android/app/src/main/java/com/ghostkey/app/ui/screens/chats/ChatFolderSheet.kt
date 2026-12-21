@@ -1,5 +1,6 @@
 package com.ghostkey.app.ui.screens.chats
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,8 +56,10 @@ internal fun ChatFolderEditorSheet(
         onDismiss = onDismiss,
         title = if (existingFolder != null) strings.chatFoldersEditTitle else strings.chatFoldersCreateTitle,
         headerIcon = ExtraIcons.Folder,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
+        val cardBorder = if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -67,15 +71,42 @@ internal fun ChatFolderEditorSheet(
                 placeholder = { Text(strings.chatFoldersNamePlaceholder, color = palette.textTertiary) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider,
+                    focusedContainerColor = palette.background,
+                    unfocusedContainerColor = palette.background,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(
-                text = strings.chatFoldersSelectChatsLabel,
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.chatFoldersSelectChatsLabel,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${selectedChatIds.size} ${strings.selectedCountSuffix}",
+                        color = palette.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
 
             Column(
                 modifier = Modifier
@@ -83,7 +114,7 @@ internal fun ChatFolderEditorSheet(
                     .heightIn(max = 260.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface)
-                    .border(0.75.dp, palette.divider.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .border(0.75.dp, cardBorder, RoundedCornerShape(14.dp))
                     .verticalScroll(rememberScrollState())
                     .padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -156,7 +187,11 @@ internal fun ChatFolderEditorSheet(
                         onDismiss()
                     },
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.error),
+                    border = BorderStroke(1.dp, palette.error.copy(alpha = if (palette.isDark) 0.6f else 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = palette.error.copy(alpha = 0.08f),
+                        contentColor = palette.error
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(ExtraIcons.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -190,12 +225,27 @@ internal fun ManageChatFoldersSheet(
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
 
+    val isRtl = GhostTheme.isRtl
+    fun formatFolderChatCount(count: Int): String = if (isRtl) {
+        when {
+            count == 0 -> "0 محادثات"
+            count == 1 -> "محادثة واحدة"
+            count == 2 -> "محادثتان"
+            count in 3..10 -> "$count محادثات"
+            else -> "$count محادثة"
+        }
+    } else {
+        if (count == 1) "1 chat" else "$count chats"
+    }
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.chatFoldersTitle,
         headerIcon = ExtraIcons.Folder,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
+        val cardBorder = if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -214,12 +264,12 @@ internal fun ManageChatFoldersSheet(
                         .heightIn(max = 280.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(palette.surface)
-                        .border(0.75.dp, palette.divider.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .border(0.75.dp, cardBorder, RoundedCornerShape(14.dp))
                         .verticalScroll(rememberScrollState())
                 ) {
                     folders.forEachIndexed { idx, folder ->
                         if (idx > 0) {
-                            HorizontalDivider(color = palette.divider.copy(alpha = 0.5f), thickness = 0.5.dp)
+                            HorizontalDivider(color = palette.divider.copy(alpha = 0.55f), thickness = 0.6.dp)
                         }
                         Row(
                             modifier = Modifier
@@ -243,7 +293,7 @@ internal fun ManageChatFoldersSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${folder.chatIds.size} ${strings.chatFoldersChatsCountSuffix}",
+                                    text = formatFolderChatCount(folder.chatIds.size),
                                     color = palette.textSecondary,
                                     fontSize = 12.sp
                                 )
@@ -294,7 +344,8 @@ internal fun AddToFolderSheet(
         onDismiss = onDismiss,
         title = strings.chatFoldersAddToFolderAction,
         headerIcon = ExtraIcons.Folder,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),

@@ -1,6 +1,9 @@
 package com.ghostkey.app.ui.screens.share
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +41,8 @@ import com.ghostkey.app.ui.components.AvatarView
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.util.IncomingSharePayload
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class ShareTargetFilter { ALL, CONTACTS, GROUPS }
 
@@ -55,11 +63,35 @@ internal fun ShareTargetScreen(
         selectedGroupIds: Set<String>,
         captionOrText: String,
         allowSave: Boolean
-    ) -> Unit
+    ) -> Unit,
+    initialSelectedContactIds: Set<String> = emptySet(),
+    initialSelectedGroupIds: Set<String> = emptySet()
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
+    val context = LocalContext.current
     val haptics = rememberGhostHaptics()
+    val inputBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+    val inputFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = palette.accent,
+        unfocusedBorderColor = inputBorder,
+        focusedContainerColor = palette.background,
+        unfocusedContainerColor = palette.background,
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary
+    )
+    val previewThumb by produceState<Bitmap?>(initialValue = null, payload.mediaUris) {
+        val firstUri = payload.mediaUris.firstOrNull()
+        value = if (firstUri == null) null else withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(firstUri)?.use { stream ->
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            }.getOrNull()
+        }
+    }
 
     BackHandler(enabled = !isSending) {
         onDismiss()
@@ -67,8 +99,8 @@ internal fun ShareTargetScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(ShareTargetFilter.ALL) }
-    var selectedContactIds by remember { mutableStateOf(emptySet<String>()) }
-    var selectedGroupIds by remember { mutableStateOf(emptySet<String>()) }
+    var selectedContactIds by remember { mutableStateOf(initialSelectedContactIds) }
+    var selectedGroupIds by remember { mutableStateOf(initialSelectedGroupIds) }
     var captionText by remember(payload) { mutableStateOf(payload.text) }
     var allowSave by remember(payload) { mutableStateOf(false) }
 
@@ -203,6 +235,7 @@ internal fun ShareTargetScreen(
                     textDirection = TextDirection.Content
                 ),
                 shape = RoundedCornerShape(14.dp),
+                colors = inputFieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -254,7 +287,7 @@ internal fun ShareTargetScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 8.dp)
+                contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)
             ) {
                 if (showContacts) {
                     item(key = "header_contacts") {
@@ -320,12 +353,25 @@ internal fun ShareTargetScreen(
             }
         }
 
-        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
+        HorizontalDivider(color = palette.divider, thickness = 1.dp)
 
         // Bottom Preview, Protection Toggle, Caption & Send Dock
+        val attachedCountLabel = remember(payload.mediaUris.size, isRtl) {
+            val n = payload.mediaUris.size
+            if (isRtl) {
+                when {
+                    n == 1 -> "عنصر واحد جاهز للتشفير والإرسال"
+                    n == 2 -> "عنصران جاهزان للتشفير والإرسال"
+                    n in 3..10 -> "$n عناصر جاهزة للتشفير والإرسال"
+                    else -> "$n عنصراً جاهزاً للتشفير والإرسال"
+                }
+            } else {
+                if (n == 1) "1 item ready to encrypt & send" else "$n items ready to encrypt & send"
+            }
+        }
         Surface(
-            color = palette.surface,
-            tonalElevation = 2.dp
+            color = if (palette.isDark) palette.surfaceElevated else palette.surface,
+            shadowElevation = if (palette.isDark) 0.dp else 4.dp
         ) {
             Column(
                 modifier = Modifier
@@ -341,63 +387,126 @@ internal fun ShareTargetScreen(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(palette.surfaceVariant)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = if (payload.mediaUris.isNotEmpty()) AppIcons.AttachFile else AppIcons.Chat,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        if (payload.mediaUris.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(palette.accentSoft)
+                                    .border(0.75.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val thumb = previewThumb
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = AppIcons.Image,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                if (payload.mediaUris.size > 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .clip(RoundedCornerShape(topStart = 6.dp))
+                                            .background(palette.accent)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = "×${payload.mediaUris.size}",
+                                            color = Color.White,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Icon(
+                                imageVector = AppIcons.Chat,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                         Text(
                             text = if (payload.mediaUris.isNotEmpty()) {
-                                "${payload.mediaUris.size} ${strings.shareTargetItemsAttachedSuffix}"
+                                attachedCountLabel
                             } else {
                                 strings.shareTargetTextPreviewLabel
                             },
                             color = palette.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 1,
+                            maxLines = 2,
+                            lineHeight = 15.sp,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     if (payload.mediaUris.isNotEmpty()) {
+                        val isRamOnly = !allowSave
+                        val activeGreen = if (palette.isDark) palette.connected else Color(0xFF15803D)
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (allowSave) palette.surfaceVariant else palette.connectedSoft)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isRamOnly) palette.connectedSoft else palette.surfaceVariant)
                                 .border(
                                     1.dp,
-                                    if (allowSave) palette.divider else palette.connected.copy(alpha = 0.4f),
-                                    RoundedCornerShape(10.dp)
+                                    if (isRamOnly) activeGreen.copy(alpha = 0.5f) else palette.divider,
+                                    RoundedCornerShape(12.dp)
                                 )
                                 .clickable(enabled = !isSending) {
                                     haptics.tap()
                                     allowSave = !allowSave
                                 }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                .padding(horizontal = 9.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Lock,
                                 contentDescription = null,
-                                tint = if (allowSave) palette.textSecondary else palette.connected,
+                                tint = if (isRamOnly) activeGreen else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (allowSave) strings.mediaAllowSaveChip else strings.mediaProtectedRamOnlyChip,
-                                color = if (allowSave) palette.textSecondary else palette.connected,
+                                text = if (isRamOnly) strings.mediaProtectedRamOnlyChip else strings.mediaAllowSaveChip,
+                                color = if (isRamOnly) activeGreen else palette.textSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
+                            // Compact visual toggle pill so users immediately recognize interactivity
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 24.dp, height = 14.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isRamOnly) activeGreen else palette.textTertiary.copy(alpha = 0.45f))
+                                    .padding(2.dp),
+                                contentAlignment = if (isRamOnly) Alignment.CenterEnd else Alignment.CenterStart
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
                         }
                     }
                 }
@@ -435,6 +544,7 @@ internal fun ShareTargetScreen(
                             textDirection = TextDirection.Content
                         ),
                         shape = RoundedCornerShape(16.dp),
+                        colors = inputFieldColors,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -517,11 +627,10 @@ private fun ShareFilterChip(
 private fun SectionHeader(title: String) {
     val palette = GhostTheme.colors
     Text(
-        text = title.uppercase(),
-        color = palette.textTertiary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
+        text = title,
+        color = palette.textSecondary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
@@ -540,11 +649,15 @@ private fun RecipientSelectRow(
     onToggle: () -> Unit
 ) {
     val palette = GhostTheme.colors
+    val verifiedTextColor = if (!palette.isDark && isVerified) Color(0xFF15803D) else palette.connected
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onToggle)
-            .background(if (selected) palette.accentSoft.copy(alpha = 0.45f) else Color.Transparent)
+            .background(
+                if (selected) palette.accentSoft.copy(alpha = if (palette.isDark) 0.45f else 0.35f)
+                else Color.Transparent
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -570,7 +683,7 @@ private fun RecipientSelectRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                color = if (isVerified) palette.connected else palette.textSecondary,
+                color = if (isVerified) verifiedTextColor else palette.textSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

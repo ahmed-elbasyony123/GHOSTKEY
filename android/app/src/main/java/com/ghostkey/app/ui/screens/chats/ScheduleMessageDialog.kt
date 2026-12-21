@@ -13,11 +13,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -375,28 +378,55 @@ internal fun ScheduledMessagesSheet(
     val strings = GhostTheme.strings
     val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
-    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val fmt = remember(isRtl) {
+        SimpleDateFormat(if (isRtl) "yyyy/MM/dd · HH:mm" else "MMM d, yyyy · HH:mm", Locale.US)
+    }
+    var expandedIds by remember { mutableStateOf(emptySet<String>()) }
+    val queuedSubtitle = remember(messages.size, isRtl) {
+        val n = messages.size
+        if (isRtl) {
+            when {
+                n == 0 -> "لا توجد رسائل مجدولة"
+                n == 1 -> "رسالة واحدة مجدولة"
+                n == 2 -> "رسالتان مجدولتان"
+                n in 3..10 -> "$n رسائل مجدولة"
+                else -> "$n رسالة مجدولة"
+            }
+        } else {
+            if (n == 1) "1 queued" else "$n queued"
+        }
+    }
+    val cardBorder = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.divider
 
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.scheduleQueueTitle,
+        subtitle = queuedSubtitle,
         headerIcon = AppIcons.Hourglass,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 360.dp)
+                .heightIn(max = 380.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             messages.forEach { item ->
+                val isExpanded = item.id in expandedIds
+                val isLongText = item.text.length > 52
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(palette.surface)
-                        .padding(12.dp),
+                        .border(0.75.dp, cardBorder, RoundedCornerShape(14.dp))
+                        .clickable(enabled = isLongText) {
+                            haptics.tick()
+                            expandedIds = if (isExpanded) expandedIds - item.id else expandedIds + item.id
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -404,31 +434,68 @@ internal fun ScheduledMessagesSheet(
                             text = item.text,
                             color = palette.textPrimary,
                             fontSize = 13.5.sp,
-                            maxLines = 2,
+                            lineHeight = 19.sp,
+                            maxLines = if (isExpanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "\u2066${fmt.format(Date(item.scheduledAtMs))}\u2069",
+                                color = palette.accent,
+                                style = TabularMonoStyle.copy(fontSize = 11.5.sp)
+                            )
+                            if (isLongText) {
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = palette.textTertiary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    TextButton(
+                        onClick = {
+                            haptics.confirm()
+                            onSendNow(item.id)
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
                         Text(
-                            text = fmt.format(Date(item.scheduledAtMs)),
-                            color = palette.accent,
-                            style = TabularMonoStyle.copy(fontSize = 11.5.sp)
+                            text = strings.scheduleSendNowBtn,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
-                    TextButton(onClick = {
-                        haptics.confirm()
-                        onSendNow(item.id)
-                    }) {
-                        Text(strings.scheduleSendNowBtn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    IconButton(onClick = {
-                        haptics.tick()
-                        onCancel(item.id)
-                    }) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(palette.divider.copy(alpha = 0.75f))
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(palette.error.copy(alpha = 0.10f))
+                            .clickable {
+                                haptics.tick()
+                                onCancel(item.id)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = strings.cancelBtn,
                             tint = palette.error,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }

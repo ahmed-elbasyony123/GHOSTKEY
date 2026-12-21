@@ -1,11 +1,10 @@
 package com.ghostkey.app.ui.screens.chats
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,10 +16,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.data.QuickReactionsCodec
+import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.GhostModalSheet
 import com.ghostkey.app.ui.components.PrimaryActionButton
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
@@ -62,33 +63,60 @@ internal fun QuickReactionsEditorSheet(
         haptics.tap()
     }
 
+    val isRtl = GhostTheme.isRtl
+    val cardBorder = if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider
+    val inputBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.quickReactionsTitle,
-        subtitle = strings.quickReactionsSubtitle
+        subtitle = strings.quickReactionsSubtitle,
+        headerIcon = AppIcons.Chat,
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = strings.quickReactionsHint,
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-            )
-
-            // Active quick reactions row
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = strings.quickReactionsHint,
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "\u2066${selected.size} / ${QuickReactionsCodec.MAX_QUICK_REACTIONS}\u2069",
+                        color = palette.accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            // Active quick reactions wrapping grid (all active emojis visible with zero clipping)
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.surface)
-                    .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                    .horizontalScroll(rememberScrollState())
+                    .border(0.85.dp, cardBorder, RoundedCornerShape(16.dp))
                     .padding(horizontal = 10.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 selected.forEach { emoji ->
                     val canRemove = selected.size > QuickReactionsCodec.MIN_QUICK_REACTIONS
@@ -109,7 +137,7 @@ internal fun QuickReactionsEditorSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(text = emoji, fontSize = 20.sp)
+                            Text(text = emoji, fontSize = 19.sp)
                             if (canRemove) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -144,12 +172,26 @@ internal fun QuickReactionsEditorSheet(
                     placeholder = { Text(strings.quickReactionsCustomPlaceholder, fontSize = 13.sp, color = palette.textTertiary) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = inputBorder,
+                        focusedContainerColor = palette.background,
+                        unfocusedContainerColor = palette.background,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    ),
                     modifier = Modifier.weight(1f)
                 )
                 FilledTonalButton(
                     onClick = { addEmoji(customInput) },
                     enabled = customInput.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = palette.accentSoft,
+                        contentColor = palette.accent,
+                        disabledContainerColor = palette.surfaceVariant,
+                        disabledContentColor = palette.textPrimary.copy(alpha = 0.58f)
+                    ),
                     modifier = Modifier.heightIn(min = 50.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -164,6 +206,7 @@ internal fun QuickReactionsEditorSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.surface)
+                    .border(0.85.dp, cardBorder, RoundedCornerShape(16.dp))
                     .padding(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -209,6 +252,11 @@ internal fun QuickReactionsEditorSheet(
                         onDismiss()
                     },
                     shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, inputBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = palette.surfaceVariant.copy(alpha = if (palette.isDark) 0.4f else 0.55f),
+                        contentColor = palette.textPrimary
+                    ),
                     modifier = Modifier.heightIn(min = 52.dp)
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
