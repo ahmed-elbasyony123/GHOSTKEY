@@ -70,6 +70,36 @@ function parseReleaseNotes(rawBody: unknown): { summary?: string; changelogUrl?:
   return { summary, changelogUrl };
 }
 
+const WEB_BUNDLE_PATH_REGEX = /[\u2066\u2069]*((?:server\/)?dist-web\/sri-manifest\.json|server\/relay-checksums\.json)[\u2066\u2069]*/g;
+
+function renderWebBundleDesc(text: string): React.ReactNode {
+  const parts: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  WEB_BUNDLE_PATH_REGEX.lastIndex = 0;
+  while ((match = WEB_BUNDLE_PATH_REGEX.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[1];
+    parts.push(
+      <code
+        key={`${match.index}-${token}`}
+        dir="ltr"
+        style={{ unicodeBidi: "isolate" }}
+        className="px-1.5 py-0.5 rounded bg-bg border border-border font-mono text-[11px] text-text"
+      >
+        {token}
+      </code>
+    );
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+  return parts;
+}
+
 const BUILD_COMMANDS = `git clone https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 cd GHOSTKEY/android
 ./gradlew assembleRelease`;
@@ -494,7 +524,7 @@ export default function DownloadPage() {
                 {t.downloadPage.webBundleCard.title}
               </h2>
               <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                {t.downloadPage.webBundleCard.desc}
+                {renderWebBundleDesc(t.downloadPage.webBundleCard.desc)}
               </p>
             </div>
 

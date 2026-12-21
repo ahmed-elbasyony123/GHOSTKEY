@@ -194,14 +194,15 @@ internal fun InAppDocumentViewerOverlay(
             }
             Column(modifier = Modifier.weight(1f)) {
                 val displayTitle = remember(document.filename, strings.attachmentFallbackLabel) {
-                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 22)
+                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 40)
                 }
                 Text(
                     text = displayTitle,
                     color = palette.textPrimary,
                     fontSize = 15.5.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(

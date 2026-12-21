@@ -24,6 +24,7 @@ import { useSite } from "@/components/providers/SiteProvider";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
 import { CipherScrambleText, RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { AppShowcase } from "@/components/showcase/AppShowcase";
+import { BidiText } from "@/components/BidiText";
 import { GITHUB_REPO_URL } from "@/lib/i18n";
 
 const CORE_FEATURE_IDS = new Set([
@@ -157,7 +158,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-1.5 hover:text-accent transition-colors"
               >
                 <Server className="w-3.5 h-3.5 text-ok" />
-                <span>{t.hero.ctaRelay}</span>
+                <span><BidiText text={t.hero.ctaRelay} /></span>
               </Link>
             </div>
           </motion.div>
@@ -192,7 +193,7 @@ export default function HomePage() {
               <div className={`text-lg sm:text-2xl font-extrabold text-accent ${isAr ? "" : "font-mono"}`}>
                 {stat.value}
               </div>
-              <div className="text-xs font-medium text-muted">{stat.label}</div>
+              <div className="text-xs font-medium text-muted"><BidiText text={stat.label} /></div>
             </RevealBlock>
           ))}
         </div>
@@ -241,7 +242,7 @@ export default function HomePage() {
                   <Icon className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
-                <p className="text-xs sm:text-sm text-muted leading-relaxed">{item.desc}</p>
+                <p className="text-xs sm:text-sm text-muted leading-relaxed"><BidiText text={item.desc} /></p>
               </SpotlightCard>
             );
           })}

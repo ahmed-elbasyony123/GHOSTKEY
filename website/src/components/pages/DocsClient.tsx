@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
+import { BidiText } from "@/components/BidiText";
 import { RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 
 export default function DocsPage() {
@@ -58,7 +59,7 @@ export default function DocsPage() {
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-text">{t.docsPage.title}</h1>
           <p className="text-sm sm:text-base text-muted leading-relaxed max-w-2xl">
-            {t.docsPage.sub}
+            <BidiText text={t.docsPage.sub} />
           </p>
         </RevealBlock>
 
@@ -93,7 +94,7 @@ export default function DocsPage() {
                 {t.docsPage.selfHostTitle}
               </h2>
               <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                {t.docsPage.selfHostSub}
+                <BidiText text={t.docsPage.selfHostSub} />
               </p>
             </div>
             <Link
