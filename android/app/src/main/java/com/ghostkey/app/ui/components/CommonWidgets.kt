@@ -630,7 +630,7 @@ fun GhostDialogCard(
                                     onDismiss()
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, palette.divider),
+                                border = BorderStroke(1.dp, palette.textSecondary.copy(alpha = 0.36f)),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = palette.surfaceVariant.copy(alpha = 0.5f),
                                     contentColor = palette.textPrimary

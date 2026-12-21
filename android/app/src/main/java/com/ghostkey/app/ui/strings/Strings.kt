@@ -1111,7 +1111,7 @@ val EnStrings = AppStrings(mapOf(
     "scheduleDetectedPrefix" to "Schedule for",
 
     "avatarPrivacyTitle" to "Profile Photo Privacy",
-    "avatarPrivacySubtitle" to "Choose which verified contacts see your photo",
+    "avatarPrivacySubtitle" to "Choose who sees your photo",
     "avatarPrivacyUnverifiedNote" to "Unverified contacts are always blocked from seeing your profile photo automatically.",
     "avatarPrivacyAllVerified" to "All Verified Contacts",
     "avatarPrivacyAllowList" to "Only Selected Verified Contacts",
@@ -1354,7 +1354,7 @@ val ArStrings = AppStrings(mapOf(
     "changePhotoBtn" to "تغيير الصورة",
     "dropIdLabel" to "معرّف الاستقبال (Drop ID)",
     "fingerprintLabel" to "بصمة المفتاح (Fingerprint)",
-    "myQrButton" to "كود QR الخاص",
+    "myQrButton" to "رمزي (QR)",
     "scanQrButton" to "مسح كود QR",
     "copyPublicKeyButton" to "نسخ المفتاح العام",
     "panicWipeButton" to "تدمير فوري",

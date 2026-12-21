@@ -409,7 +409,7 @@ fun ProfileScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
         HorizontalDivider(
             thickness = 0.6.dp,
@@ -417,7 +417,7 @@ fun ProfileScreen(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         Button(
             onClick = {
