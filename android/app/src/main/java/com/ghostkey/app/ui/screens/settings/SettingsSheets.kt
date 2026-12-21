@@ -2,22 +2,26 @@ package com.ghostkey.app.ui.screens.settings
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -373,17 +377,33 @@ internal fun BackupExportSheet(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val haptics = rememberGhostHaptics()
     var passphrase by remember { mutableStateOf("") }
+    var confirmPassphrase by remember { mutableStateOf("") }
+    var showPassphrase by remember { mutableStateOf(false) }
     var exportedJson by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val hasMismatch = confirmPassphrase.isNotEmpty() && passphrase != confirmPassphrase
+    val canExport = passphrase.isNotEmpty() && confirmPassphrase.isNotEmpty() && passphrase == confirmPassphrase
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = palette.accent,
+        unfocusedBorderColor = if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.textSecondary.copy(alpha = 0.42f),
+        focusedContainerColor = palette.background,
+        unfocusedContainerColor = palette.background,
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        errorBorderColor = palette.error
+    )
 
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.exportBackupTitle,
         subtitle = strings.exportBackupSubtitle,
         headerIcon = ExtraIcons.Upload,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (exportedJson == null) {
@@ -391,15 +411,75 @@ internal fun BackupExportSheet(
                     value = passphrase,
                     onValueChange = { passphrase = it; error = null },
                     label = { Text(strings.backupPassphraseLabel) },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                            Icon(
+                                imageVector = if (showPassphrase) AppIcons.VisibilityOff else AppIcons.Visibility,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = confirmPassphrase,
+                    onValueChange = { confirmPassphrase = it; error = null },
+                    label = { Text(if (isRtl) "تأكيد كلمة مرور النسخة" else "Confirm Passphrase") },
+                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
+                    isError = hasMismatch,
+                    supportingText = if (hasMismatch) {
+                        {
+                            Text(
+                                text = if (isRtl) "كلمتا المرور غير متطابقتين" else "Passphrases do not match",
+                                color = palette.error,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.connectingSoft)
+                        .border(0.75.dp, palette.connecting.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = palette.connecting,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (isRtl) {
+                            "في حال فقدان كلمة المرور لا يمكن استرجاع النسخة الاحتياطية."
+                        } else {
+                            "Lost passphrases cannot be recovered — store it safely."
+                        },
+                        color = palette.textSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                }
                 if (error != null) Text(error!!, color = palette.error, fontSize = 12.sp)
                 PrimaryActionButton(
                     text = strings.encryptBtn,
+                    enabled = canExport,
                     onClick = {
                         if (passphrase.length < 6) {
                             haptics.reject()

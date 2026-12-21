@@ -151,13 +151,20 @@ fun SettingsScreen(
     onToggleBleMesh: (Boolean) -> Unit,
     onToggleWifiDirect: (Boolean) -> Unit,
     onOpenOfflineShare: () -> Unit,
-    onSubPageActiveChange: (Boolean) -> Unit = {}
+    onSubPageActiveChange: (Boolean) -> Unit = {},
+    initialPageName: String? = null,
+    initialShowBackupExportSheet: Boolean = false
 ) {
     val strings = GhostTheme.strings
     val context = LocalContext.current
     val slideSign = rtlSlideSign()
 
-    var activePage by rememberSaveable { mutableStateOf(SettingsPage.HUB) }
+    var activePage by rememberSaveable {
+        mutableStateOf(
+            initialPageName?.let { runCatching { SettingsPage.valueOf(it) }.getOrNull() }
+                ?: SettingsPage.HUB
+        )
+    }
 
     LaunchedEffect(activePage) {
         onSubPageActiveChange(activePage != SettingsPage.HUB)
@@ -193,7 +200,7 @@ fun SettingsScreen(
 
     var showAppPinSheet by remember { mutableStateOf(false) }
     var showDuressPinSheet by remember { mutableStateOf(false) }
-    var showExportBackupSheet by remember { mutableStateOf(false) }
+    var showExportBackupSheet by remember { mutableStateOf(initialShowBackupExportSheet) }
     var showImportBackupSheet by remember { mutableStateOf(false) }
     var showStealthSheet by remember { mutableStateOf(false) }
     var showRelayTrustSheet by remember { mutableStateOf(false) }
@@ -395,6 +402,7 @@ fun SettingsScreen(
                     myPgpKeys = myPgpKeys,
                     onBack = { activePage = SettingsPage.HUB },
                     onCopyKey = onCopyKey,
+                    onCopyText = onCopyText,
                     onOpenExportBackup = { showExportBackupSheet = true },
                     onOpenImportBackup = { showImportBackupSheet = true },
                     onGenerateNewKey = onGenerateNewKey
@@ -579,11 +587,10 @@ private fun SettingsHubPage(
             strings.settingsSummaryNotConfigured
         } else {
             val cleanHost = relayUrl
-                .removePrefix("https://")
-                .removePrefix("http://")
+                .replaceFirst(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://"), "")
                 .substringBefore("/")
-            val shortHost = if (cleanHost.length > 26) {
-                "${cleanHost.take(14)}...${cleanHost.takeLast(8)}"
+            val shortHost = if (cleanHost.length > 22) {
+                "${cleanHost.take(10)}…${cleanHost.takeLast(6)}"
             } else {
                 cleanHost
             }
@@ -604,12 +611,14 @@ private fun SettingsHubPage(
         }.ifEmpty { listOf(strings.flagSecureActiveValue) }.joinToString(" · ")
     }
 
+    val isRtl = GhostTheme.isRtl
     val meshSummary = remember(
         offlineBleMeshEnabled,
         offlineWifiDirectEnabled,
         lanPeersCount,
         blePeersCount,
         wifiDirectPeersCount,
+        isRtl,
         strings
     ) {
         val totalPeers = lanPeersCount + blePeersCount + wifiDirectPeersCount
@@ -619,26 +628,37 @@ private fun SettingsHubPage(
             if (offlineWifiDirectEnabled) add("Wi-Fi P2P")
         }
         val base = activeLabels.joinToString(" · ")
-        if (totalPeers > 0) "$base ($totalPeers ${strings.meshPeersShort})" else base
+        if (totalPeers > 0) {
+            if (isRtl) {
+                "\u2066$base\u2069 · $totalPeers ${strings.meshPeersShort}"
+            } else {
+                val unit = if (totalPeers == 1) "peer" else strings.meshPeersShort
+                "$base · $totalPeers $unit"
+            }
+        } else {
+            base
+        }
     }
 
     val cryptoSummary = remember(myPgpKeys, strings) {
         val fp = myPgpKeys?.fingerprint
         if (!fp.isNullOrBlank()) {
-            "Ed25519 · ${fp.take(8).uppercase()}"
+            val clean = fp.replace(Regex("\\s+"), "").uppercase()
+            val preview = clean.take(8).chunked(4).joinToString(" ")
+            "Ed25519 · $preview"
         } else {
             strings.openPgpProtocolTag
         }
     }
 
-    val appearanceSummary = remember(language, themeMode, keepAlive, strings) {
+    val appearanceSummary = remember(language, themeMode, strings) {
         val langLabel = if (language == AppLanguage.AR) "العربية" else "English"
         val themeLabel = when (themeMode) {
             AppThemeMode.LIGHT -> strings.themeLight
             AppThemeMode.DARK -> strings.themeDark
             AppThemeMode.SYSTEM -> strings.themeSystem
         }
-        if (keepAlive) "$langLabel · $themeLabel · ${strings.settingsSummaryActive}" else "$langLabel · $themeLabel"
+        "$langLabel · $themeLabel"
     }
 
     Column(
@@ -678,6 +698,11 @@ private fun SettingsHubPage(
 
         // Live Tor & Security Health Summary Banner
         val statusColor = relayStatus.statusColor(palette)
+        val bannerBorder = if (palette.isDark) {
+            palette.divider.copy(alpha = 0.7f)
+        } else {
+            palette.textSecondary.copy(alpha = 0.24f)
+        }
         Surface(
             onClick = {
                 haptics.tap()
@@ -687,7 +712,7 @@ private fun SettingsHubPage(
             color = palette.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                .border(0.75.dp, bannerBorder, RoundedCornerShape(18.dp))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

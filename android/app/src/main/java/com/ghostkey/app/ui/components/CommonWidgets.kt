@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -172,8 +173,9 @@ fun <T> SegmentedPillToggle(
                     .width(segmentWidth)
                     .fillMaxHeight(),
                 shape = RoundedCornerShape(18.dp),
-                color = palette.surfaceElevated,
-                shadowElevation = 2.dp
+                color = if (palette.isDark) palette.accentSoft else palette.surfaceElevated,
+                border = if (palette.isDark) BorderStroke(1.dp, palette.accent) else null,
+                shadowElevation = if (palette.isDark) 0.dp else 2.dp
             ) {}
 
             Row(
@@ -242,25 +244,34 @@ fun <T> SegmentedPillToggle(
 fun SettingsSectionCard(
     title: String,
     modifier: Modifier = Modifier,
+    borderColor: Color? = null,
+    containerColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = GhostTheme.colors
     val isRtl = GhostTheme.isRtl
+    val resolvedBorder = borderColor ?: if (palette.isDark) {
+        palette.divider.copy(alpha = 0.7f)
+    } else {
+        palette.textSecondary.copy(alpha = 0.24f)
+    }
     Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = palette.textSecondary,
-            letterSpacing = if (isRtl) 0.sp else 0.6.sp,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        )
+        if (title.isNotBlank()) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textSecondary,
+                letterSpacing = if (isRtl) 0.sp else 0.6.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
         Surface(
             shape = RoundedCornerShape(GhostRadii.md),
-            color = palette.surface,
+            color = containerColor ?: palette.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(0.75.dp, palette.divider.copy(alpha = 0.7f), RoundedCornerShape(GhostRadii.md))
+                .border(0.75.dp, resolvedBorder, RoundedCornerShape(GhostRadii.md))
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 content()
@@ -339,7 +350,7 @@ fun SettingsToggleRow(
             checked = checked,
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.accentText,
+                checkedThumbColor = Color.White,
                 checkedTrackColor = palette.accent,
                 uncheckedThumbColor = palette.textSecondary,
                 uncheckedTrackColor = palette.surfaceVariant
@@ -411,9 +422,10 @@ fun SettingsActionRow(
 
 @Composable
 fun SettingsDivider() {
+    val palette = GhostTheme.colors
     HorizontalDivider(
-        thickness = 0.5.dp,
-        color = GhostTheme.colors.divider.copy(alpha = 0.45f),
+        thickness = 0.6.dp,
+        color = if (palette.isDark) palette.divider.copy(alpha = 0.55f) else palette.divider.copy(alpha = 0.75f),
         modifier = Modifier.padding(start = 48.dp, top = 2.dp, bottom = 2.dp)
     )
 }

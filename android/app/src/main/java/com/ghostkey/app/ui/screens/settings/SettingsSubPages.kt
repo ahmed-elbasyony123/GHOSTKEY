@@ -115,7 +115,7 @@ internal fun SettingsSubPageScaffold(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
-                .padding(bottom = navBottomPad + 28.dp),
+                .padding(bottom = navBottomPad + 48.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content
         )
@@ -171,34 +171,72 @@ internal fun NetworkSettingsPage(
         onBack = onBack
     ) {
         // Card 1: Relay Endpoints & Quick Import
+        val isRtl = GhostTheme.isRtl
         SettingsSectionCard(title = strings.settingsNetworkEndpointsGroup) {
             Spacer(modifier = Modifier.height(4.dp))
-            FilledTonalButton(
-                onClick = {
-                    haptics.tap()
-                    onOpenImportRelay()
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = palette.accentSoft,
-                    contentColor = palette.accent
-                ),
-                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = AppIcons.QrCodeScanner,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = strings.importRelayBtn,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                FilledTonalButton(
+                    onClick = {
+                        haptics.tap()
+                        onOpenImportRelay()
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = palette.accentSoft,
+                        contentColor = palette.accent
+                    ),
+                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .heightIn(min = 46.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isRtl) "استيراد QR / رابط" else "Import QR / Link",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.tap()
+                        onReconnectNow()
+                    },
+                    enabled = hasValidRelay,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = palette.accent,
+                        disabledContentColor = palette.textTertiary
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasValidRelay) palette.accent.copy(alpha = 0.45f) else palette.divider
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(0.65f)
+                        .heightIn(min = 46.dp)
+                ) {
+                    Text(
+                        text = if (isRtl) "اختبار" else "Test",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
@@ -506,7 +544,7 @@ internal fun PrivacySettingsPage(
         // Card 2: Messaging Privacy
         SettingsSectionCard(title = strings.settingsMessagingPrivacyGroup) {
             SettingsToggleRow(
-                icon = AppIcons.Handshake,
+                icon = AppIcons.PersonAdd,
                 title = strings.allowContactRequestsTitle,
                 subtitle = strings.allowContactRequestsSubtitle,
                 checked = allowContactRequests,
@@ -578,12 +616,17 @@ internal fun OfflineMeshSettingsPage(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
+    fun formatPeerCount(count: Int): String =
+        if (isRtl) "$count ${strings.meshPeersShort}"
+        else if (count == 1) "1 peer"
+        else "$count ${strings.meshPeersShort}"
 
     SettingsSubPageScaffold(
         title = strings.offlineMeshSection,
         onBack = onBack
     ) {
-        SettingsSectionCard(title = strings.offlineMeshSection) {
+        SettingsSectionCard(title = if (isRtl) "وسائل الاتصال القريبة" else "Nearby Transports") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -592,20 +635,23 @@ internal fun OfflineMeshSettingsPage(
             ) {
                 MeshStatusPill(
                     label = "LAN",
-                    detail = if (lanPeersCount > 0) "$lanPeersCount ${strings.meshPeersShort}" else strings.meshAutoShort,
+                    detail = if (lanPeersCount > 0) formatPeerCount(lanPeersCount) else strings.meshAutoShort,
                     active = true,
+                    hasPeers = lanPeersCount > 0,
                     modifier = Modifier.weight(1f)
                 )
                 MeshStatusPill(
                     label = "BLE",
-                    detail = if (offlineBleMeshEnabled) "$blePeersCount ${strings.meshPeersShort}" else strings.meshOffShort,
+                    detail = if (offlineBleMeshEnabled) formatPeerCount(blePeersCount) else strings.meshOffShort,
                     active = offlineBleMeshEnabled,
+                    hasPeers = blePeersCount > 0,
                     modifier = Modifier.weight(1f)
                 )
                 MeshStatusPill(
                     label = "Wi-Fi P2P",
-                    detail = if (offlineWifiDirectEnabled) "$wifiDirectPeersCount ${strings.meshPeersShort}" else strings.meshOffShort,
+                    detail = if (offlineWifiDirectEnabled) formatPeerCount(wifiDirectPeersCount) else strings.meshOffShort,
                     active = offlineWifiDirectEnabled,
+                    hasPeers = wifiDirectPeersCount > 0,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -628,7 +674,7 @@ internal fun OfflineMeshSettingsPage(
             )
         }
 
-        SettingsSectionCard(title = strings.offlineShareTitle) {
+        SettingsSectionCard(title = if (isRtl) "مشاركة التطبيق" else "App Distribution") {
             SettingsActionRow(
                 icon = AppIcons.QrCode,
                 title = strings.offlineShareTitle,
@@ -645,62 +691,122 @@ internal fun CryptoBackupSettingsPage(
     myPgpKeys: PgpKeyPairArmored?,
     onBack: () -> Unit,
     onCopyKey: () -> Unit,
+    onCopyText: (String, String) -> Unit = { _, _ -> },
     onOpenExportBackup: () -> Unit,
     onOpenImportBackup: () -> Unit,
     onGenerateNewKey: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
+    val haptics = rememberGhostHaptics()
 
     SettingsSubPageScaffold(
         title = strings.cryptoBackupSection,
         onBack = onBack
     ) {
         if (myPgpKeys != null) {
+            val formattedFp = myPgpKeys.fingerprint
+                .replace(Regex("\\s+"), "")
+                .uppercase()
+                .chunked(4)
+                .chunked(4)
+                .joinToString("\n") { it.joinToString(" ") }
             SettingsSectionCard(title = strings.cryptoIdentityGroup) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = strings.fingerprintLabel,
-                        color = palette.textSecondary,
-                        fontSize = 11.sp
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = strings.fingerprintLabel,
+                                color = palette.textSecondary,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = formattedFp,
+                                color = palette.textPrimary,
+                                lineHeight = 18.sp,
+                                style = LocalTextStyle.current.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textDirection = TextDirection.Ltr
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.confirm()
+                                onCopyText(strings.fingerprintLabel, formattedFp.replace("\n", " "))
+                            }
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.ContentCopy,
+                                contentDescription = strings.copyBtn,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = if (palette.isDark) palette.divider.copy(alpha = 0.5f) else palette.divider.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(vertical = 4.dp)
                     )
-                    Text(
-                        text = myPgpKeys.fingerprint.chunked(4).joinToString(" "),
-                        color = palette.textPrimary,
-                        style = LocalTextStyle.current.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            textDirection = TextDirection.Ltr
-                        )
-                    )
-                    Text(
-                        text = strings.dropIdLabel,
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    Text(
-                        text = myPgpKeys.dropId,
-                        color = palette.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = LocalTextStyle.current.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
-                            textDirection = TextDirection.Ltr
-                        )
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = strings.dropIdLabel,
+                                color = palette.textSecondary,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = myPgpKeys.dropId,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = LocalTextStyle.current.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.5.sp,
+                                    textDirection = TextDirection.Ltr
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.confirm()
+                                onCopyText(strings.dropIdLabel, myPgpKeys.dropId)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.ContentCopy,
+                                contentDescription = strings.copyBtn,
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        SettingsSectionCard(title = strings.cryptoBackupSection) {
+        SettingsSectionCard(title = if (isRtl) "النسخ والاستعادة" else "Backup & Restore") {
             SettingsActionRow(
                 icon = AppIcons.Key,
                 title = strings.exportPublicKeyTitle,
@@ -725,7 +831,11 @@ internal fun CryptoBackupSettingsPage(
         }
 
         // Visually isolated Danger Zone so users cannot accidentally rotate keys next to backup actions
-        SettingsSectionCard(title = strings.settingsDangerZoneGroup) {
+        SettingsSectionCard(
+            title = strings.settingsDangerZoneGroup,
+            borderColor = palette.error.copy(alpha = if (palette.isDark) 0.45f else 0.35f),
+            containerColor = palette.error.copy(alpha = if (palette.isDark) 0.08f else 0.04f)
+        ) {
             SettingsActionRow(
                 icon = Icons.Default.Refresh,
                 title = strings.generateNewIdentityTitle,
@@ -771,7 +881,11 @@ internal fun AppearanceSettingsPage(
                 modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
             )
             SegmentedPillToggle(
-                options = listOf(AppLanguage.EN to "English", AppLanguage.AR to "العربية"),
+                options = if (GhostTheme.isRtl) {
+                    listOf(AppLanguage.AR to "العربية", AppLanguage.EN to "English")
+                } else {
+                    listOf(AppLanguage.EN to "English", AppLanguage.AR to "العربية")
+                },
                 selected = language,
                 onSelect = onLanguageChange
             )
@@ -880,18 +994,20 @@ internal fun MeshStatusPill(
     label: String,
     detail: String,
     active: Boolean,
+    hasPeers: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
-    val dotColor = if (active) palette.connected else palette.textTertiary
-    val bgColor = if (active) palette.connected.copy(alpha = 0.10f) else palette.surfaceVariant
+    val isLive = active && hasPeers
+    val dotColor = if (isLive) palette.connected else palette.textTertiary
+    val bgColor = if (isLive) palette.connected.copy(alpha = 0.10f) else palette.surfaceVariant
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
             .border(
                 width = 0.75.dp,
-                color = if (active) palette.connected.copy(alpha = 0.35f) else palette.divider,
+                color = if (isLive) palette.connected.copy(alpha = 0.35f) else palette.divider,
                 shape = RoundedCornerShape(12.dp)
             )
             .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -910,7 +1026,7 @@ internal fun MeshStatusPill(
             )
             Text(
                 text = label,
-                color = palette.textPrimary,
+                color = if (isLive) palette.textPrimary else palette.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
@@ -918,7 +1034,7 @@ internal fun MeshStatusPill(
         }
         Text(
             text = detail,
-            color = if (active) palette.connected else palette.textTertiary,
+            color = if (isLive) palette.connected else palette.textTertiary,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
