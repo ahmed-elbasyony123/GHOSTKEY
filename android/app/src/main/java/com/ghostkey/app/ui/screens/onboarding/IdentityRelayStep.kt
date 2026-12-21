@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.RelayTestState
@@ -108,9 +110,14 @@ internal fun IdentityRelayStep(
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Column(modifier = Modifier.staggeredEntrance(1)) {
+                val fieldUnfocusedBorder = if (palette.isDark) {
+                    palette.divider
+                } else {
+                    palette.textSecondary.copy(alpha = 0.42f)
+                }
                 OutlinedTextField(
                     value = alias,
                     onValueChange = onAliasChange,
@@ -120,7 +127,7 @@ internal fun IdentityRelayStep(
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.divider,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
                         focusedContainerColor = palette.surface,
                         unfocusedContainerColor = palette.surface,
                         focusedTextColor = palette.textPrimary,
@@ -129,7 +136,7 @@ internal fun IdentityRelayStep(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedTextField(
                     value = relayUrl,
@@ -143,19 +150,33 @@ internal fun IdentityRelayStep(
                         textDirection = TextDirection.Ltr
                     ),
                     trailingIcon = {
-                        IconButton(onClick = {
-                            GhostKeyUtils.readClipboardText(context)?.trim()?.takeIf { it.isNotBlank() }?.let {
-                                haptics.tap()
-                                onRelayUrlChange(it)
+                        if (relayUrl.isNotBlank()) {
+                            IconButton(onClick = {
+                                haptics.tick()
+                                onRelayUrlChange("")
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = strings.clearKeyLabel,
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
-                        }) {
-                            Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
+                        } else {
+                            IconButton(onClick = {
+                                GhostKeyUtils.readClipboardText(context)?.trim()?.takeIf { it.isNotBlank() }?.let {
+                                    haptics.tap()
+                                    onRelayUrlChange(it)
+                                }
+                            }) {
+                                Icon(AppIcons.ContentPaste, contentDescription = strings.pasteFromClipboardBtn, tint = palette.accent)
+                            }
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.divider,
+                        unfocusedBorderColor = fieldUnfocusedBorder,
                         focusedContainerColor = palette.surface,
                         unfocusedContainerColor = palette.surface,
                         focusedTextColor = palette.textPrimary,
@@ -187,63 +208,109 @@ internal fun IdentityRelayStep(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
+            val canTestRelay = relayUrl.isNotBlank() && relayTestState !is RelayTestState.Testing
+            val isRtl = GhostTheme.isRtl
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .staggeredEntrance(2),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilledTonalButton(
-                    onClick = {
-                        haptics.tap()
-                        onOpenImportRelay()
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = palette.accentSoft,
-                        contentColor = palette.accent
-                    ),
-                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = AppIcons.QrCodeScanner,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.importRelayBtn,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        haptics.tap()
-                        onTestRelay()
-                    },
-                    enabled = relayUrl.isNotBlank() && relayTestState !is RelayTestState.Testing,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                ) {
-                    if (relayTestState is RelayTestState.Testing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = palette.accent
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.tap()
+                            onOpenImportRelay()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = palette.accentSoft,
+                            contentColor = palette.accent
+                        ),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.QrCodeScanner,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.testingConnection, fontSize = 13.sp)
-                    } else {
-                        Text(strings.testConnection, fontSize = 13.sp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isRtl) "استيراد QR" else "Import QR",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            haptics.tap()
+                            onTestRelay()
+                        },
+                        enabled = canTestRelay,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = palette.accent,
+                            disabledContainerColor = if (palette.isDark) {
+                                Color.Transparent
+                            } else {
+                                palette.surfaceVariant.copy(alpha = 0.65f)
+                            },
+                            disabledContentColor = if (palette.isDark) {
+                                palette.textTertiary
+                            } else {
+                                palette.textSecondary.copy(alpha = 0.85f)
+                            }
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (canTestRelay) {
+                                palette.accent.copy(alpha = 0.45f)
+                            } else if (palette.isDark) {
+                                palette.divider
+                            } else {
+                                palette.textSecondary.copy(alpha = 0.42f)
+                            }
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                    ) {
+                        if (relayTestState is RelayTestState.Testing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(15.dp),
+                                strokeWidth = 2.dp,
+                                color = palette.accent
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.testingConnection,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(
+                                text = if (isRtl) "اختبار" else "Test",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -280,7 +347,7 @@ internal fun IdentityRelayStep(
                                     color = palette.error,
                                     fontSize = 12.5.sp,
                                     maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -289,7 +356,7 @@ internal fun IdentityRelayStep(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -309,7 +376,7 @@ internal fun IdentityRelayStep(
                                 onEphemeralChange(it)
                             }
                         )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -339,9 +406,16 @@ internal fun IdentityRelayStep(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(
+            color = palette.divider.copy(alpha = if (palette.isDark) 0.7f else 0.55f),
+            thickness = 0.75.dp
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         PrimaryActionButton(
             text = strings.continueBtn,

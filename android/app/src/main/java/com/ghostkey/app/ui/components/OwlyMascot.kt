@@ -181,6 +181,7 @@ private object OwlyGuardianPaths {
     val haloKeygen = Color(0xFF38BDF8)
     val haloVerified = Color(0xFF22B853)
     val haloLocked = Color(0xFFE53935)
+    val haloLockedNeutral = Color(0xFF2B5B84)
 }
 
 private val KeygenDashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
@@ -203,6 +204,7 @@ fun OwlyMascot(
     isStealth: Boolean = false,
     hopTrigger: Any? = mood,
     errorTrigger: Any? = null,
+    isError: Boolean = false,
     size: Dp = 112.dp,
     modifier: Modifier = Modifier
 ) {
@@ -318,7 +320,7 @@ fun OwlyMascot(
     )
     val haloTarget = when (mood) {
         OwlyMood.VERIFIED -> OwlyGuardianPaths.haloVerified
-        OwlyMood.LOCKED -> OwlyGuardianPaths.haloLocked
+        OwlyMood.LOCKED -> if (isError) OwlyGuardianPaths.haloLocked else OwlyGuardianPaths.haloLockedNeutral
         OwlyMood.KEYGEN -> OwlyGuardianPaths.haloKeygen
         else -> OwlyGuardianPaths.haloCyan
     }
@@ -599,7 +601,11 @@ fun OwlyMascot(
                 if (badgeScale > 0.02f && (isVerified || isLocked)) {
                     translate(left = 178f, top = 152f) {
                         scale(scaleX = badgeScale, scaleY = badgeScale, pivot = Offset.Zero) {
-                            val badgeFill = if (isVerified) OwlyGuardianPaths.haloVerified else OwlyGuardianPaths.haloLocked
+                            val badgeFill = when {
+                                isVerified -> OwlyGuardianPaths.haloVerified
+                                isError -> OwlyGuardianPaths.haloLocked
+                                else -> OwlyGuardianPaths.haloLockedNeutral
+                            }
                             drawCircle(color = badgeFill, radius = 16f, center = Offset.Zero)
                             drawCircle(color = OwlyGuardianPaths.ink, radius = 16f, center = Offset.Zero, style = BadgeStroke)
                             if (isVerified) {

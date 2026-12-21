@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -61,7 +62,8 @@ internal fun RelaySetupWizardSheet(
         title = strings.relayWizardTitle,
         subtitle = strings.relayWizardSubtitle,
         headerIcon = AppIcons.Public,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -280,6 +282,12 @@ private fun WizardOptionCard(
                     contentDescription = null,
                     tint = palette.accent,
                     modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .border(1.5.dp, palette.textTertiary.copy(alpha = 0.55f), CircleShape)
                 )
             }
         }

@@ -146,6 +146,7 @@ fun LockScreen(
                     },
                     hideEyes = enteredPin.isNotEmpty(),
                     errorTrigger = errorCount,
+                    isError = isError,
                     size = 96.dp,
                     modifier = Modifier.staggeredEntrance(0)
                 )
@@ -251,6 +252,7 @@ fun LockScreen(
                     showBiometricKey = enteredPin.isEmpty() && biometricUnlockEnabled,
                     onBiometricClick = onDeviceUnlock,
                     digitsOrder = digitsOrder,
+                    hasInput = enteredPin.isNotEmpty(),
                     modifier = Modifier.staggeredEntrance(3)
                 )
 

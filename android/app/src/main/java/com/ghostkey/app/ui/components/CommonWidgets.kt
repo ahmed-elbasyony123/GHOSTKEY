@@ -95,8 +95,8 @@ fun PrimaryActionButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor ?: palette.accent,
             contentColor = contentColor ?: palette.accentText,
-            disabledContainerColor = palette.surfaceVariant,
-            disabledContentColor = palette.textTertiary
+            disabledContainerColor = if (palette.isDark) palette.surfaceVariant else palette.divider.copy(alpha = 0.65f),
+            disabledContentColor = if (palette.isDark) palette.textTertiary else palette.textSecondary.copy(alpha = 0.78f)
         ),
         modifier = modifier
             .fillMaxWidth()

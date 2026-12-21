@@ -158,10 +158,12 @@ fun InAppNumericKeypad(
     showBiometricKey: Boolean = false,
     onBiometricClick: (() -> Unit)? = null,
     digitsOrder: List<String>? = null,
+    hasInput: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val isRtl = GhostTheme.isRtl
     val clearLabel = strings.clearKeyLabel
     val haptics = rememberGhostHaptics()
     val digits = remember(digitsOrder) {
@@ -189,17 +191,23 @@ fun InAppNumericKeypad(
                 ) {
                     for (key in row) {
                         val isUtility = key == "C" || key == "DEL" || key == "BIO"
+                        val keyEnabled = when (key) {
+                            "C", "DEL" -> hasInput
+                            else -> true
+                        }
                         val interactionSource = remember(key) { MutableInteractionSource() }
                         val isPressed by interactionSource.collectIsPressedAsState()
                         val keyScale by animateFloatAsState(
-                            targetValue = if (isPressed) 0.88f else 1f,
+                            targetValue = if (isPressed && keyEnabled) 0.88f else 1f,
                             animationSpec = GhostSprings.Bouncy,
                             label = "KeypadKeyScale"
                         )
                         val keyBg by animateColorAsState(
                             targetValue = when {
-                                isPressed && isUtility -> palette.surfaceVariant
-                                isPressed -> palette.accentSoft
+                                key == "BIO" && isPressed -> palette.accent.copy(alpha = 0.28f)
+                                key == "BIO" -> palette.accentSoft
+                                isPressed && isUtility && keyEnabled -> palette.surfaceVariant
+                                isPressed && keyEnabled -> palette.accentSoft
                                 isUtility -> Color.Transparent
                                 else -> palette.surface
                             },
@@ -211,15 +219,19 @@ fun InAppNumericKeypad(
                                 .graphicsLayer {
                                     scaleX = keyScale
                                     scaleY = keyScale
+                                    alpha = if (keyEnabled) 1f else 0.35f
                                 }
                                 .clip(CircleShape)
                                 .background(keyBg)
                                 .then(
-                                    if (!isUtility) {
-                                        Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), CircleShape)
-                                    } else Modifier
+                                    when {
+                                        key == "BIO" -> Modifier.border(0.75.dp, palette.accent.copy(alpha = 0.25f), CircleShape)
+                                        !isUtility -> Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), CircleShape)
+                                        else -> Modifier
+                                    }
                                 )
                                 .clickable(
+                                    enabled = keyEnabled,
                                     interactionSource = interactionSource,
                                     indication = null,
                                     role = Role.Button
@@ -261,13 +273,20 @@ fun InAppNumericKeypad(
                                     imageVector = AppIcons.Fingerprint,
                                     contentDescription = strings.deviceLockFallback,
                                     tint = palette.accent,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                "C" -> Text(
+                                    text = if (isRtl) "مسح" else "Clear",
+                                    color = palette.textSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.SansSerif
                                 )
                                 else -> Text(
-                                    text = if (key == "C") strings.clearKeyShort else key,
-                                    color = if (key == "C") palette.textSecondary else palette.textPrimary,
-                                    fontSize = if (key == "C") 16.sp else 24.sp,
-                                    fontWeight = if (key == "C") FontWeight.SemiBold else FontWeight.SemiBold,
+                                    text = key,
+                                    color = palette.textPrimary,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.SansSerif
                                 )
                             }

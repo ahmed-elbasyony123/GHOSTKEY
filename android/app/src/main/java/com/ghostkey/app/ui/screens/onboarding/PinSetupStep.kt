@@ -173,6 +173,7 @@ internal fun PinSetupStep(
             onClear = {
                 onStateChange(firstPin, "", false, errorCount, false)
             },
+            hasInput = currentInput.isNotEmpty(),
             modifier = Modifier.staggeredEntrance(1)
         )
 

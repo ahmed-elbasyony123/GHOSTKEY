@@ -83,18 +83,21 @@ fun OnboardingFlow(
     onProbeRelay: (String) -> Unit = {},
     onConfirmRelayImport: (ImportedRelayConfig, Boolean) -> Unit = { _, _ -> },
     isGeneratingKey: Boolean,
-    onCompleteOnboarding: (alias: String, relayUrl: String, appPin: String?, ephemeralMode: Boolean) -> Unit
+    onCompleteOnboarding: (alias: String, relayUrl: String, appPin: String?, ephemeralMode: Boolean) -> Unit,
+    initialStep: Int = 0,
+    initialAlias: String = "",
+    initialShowRelayWizard: Boolean = false
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val haptics = rememberGhostHaptics()
     val slideSign = rtlSlideSign()
 
-    var step by remember { mutableIntStateOf(0) }
-    var alias by remember { mutableStateOf("") }
+    var step by remember { mutableIntStateOf(initialStep) }
+    var alias by remember { mutableStateOf(initialAlias) }
     var relayUrl by remember { mutableStateOf(initialRelayUrl) }
     var ephemeralMode by remember { mutableStateOf(false) }
-    var showRelayWizard by remember { mutableStateOf(false) }
+    var showRelayWizard by remember { mutableStateOf(initialShowRelayWizard) }
 
     LaunchedEffect(initialRelayUrl) {
         if (initialRelayUrl.isNotBlank() && initialRelayUrl != relayUrl) {
@@ -133,7 +136,7 @@ fun OnboardingFlow(
             isGeneratingKey -> 108.dp
             step == 0 -> 124.dp
             step == 1 -> 74.dp
-            step == 2 -> 86.dp
+            step == 2 -> 68.dp
             else -> 80.dp
         },
         animationSpec = GhostSprings.gentle(),
@@ -144,7 +147,7 @@ fun OnboardingFlow(
             isGeneratingKey -> 146.dp
             step == 0 -> 172.dp
             step == 1 -> 86.dp
-            step == 2 -> 102.dp
+            step == 2 -> 76.dp
             else -> 94.dp
         },
         animationSpec = GhostSprings.gentle(),
