@@ -28,7 +28,8 @@ object GhostSoundEngine {
         UNLOCK_SUCCESS,
         MESSAGE_SENT,
         CAMERA_SHUTTER,
-        ERROR_REJECT
+        ERROR_REJECT,
+        ACHIEVEMENT_UNLOCK
     }
 
     private const val SAMPLE_RATE = 44_100
@@ -44,7 +45,8 @@ object GhostSoundEngine {
             Cue.UNLOCK_SUCCESS to synthUnlockTap(),
             Cue.MESSAGE_SENT to synthMessagePop(),
             Cue.CAMERA_SHUTTER to synthShutterClick(),
-            Cue.ERROR_REJECT to synthSoftReject()
+            Cue.ERROR_REJECT to synthSoftReject(),
+            Cue.ACHIEVEMENT_UNLOCK to synthAchievementChime()
         )
     }
 
@@ -224,6 +226,24 @@ object GhostSoundEngine {
                 return sin(2.0 * PI * freq * dt) * env
             }
             thud(0.0, 155.0) * 0.82 + thud(0.044, 122.0) * 0.90
+        }
+    }
+
+    /**
+     * Warm two-step rising achievement chime (280ms) for Easter Egg unlocks.
+     */
+    private fun synthAchievementChime(): ShortArray {
+        val dur = 0.28
+        return render(dur, 0.32) { t ->
+            fun note(start: Double, freq: Double, decay: Double): Double {
+                val dt = t - start
+                if (dt <= 0.0) return 0.0
+                val env = attackEnv(dt, 0.005) * exp(-dt * decay)
+                return (sin(2.0 * PI * freq * dt) * 0.78 + sin(2.0 * PI * freq * 2.0 * dt) * 0.22) * env
+            }
+            note(0.0, 523.25, 16.0) * 0.72 +
+                note(0.068, 659.25, 14.0) * 0.82 +
+                note(0.135, 783.99, 10.5) * 0.95
         }
     }
 }

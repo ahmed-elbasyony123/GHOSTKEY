@@ -23,6 +23,7 @@ import com.ghostkey.app.AppNavScreen
 import com.ghostkey.app.MainViewModel
 import com.ghostkey.app.crypto.StandalonePgpEngine
 import com.ghostkey.app.net.RelayStatus
+import com.ghostkey.app.ui.components.AchievementOverlayHost
 import com.ghostkey.app.ui.components.GhostToastHost
 import com.ghostkey.app.ui.components.NavigationIsland
 import com.ghostkey.app.ui.components.rememberGhostToastState
@@ -51,6 +52,7 @@ internal fun MainApp(
     val summaries by viewModel.chatSummaries.collectAsState()
     val activeMessages by viewModel.activeChatMessages.collectAsState()
     val playbackState by viewModel.playbackState.collectAsState()
+    val easterEggAchievement by viewModel.easterEggAchievement.collectAsState()
     val toastState = rememberGhostToastState()
     val slideSign = rtlSlideSign()
 
@@ -392,6 +394,11 @@ internal fun MainApp(
         GhostToastHost(
             state = toastState,
             modifier = Modifier.align(Alignment.TopCenter)
+        )
+
+        AchievementOverlayHost(
+            event = easterEggAchievement,
+            onConsumed = viewModel::consumeEasterEggAchievement
         )
     }
 

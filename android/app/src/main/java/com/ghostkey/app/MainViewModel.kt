@@ -210,6 +210,25 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
+    private val _easterEggAchievement = MutableStateFlow<com.ghostkey.app.ui.components.EasterEggAchievementEvent?>(null)
+    val easterEggAchievement: StateFlow<com.ghostkey.app.ui.components.EasterEggAchievementEvent?> =
+        _easterEggAchievement.asStateFlow()
+    private var sendNudesEasterEggCount = 0
+
+    fun consumeEasterEggAchievement() {
+        _easterEggAchievement.value = null
+    }
+
+    private fun checkSendNudesEasterEgg(text: String) {
+        if (com.ghostkey.app.ui.components.EasterEggAchievementDetector.matchesSendNudes(text)) {
+            sendNudesEasterEggCount += 1
+            _easterEggAchievement.value =
+                com.ghostkey.app.ui.components.EasterEggAchievementDetector.buildEventForCount(
+                    sendNudesEasterEggCount
+                )
+        }
+    }
+
     private val lastReadByChat = MutableStateFlow<Map<String, Long>>(emptyMap())
     private val incomingMessageMutex = Mutex()
 
@@ -1055,11 +1074,16 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun sendMessageToActiveChat(text: String, replyToId: String? = null) =
+    fun sendMessageToActiveChat(text: String, replyToId: String? = null) {
+        checkSendNudesEasterEgg(text)
         launchSendToActiveChat { t, k, a -> messagingService.sendText(t, text, k, a, replyToId) }
+    }
     fun sendMediaToActiveChat(uris: List<Uri>, caption: String = "", allowSave: Boolean = false) {
         if (uris.isEmpty()) return
         val cleanCaption = caption.trim()
+        if (cleanCaption.isNotEmpty()) {
+            checkSendNudesEasterEgg(cleanCaption)
+        }
         launchSendToActiveChat(
             onUnavailable = { uris.forEach { deleteTemporaryCameraMedia(appContext, it) } }
         ) { target, keys, alias ->
