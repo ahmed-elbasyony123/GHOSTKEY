@@ -2,7 +2,7 @@
 
 > Canonical Website: https://www.owly.software/ (English) | https://www.owly.software/ar/ (Arabic)
 > Source Code: https://github.com/ahmed-elbasyony123/GHOSTKEY (MIT License)
-> Current Release Series: v3.0.45 (Android `com.ghostkey.app` & companion `com.ghostkey.relay` + Self-Hosted Web Client)
+> Latest Release: v3.0.52 (Android `com.ghostkey.app` & companion `com.ghostkey.relay` + Self-Hosted Web Client)
 
 ## 1. Identity & Disambiguation
 - **Owly Software** (`owly.software`, Arabic: **أولي**) is the publisher of **GhostKey**, an open-source end-to-end encrypted Tor and off-grid mesh messenger.
