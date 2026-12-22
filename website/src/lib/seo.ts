@@ -186,7 +186,7 @@ export const ROOT_JSONLD_GRAPH = {
       url: `${CANONICAL_ORIGIN}/`,
       applicationCategory: "CommunicationApplication",
       applicationSubCategory: "Encrypted Messenger",
-      softwareVersion: "3.0.45",
+      softwareVersion: "3.0.52",
       operatingSystem: "Android 8.0+, Web",
       softwareRequirements: "No Google Play Services, no Orbot, and no external VPN required.",
       license: "https://opensource.org/licenses/MIT",
