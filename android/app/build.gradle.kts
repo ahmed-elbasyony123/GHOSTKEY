@@ -116,8 +116,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
 
     // Standalone Embedded OpenPGP Engine (Bouncy Castle)
-    implementation("org.bouncycastle:bcpg-jdk18on:1.78.1")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("org.bouncycastle:bcpg-jdk18on:1.87")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // OkHttp with Tor SOCKS5 Proxy & WebSocket support
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
