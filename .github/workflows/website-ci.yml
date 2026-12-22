@@ -46,3 +46,9 @@ jobs:
 
       - name: Build (npm run build)
         run: npm run build
+
+      - name: Verify static export produced out/
+        run: |
+          test -f out/index.html || { echo "out/index.html missing: static export did not produce out/"; exit 1; }
+          test -f out/ar/index.html || { echo "out/ar/index.html missing"; exit 1; }
+          echo "static export ok: $(find out -name '*.html' | wc -l) html files"
