@@ -92,6 +92,10 @@ android {
             excludes += "META-INF/versions/**"
             excludes += "META-INF/*.version"
             excludes += "META-INF/*.kotlin_module"
+            // Bouncy Castle 1.87 ships LICENSE.md/NOTICE.md in every jar (bcpg,
+            // bcprov, bcutil); keep one copy instead of failing the merge.
+            pickFirsts += "META-INF/LICENSE.md"
+            pickFirsts += "META-INF/NOTICE.md"
             excludes += "org/bouncycastle/pqc/**"
             excludes += "org/bouncycastle/x509/**"
             excludes += "okhttp3/internal/publicsuffix/publicsuffixes.gz"
@@ -116,8 +120,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
 
     // Standalone Embedded OpenPGP Engine (Bouncy Castle)
-    implementation("org.bouncycastle:bcpg-jdk18on:1.78.1")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("org.bouncycastle:bcpg-jdk18on:1.87")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // OkHttp with Tor SOCKS5 Proxy & WebSocket support
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
