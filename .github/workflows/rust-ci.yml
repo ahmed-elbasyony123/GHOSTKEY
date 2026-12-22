@@ -1,0 +1,54 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [ "main", "master", "feat/**" ]
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-ci.yml'
+  pull_request:
+    branches: [ "main", "master" ]
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rust-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arti-mobile:
+    name: arti-mobile (cargo check + test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo check
+        run: cargo check --manifest-path rust/arti-mobile/Cargo.toml --locked --all-targets
+
+      - name: Cargo test
+        run: cargo test --manifest-path rust/arti-mobile/Cargo.toml --locked
+
+  arti-relay:
+    name: arti-relay (cargo check + test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo check
+        run: cargo check --manifest-path rust/arti-relay/Cargo.toml --all-targets
+
+      - name: Cargo test
+        run: cargo test --manifest-path rust/arti-relay/Cargo.toml
