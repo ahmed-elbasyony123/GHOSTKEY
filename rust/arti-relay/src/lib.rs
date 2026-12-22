@@ -125,7 +125,7 @@ fn update_hs_status(state: &tor_hsservice::status::State) {
 async fn handle_hs_stream(stream_req: StreamRequest, target_port: u16) {
     let allowed = matches!(
         stream_req.request(),
-        IncomingStreamRequest::Begin(begin) if begin.port() == 80
+        IncomingStreamRequest::Begin(begin) if begin.port().get() == 80
     );
     if !allowed {
         let _ = stream_req
