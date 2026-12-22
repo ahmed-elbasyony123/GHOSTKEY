@@ -1,6 +1,6 @@
 Categories:
-  - VPN & Proxy
   - Messaging
+  - VPN & Proxy
 License: MIT
 AuthorName: Ahmed Elbasiouny
 AuthorWebSite: https://www.owly.software
@@ -22,21 +22,21 @@ Builds:
     gradle:
       - yes
     output: build/outputs/apk/release/ghost-relay-release-unsigned.apk
-    scandelete:
+    rm:
+      - rust
       - server
       - website
-      - android/app/src/main/jniLibs
-      - android/ghost-relay/src/main/jniLibs
 
 MaintainerNotes: |-
   Ghost Relay (com.ghostkey.relay) is the companion RAM-only Wire Protocol v2 blind
   dead-drop relay app for GhostKey. All Android/Kotlin dependencies are 100% FOSS
   (AndroidX, Jetpack Compose, Kotlin Coroutines, ZXing Core) with zero proprietary SDKs.
-  `scandelete` excludes `server/` and `website/` so F-Droid builds remain strictly API-only
-  via pure Gradle and operate cleanly with Orbot / Tor Bridge and Local Loopback modes.
+  `rm` excludes `rust/`, `server/`, and `website/` so F-Droid builds remain strictly
+  API-only via pure Gradle and operate cleanly with Orbot / Tor Bridge and Local Loopback modes.
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-UpdateCheckData: android/ghost-relay/build.gradle.kts|defaultVersionCode\s*=\s*(\d+)|.|defaultVersionName\s*=\s*"([^"]+)"
+UpdateCheckData: 
+  android/ghost-relay/build.gradle.kts|defaultVersionCode\s*=\s*(\d+)|.|defaultVersionName\s*=\s*"([^"]+)"
 CurrentVersion: 3.0.45
 CurrentVersionCode: 175

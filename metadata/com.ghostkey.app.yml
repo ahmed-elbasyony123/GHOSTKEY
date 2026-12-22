@@ -25,6 +25,10 @@ Builds:
     gradle:
       - yes
     output: build/outputs/apk/release/app-release-unsigned.apk
+    rm:
+      - rust/arti-relay
+      - server
+      - website
     prebuild:
       - export RUSTUP_HOME="$HOME/.rustup"
       - export CARGO_HOME="$HOME/.cargo-fdroid"
@@ -35,11 +39,6 @@ Builds:
       - cargo install --locked cargo-ndk --version 3.5.4
       - rm -f ../../rust/arti-mobile/.cargo/config.toml
       - cargo fetch --locked --manifest-path ../../rust/arti-mobile/Cargo.toml
-    scandelete:
-      - server
-      - website
-      - android/app/src/main/jniLibs
-      - android/ghost-relay/src/main/jniLibs
     build:
       - export RUSTUP_HOME="$HOME/.rustup"
       - export CARGO_HOME="$HOME/.cargo-fdroid"
@@ -48,7 +47,8 @@ Builds:
       - export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
       - export RUSTFLAGS="--remap-path-prefix=$(cd ../.. && pwd)=/build --remap-path-prefix=$CARGO_HOME=/cargo"
       - pushd ../../rust/arti-mobile
-      - cargo ndk -t arm64-v8a --platform 26 -o ../../android/app/src/main/jniLibs build --release --locked --offline
+      - cargo ndk -t arm64-v8a --platform 26 -o ../../android/app/src/main/jniLibs
+        build --release --locked --offline
       - popd
     ndk: 27.2.12479018
 
@@ -57,11 +57,11 @@ MaintainerNotes: |-
   using Rust 1.92.0, cargo-ndk 3.5.4, and Android NDK 27.2.12479018 for arm64-v8a.
   `prebuild` removes the GitHub CI vendor config so `cargo fetch --locked` caches all
   crates from crates.io against the committed Cargo.lock, and `build` compiles strictly
-  offline (`--locked --offline`). `scandelete` excludes `server/` (minified openpgp.min.js)
-  and `website/`.
+  offline (`--locked --offline`). `rm` excludes `rust/arti-relay`, `server/`, and `website/`.
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-UpdateCheckData: android/app/build.gradle.kts|defaultVersionCode\s*=\s*(\d+)|.|defaultVersionName\s*=\s*"([^"]+)"
+UpdateCheckData: 
+  android/app/build.gradle.kts|defaultVersionCode\s*=\s*(\d+)|.|defaultVersionName\s*=\s*"([^"]+)"
 CurrentVersion: 3.0.45
 CurrentVersionCode: 175
