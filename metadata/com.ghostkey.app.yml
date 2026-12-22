@@ -1,9 +1,9 @@
 Categories:
-  - Connectivity
-  - Internet
-  - Security
+  - Messaging
+  - Text Encryption
 License: MIT
 AuthorName: Ahmed Elbasiouny
+AuthorWebSite: https://www.owly.software
 WebSite: https://www.owly.software
 SourceCode: https://github.com/ahmed-elbasyony123/GHOSTKEY
 IssueTracker: https://github.com/ahmed-elbasyony123/GHOSTKEY/issues
@@ -15,43 +15,53 @@ RepoType: git
 Repo: https://github.com/ahmed-elbasyony123/GHOSTKEY.git
 
 Builds:
-  - versionName: 3.0.5
-    versionCode: 114
-    commit: 4f5142acdabb61459311b9ffaec5911f758325fb
+  - versionName: 3.0.45
+    versionCode: 175
+    commit: 218955f11e0f514febfb7a960aa615ecc2c1a89c
     subdir: android/app
-    gradleprops: versionCode=114,versionName=3.0.5
+    sudo:
+      - apt-get update
+      - apt-get install -y build-essential rustup
     gradle:
       - yes
+    output: build/outputs/apk/release/app-release-unsigned.apk
+    prebuild:
+      - export RUSTUP_HOME="$HOME/.rustup"
+      - export CARGO_HOME="$HOME/.cargo-fdroid"
+      - export PATH="$CARGO_HOME/bin:$PATH"
+      - rustup toolchain install 1.92.0 --profile minimal
+      - rustup default 1.92.0
+      - rustup target add aarch64-linux-android
+      - cargo install --locked cargo-ndk --version 3.5.4
+      - rm -f ../../rust/arti-mobile/.cargo/config.toml
+      - cargo fetch --locked --manifest-path ../../rust/arti-mobile/Cargo.toml
     scandelete:
       - server
+      - website
       - android/app/src/main/jniLibs
+      - android/ghost-relay/src/main/jniLibs
     build:
-      - export ANDROID_NDK_HOME=$$NDK$$
-      - export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+      - export RUSTUP_HOME="$HOME/.rustup"
+      - export CARGO_HOME="$HOME/.cargo-fdroid"
+      - export PATH="$CARGO_HOME/bin:$PATH"
+      - export ANDROID_NDK_HOME="$$NDK$$"
       - export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-      - export RUSTFLAGS="--remap-path-prefix=$PWD=/build --remap-path-prefix=$HOME/.cache/ghostkey/vendor=/cargo-vendor"
+      - export RUSTFLAGS="--remap-path-prefix=$(cd ../.. && pwd)=/build --remap-path-prefix=$CARGO_HOME=/cargo"
       - pushd ../../rust/arti-mobile
-      - cargo build --config "source.vendored-sources.directory=\"$HOME/.cache/ghostkey/vendor\"" --target aarch64-linux-android --release --locked --offline
-      - mkdir -p ../../android/app/src/main/jniLibs/arm64-v8a
-      - cp target/aarch64-linux-android/release/libarti_mobile.so ../../android/app/src/main/jniLibs/arm64-v8a/libarti_mobile.so
+      - cargo ndk -t arm64-v8a --platform 26 -o ../../android/app/src/main/jniLibs build --release --locked --offline
       - popd
-    ndk: r27c
-
-AutoUpdateMode: Version v%v
-UpdateCheckMode: Tags
-CurrentVersion: 3.0.5
-CurrentVersionCode: 114
+    ndk: 27.2.12479018
 
 MaintainerNotes: |-
-  Build requires Rust 1.92.0 with the aarch64-linux-android target and the
-  Android NDK r27c. Do not install Rust via rustup in init/prebuild: these run
-  in F-Droid's isolated build VM, which has no network access.
+  GhostKey builds its embedded Tor client (Arti in Rust, rust/arti-mobile) from source
+  using Rust 1.92.0, cargo-ndk 3.5.4, and Android NDK 27.2.12479018 for arm64-v8a.
+  `prebuild` removes the GitHub CI vendor config so `cargo fetch --locked` caches all
+  crates from crates.io against the committed Cargo.lock, and `build` compiles strictly
+  offline (`--locked --offline`). `scandelete` excludes `server/` (minified openpgp.min.js)
+  and `website/`.
 
-  The Cargo vendor archive is published at
-  https://github.com/ahmed-elbasyony123/GHOSTKEY/releases/download/v3.0.5/vendor.tar.gz
-  (sha256: 07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b).
-  Standard F-Droid metadata has no host-side download field for arbitrary
-  archives; fdroiddata maintainers must arrange a supported way to stage and
-  unpack this archive before the isolated build. They must also provide Rust
-  1.92.0 and its Android target in the build environment. The build below
-  expects the unpacked vendor directory at $HOME/.cache/ghostkey/vendor.
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: android/app/build.gradle.kts|defaultVersionCode\s*=\s*(\d+)|.|defaultVersionName\s*=\s*"([^"]+)"
+CurrentVersion: 3.0.45
+CurrentVersionCode: 175

@@ -188,7 +188,7 @@ flowchart TD
 │   │       ├── components/             # OwlyMascot, MessageBubble (tails & albums), AudioBubble, AvatarView, NavigationIsland, CommonWidgets, InAppKeypad (LTR-locked + scramble)
 │   │       ├── theme/                  # Light/Dark GhostKeyPalette, frosted overlays, GhostSpacing & TabularMono
 │   │       └── strings/Strings.kt      # 100% bilingual EN + AR (RTL) strings
-│   ├── app/src/test/                   # 18 Kotlin test suites
+│   ├── app/src/test/                   # 19 Kotlin test suites
 │   ├── ghost-relay/                    # Companion Android App (com.ghostkey.relay): RAM-only Wire v2 loopback HTTP/WS server + Embedded Arti HS + 4 Kotlin test suites
 │   └── build.gradle.kts                # Release signing + CI versionCode injection
 │
@@ -292,7 +292,7 @@ flowchart LR
 Every push to `main` automatically:
 1. Checks out code and sets up JDK 17 + Rust toolchain with vendored crates
 2. Builds Arti Tor engines (`libarti_mobile.so` & `libarti_relay.so` for primary `arm64-v8a`, cached; plus separate `build-legacy-abis` matrix for `armeabi-v7a`, `x86_64`, and `x86` emulators on `main`)
-3. Runs Kotlin unit tests (18 `:app` suites + 4 `:ghost-relay` suites)
+3. Runs Kotlin unit tests (19 `:app` suites + 4 `:ghost-relay` suites)
 4. Decodes the release keystore from GitHub Secrets
 5. Builds R8-shrunk release APKs signed with a **stable RSA-4096 keystore**
 6. Auto-increments patch version / `versionCode` and publishes primary (`app-release.apk`, `GhostRelay-arm64-v8a.apk`) + legacy/emulator APKs on GitHub Releases
@@ -352,7 +352,7 @@ All transports use the same Wire v2 format and OpenPGP encryption.
 | **Local Storage** | ✅ Hardened | AndroidKeyStore AES-256-GCM, PBKDF2 PIN hashing, Duress PIN, zero-overwrite camera/audio temp shredding, Ephemeral mode. |
 | **Forward Secrecy** | ⚠️ Partial | OpenPGP asymmetric subkeys; no per-message Double Ratchet. |
 | **Relay Metadata** | ⚠️ Notice | Relay operators cannot read content, but can observe timing, payload sizes, and drop activity (mitigable via optional backup/split routing). |
-| **Testing** | ✅ 61/61 Server + 18 `:app` + 4 `:ghost-relay` Kotlin test suites | Automated CI on every push. |
+| **Testing** | ✅ 61/61 Server + 19 `:app` + 4 `:ghost-relay` Kotlin test suites | Automated CI on every push. |
 
 ---
 
