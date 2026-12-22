@@ -133,6 +133,9 @@ dependencies {
     implementation("androidx.camera:camera-view:1.3.4")
     implementation("androidx.camera:camera-video:1.3.4")
 
+    // Lottie Vector Character Animations (Owly Mascot)
+    implementation("com.airbnb.android:lottie-compose:6.5.2")
+
     // Unit testing
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
