@@ -10,7 +10,7 @@ Full technical & FAQ reference: https://www.owly.software/llms-full.txt
 
 ## Core Architecture
 - **Embedded Arti Tor (Rust):** Runs The Tor Project's official Rust Tor client in-process via JNI (`libarti_mobile.so`, `libarti_relay.so`). Requires zero external apps — no Orbot and no VPN. Eliminates `.onion` DNS leaks with Fail-Closed Tor DNS and Cloudflare/Quad9 DoH (`ClearnetDoHDns`, zero `Dns.SYSTEM`).
-- **Cryptography:** Standard OpenPGP via Bouncy Castle 1.78 (Android) and OpenPGP.js v6 (Web). Ed25519 primary signing/certification key + X25519 encryption subkey, Sign-then-Encrypt with mandatory SEIPD/MDC integrity checks, AES-256-GCM group encryption with AAD, 30-digit Safety Numbers, monotonic `seq` anti-replay protection, and signed E2EE delivery receipts.
+- **Cryptography:** Standard OpenPGP via Bouncy Castle 1.87 (Android) and OpenPGP.js v6 (Web). Ed25519 primary signing/certification key + X25519 encryption subkey, Sign-then-Encrypt with mandatory SEIPD/MDC integrity checks, AES-256-GCM group encryption with AAD, 30-digit Safety Numbers, monotonic `seq` anti-replay protection, and signed E2EE delivery receipts.
 - **Blind Dead-Drop Relay (Protocol v2):** Ephemeral Node.js relay storing messages strictly in volatile RAM under random 32-byte hex `dropId`s and `SHA-256(readToken)` hashes. Messages are deleted immediately upon recipient ACK or TTL expiry. Supports fixed bucket padding (512 B / 16 KB), primary + backup relay failover (`2-strike` hysteresis), and deterministic `/api/v2/relay-info` `buildSha256` verification.
 - **Self-Hosting & Ghost Relay:** Deploy a private Tor v3 `.onion` relay in one command via Docker Compose, Umbrel, Start9, CasaOS, Cloud-Init, or Terraform — or run the companion Android app **Ghost Relay** (`com.ghostkey.relay`) with Simple/Pro modes, Simple Mode QR address card, port-80-only embedded Tor v3 Onion Service (`libarti_relay.so`), and opt-in Web Client serving (OFF by default).
 - **Off-Grid Mesh Transports:** Multi-hop BLE Mesh (~100m), Wi-Fi Direct P2P (~200m), and local Wi-Fi LAN mDNS discovery using the same Wire Protocol v2 and OpenPGP encryption with no internet or server required.
@@ -36,4 +36,4 @@ Full technical & FAQ reference: https://www.owly.software/llms-full.txt
 - [Quick Pair Portal](https://www.owly.software/pair/): Client-side zero-knowledge `#pair=` code inspector and QR generator.
 - [Relay Import Portal](https://www.owly.software/relay/): Client-side zero-knowledge `#relay=` parser and QR generator.
 - [GitHub Repository](https://github.com/ahmed-elbasyony123/GHOSTKEY): Full MIT-licensed source code, CI/CD, and releases.
-- [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases): Signed release APKs and checksums.
+- [GitHub Releases](https://github.com/ahmed-elbasyony123/GHOSTKEY/releases): Signed release APKs for `arm64-v8a`, `armeabi-v7a`, `x86_64` and `x86`, plus the Rust vendor archive.
