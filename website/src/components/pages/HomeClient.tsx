@@ -208,7 +208,7 @@ export default function HomePage() {
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
             {isAr
-              ? "أمان بمستوى استخباراتي، بتجربة استخدام يومية سلسة"
+              ? "أمان استخباراتي بتجربة استخدام يومية سلسة"
               : "Hardened cryptography with everyday mobile polish"}
           </h2>
           <p className="text-sm text-muted">

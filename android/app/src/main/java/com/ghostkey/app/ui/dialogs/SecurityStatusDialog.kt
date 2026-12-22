@@ -131,8 +131,8 @@ fun SecurityStatusDialog(
                     icon = ExtraIcons.Tune,
                     title = strings.torEngineLabel,
                     value = artiDetails,
-                    valueColor = palette.textSecondary,
-                    iconTint = if (artiState is ArtiTorState.Connected) palette.accent else palette.textSecondary
+                    valueColor = if (artiState is ArtiTorState.Connected) palette.connected else palette.textSecondary,
+                    iconTint = if (artiState is ArtiTorState.Connected) palette.connected else palette.textSecondary
                 )
                 if (artiState is ArtiTorState.Starting) {
                     Spacer(Modifier.height(4.dp))

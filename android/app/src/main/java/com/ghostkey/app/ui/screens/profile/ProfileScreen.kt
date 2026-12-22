@@ -377,7 +377,11 @@ fun ProfileScreen(
                 }
             )
 
-            SettingsDivider()
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = if (palette.isDark) palette.divider.copy(alpha = 0.55f) else palette.divider.copy(alpha = 0.75f),
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
 
             CryptographicIdRow(
                 label = strings.fingerprintLabel,
@@ -389,7 +393,11 @@ fun ProfileScreen(
                 }
             )
 
-            SettingsDivider()
+            HorizontalDivider(
+                thickness = 0.6.dp,
+                color = if (palette.isDark) palette.divider.copy(alpha = 0.55f) else palette.divider.copy(alpha = 0.75f),
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
 
             SettingsActionRow(
                 icon = AppIcons.Key,

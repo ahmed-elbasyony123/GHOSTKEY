@@ -198,7 +198,7 @@ internal fun QuickReactionsEditorSheet(
                         containerColor = palette.accentSoft,
                         contentColor = palette.accent,
                         disabledContainerColor = palette.surface,
-                        disabledContentColor = palette.textTertiary.copy(alpha = 0.45f)
+                        disabledContentColor = palette.textSecondary.copy(alpha = 0.68f)
                     ),
                     modifier = Modifier.heightIn(min = 50.dp)
                 ) {

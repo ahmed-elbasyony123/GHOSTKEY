@@ -479,10 +479,13 @@ export default function DownloadPage() {
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-xs sm:text-sm bg-ok hover:bg-ok/90 text-[#08131E] shadow-lg shadow-ok/20 transition-colors"
               >
                 <Download className="w-4 h-4" />
-                <span>
-                  {release?.relayApkSizeMb
-                    ? `${t.downloadPage.ghostRelayCard.downloadBtn} (${release.relayApkSizeMb})`
-                    : t.downloadPage.ghostRelayCard.downloadBtn}
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{t.downloadPage.ghostRelayCard.downloadBtn}</span>
+                  {release?.relayApkSizeMb && (
+                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
+                      ({release.relayApkSizeMb})
+                    </span>
+                  )}
                 </span>
               </a>
               <Link

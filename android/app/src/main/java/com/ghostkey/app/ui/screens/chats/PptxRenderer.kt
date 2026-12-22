@@ -1445,7 +1445,7 @@ internal fun ZeroLeakPptxBody(
                     ) {
                         Text(
                             text = "−",
-                            color = if (canZoomOut) palette.textPrimary else palette.textTertiary.copy(alpha = 0.45f),
+                            color = if (canZoomOut) palette.textPrimary else palette.textSecondary.copy(alpha = 0.55f),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1457,13 +1457,14 @@ internal fun ZeroLeakPptxBody(
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = palette.surfaceVariant,
-                        modifier = Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+                        border = androidx.compose.foundation.BorderStroke(0.75.dp, palette.divider)
                     ) {
                         Text(
                             text = "\u2066$summary · ${(zoomScale * 100).roundToInt()}%\u2069",
                             color = palette.textPrimary,
-                            style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                         )
                     }
                     IconButton(
