@@ -1,6 +1,11 @@
 package com.ghostkey.app.ui.dialogs
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,9 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostkey.app.net.ArtiTorState
@@ -25,6 +31,7 @@ import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.GhostModalSheet
 import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
 import com.ghostkey.app.ui.theme.statusColor
@@ -51,12 +58,21 @@ fun SecurityStatusDialog(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val context = LocalContext.current
+    val haptics = rememberGhostHaptics()
+    val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+    val copyToClipboard: (String, String) -> Unit = { label, value ->
+        haptics.confirm()
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, value))
+    }
 
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.securityHealthTitle,
         headerIcon = AppIcons.VerifiedUser,
-        headerIconTint = relayStatus.statusColor(palette)
+        headerIconTint = relayStatus.statusColor(palette),
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -71,7 +87,7 @@ fun SecurityStatusDialog(
                     valueColor = relayStatus.statusColor(palette)
                 )
                 val artiDetails = when (artiState) {
-                    is ArtiTorState.Connected -> "${strings.torEngineArtiLabel} :${artiState.socksPort})"
+                    is ArtiTorState.Connected -> "${strings.torEngineArtiLabel} · \u2066SOCKS5 :${artiState.socksPort}\u2069"
                     is ArtiTorState.Starting -> "${strings.statusConnecting} (${artiState.progress}%)"
                     is ArtiTorState.Error -> strings.torEngineFallbackLabel
                     is ArtiTorState.Idle -> strings.torEngineSocksReadyLabel
@@ -120,47 +136,65 @@ fun SecurityStatusDialog(
 
             DiagnosticsGroup(strings.cryptoIdentityGroup) {
                 DiagnosticsRow(
-                    AppIcons.Key,
-                    strings.fingerprintLabel,
-                    if (myFingerprint.isNotBlank()) myFingerprint.take(16) + "..." else "—",
-                    palette.accent,
-                    isMonospaceLtr = myFingerprint.isNotBlank()
+                    icon = AppIcons.Key,
+                    title = strings.fingerprintLabel,
+                    value = if (myFingerprint.isNotBlank()) "\u2066${myFingerprint.chunked(4).take(5).joinToString(" ")}…\u2069" else "—",
+                    valueColor = palette.accent,
+                    isMonospaceLtr = myFingerprint.isNotBlank(),
+                    onCopy = if (myFingerprint.isNotBlank()) {
+                        { copyToClipboard("PGP Fingerprint", myFingerprint) }
+                    } else null
                 )
                 DiagnosticsRow(
-                    Icons.Default.Email,
-                    strings.dropIdLabel,
-                    if (myDropId.isNotBlank()) myDropId.take(16) + "..." else "—",
-                    palette.textSecondary,
-                    isMonospaceLtr = myDropId.isNotBlank()
+                    icon = Icons.Default.Email,
+                    title = strings.dropIdLabel,
+                    value = if (myDropId.isNotBlank()) "\u2066${myDropId.take(18)}…\u2069" else "—",
+                    valueColor = palette.textSecondary,
+                    isMonospaceLtr = myDropId.isNotBlank(),
+                    onCopy = if (myDropId.isNotBlank()) {
+                        { copyToClipboard("Drop ID", myDropId) }
+                    } else null
                 )
             }
 
             DiagnosticsGroup(strings.relayTrustSectionTitle) {
                 DiagnosticsRow(
-                    AppIcons.Public,
-                    strings.activeRelayLabel,
-                    activeRelayUrl.ifBlank { strings.noneConfiguredValue },
-                    if (activeRelayUrl.isNotBlank()) palette.accent else palette.textSecondary,
-                    isMonospaceLtr = activeRelayUrl.isNotBlank()
+                    icon = AppIcons.Public,
+                    title = strings.activeRelayLabel,
+                    value = if (activeRelayUrl.isNotBlank()) "\u2066${activeRelayUrl.replace("://", "://\u2060")}\u2069" else strings.noneConfiguredValue,
+                    valueColor = if (activeRelayUrl.isNotBlank()) palette.accent else palette.textSecondary,
+                    isMonospaceLtr = activeRelayUrl.isNotBlank(),
+                    maxLines = 2,
+                    onCopy = if (activeRelayUrl.isNotBlank()) {
+                        { copyToClipboard("Active Relay", activeRelayUrl) }
+                    } else null
                 )
                 DiagnosticsRow(
-                    AppIcons.Public,
-                    strings.backupRelayDisplayLabel,
-                    backupRelayUrl.ifBlank { strings.noneConfiguredValue },
-                    if (backupRelayUrl.isNotBlank()) palette.textPrimary else palette.textSecondary,
-                    isMonospaceLtr = backupRelayUrl.isNotBlank()
+                    icon = AppIcons.Public,
+                    title = strings.backupRelayDisplayLabel,
+                    value = if (backupRelayUrl.isNotBlank()) "\u2066${backupRelayUrl.replace("://", "://\u2060")}\u2069" else strings.noneConfiguredValue,
+                    valueColor = if (backupRelayUrl.isNotBlank()) palette.textPrimary else palette.textSecondary,
+                    isMonospaceLtr = backupRelayUrl.isNotBlank(),
+                    maxLines = 2,
+                    onCopy = if (backupRelayUrl.isNotBlank()) {
+                        { copyToClipboard("Backup Relay", backupRelayUrl) }
+                    } else null
                 )
                 val hasBuildHash = !relayInfoLoading && !relayInfo?.buildSha256.isNullOrBlank()
                 DiagnosticsRow(
-                    AppIcons.VerifiedUser,
-                    strings.relayBuildHashLabel,
-                    when {
+                    icon = AppIcons.VerifiedUser,
+                    title = strings.relayBuildHashLabel,
+                    value = when {
                         relayInfoLoading -> strings.testingConnection
-                        !relayInfo?.buildSha256.isNullOrBlank() -> relayInfo!!.buildSha256
+                        !relayInfo?.buildSha256.isNullOrBlank() -> "\u2066${relayInfo!!.buildSha256}\u2069"
                         else -> strings.unavailableValue
                     },
-                    if (hasBuildHash) palette.connected else palette.textSecondary,
-                    isMonospaceLtr = hasBuildHash
+                    valueColor = if (hasBuildHash) palette.connected else palette.textSecondary,
+                    isMonospaceLtr = hasBuildHash,
+                    maxLines = 2,
+                    onCopy = if (hasBuildHash) {
+                        { copyToClipboard("Build SHA-256", relayInfo!!.buildSha256) }
+                    } else null
                 )
                 if (relayInfo != null) {
                     DiagnosticsRow(
@@ -205,6 +239,7 @@ fun SecurityStatusDialog(
                     onClick = onRefreshRelayInfo,
                     enabled = !relayInfoLoading && (activeRelayUrl.isNotBlank() || backupRelayUrl.isNotBlank()),
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, controlBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -250,10 +285,13 @@ private fun MeshPeerTile(label: String, count: Int, modifier: Modifier = Modifie
 @Composable
 private fun DiagnosticsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     val palette = GhostTheme.colors
+    val borderColor = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.divider
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.surface, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surface)
+            .border(0.85.dp, borderColor, RoundedCornerShape(16.dp))
             .padding(14.dp)
     ) {
         Text(title, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -268,7 +306,9 @@ private fun DiagnosticsRow(
     title: String,
     value: String,
     valueColor: Color,
-    isMonospaceLtr: Boolean = false
+    isMonospaceLtr: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE,
+    onCopy: (() -> Unit)? = null
 ) {
     val palette = GhostTheme.colors
     Row(
@@ -279,21 +319,36 @@ private fun DiagnosticsRow(
     ) {
         Icon(icon, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(10.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(title, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
             Text(
                 text = value,
                 color = valueColor,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
                 style = if (isMonospaceLtr) {
                     LocalTextStyle.current.copy(
                         fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        textDirection = TextDirection.Ltr
+                        fontFamily = FontFamily.Monospace
                     )
                 } else {
                     LocalTextStyle.current.copy(fontSize = 11.5.sp)
                 }
             )
+        }
+        if (onCopy != null) {
+            Spacer(modifier = Modifier.width(4.dp))
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.ContentCopy,
+                    contentDescription = GhostTheme.strings.copyBtn,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
         }
     }
 }

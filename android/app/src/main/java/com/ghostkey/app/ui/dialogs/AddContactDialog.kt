@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,12 +57,23 @@ fun AddDirectChatDialog(
         }
     }
 
+    val fieldBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        unfocusedBorderColor = fieldBorder,
+        focusedBorderColor = palette.accent,
+        unfocusedContainerColor = if (palette.isDark) palette.surface.copy(alpha = 0.9f) else palette.surface,
+        focusedContainerColor = palette.surface,
+        unfocusedLabelColor = palette.textSecondary,
+        focusedLabelColor = palette.accent
+    )
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.newDirectChat,
         subtitle = strings.addContactGuide,
         headerIcon = AppIcons.PersonAdd,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -73,6 +86,7 @@ fun AddDirectChatDialog(
                 placeholder = { Text(strings.displayNamePlaceholder, color = palette.textTertiary) },
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                colors = fieldColors,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -92,6 +106,7 @@ fun AddDirectChatDialog(
                     fontSize = 11.sp,
                     textDirection = TextDirection.Ltr
                 ),
+                colors = fieldColors,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -105,11 +120,18 @@ fun AddDirectChatDialog(
                     }
                 },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(1.dp, fieldBorder),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = palette.surface.copy(alpha = 0.6f),
+                    contentColor = palette.accent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
             ) {
                 Icon(AppIcons.ContentPaste, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(strings.pasteFromClipboardBtn, fontSize = 13.sp)
+                Text(strings.pasteFromClipboardBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
 
             AnimatedVisibility(

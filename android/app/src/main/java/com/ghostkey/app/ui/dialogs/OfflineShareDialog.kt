@@ -2,11 +2,13 @@ package com.ghostkey.app.ui.dialogs
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,12 +69,16 @@ fun OfflineShareDialog(
     }
     val qrHalo = rememberPulseProgress(enabled = state.isSharing, min = 0.97f, max = 1.03f, durationMs = 1500, label = "OfflineQrHalo")
 
+    val isRtl = GhostTheme.isRtl
+    val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.offlineShareTitle,
         subtitle = strings.offlineShareSubtitle,
         headerIcon = AppIcons.Wifi,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -80,6 +86,28 @@ fun OfflineShareDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (state.isSharing && qrBitmap != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(palette.connectedSoft)
+                        .border(0.75.dp, palette.connected.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(palette.connected)
+                    )
+                    Text(
+                        text = if (isRtl) "يعمل عبر Wi-Fi المحلي" else "Serving on local Wi-Fi",
+                        color = palette.connected,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
@@ -90,16 +118,15 @@ fun OfflineShareDialog(
                         .border(1.5.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
                         .padding(14.dp)
                 ) {
-                    Image(bitmap = qrBitmap, contentDescription = strings.offlineShareTitle, modifier = Modifier.size(204.dp))
+                    Image(bitmap = qrBitmap, contentDescription = strings.offlineShareTitle, modifier = Modifier.size(196.dp))
                 }
                 state.shareUrl?.let { url ->
                     Text(
-                        text = url,
+                        text = "\u2066$url\u2069",
                         color = palette.accent,
                         style = LocalTextStyle.current.copy(
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            textDirection = TextDirection.Ltr
+                            fontFamily = FontFamily.Monospace
                         ),
                         textAlign = TextAlign.Center
                     )
@@ -109,11 +136,18 @@ fun OfflineShareDialog(
                             onCopyText("GhostKey Share URL", url)
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        border = BorderStroke(1.dp, controlBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = palette.surface.copy(alpha = 0.6f),
+                            contentColor = palette.accent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
                     ) {
                         Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(strings.copyLinkBtn)
+                        Text(strings.copyLinkBtn, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 val sizeMb = String.format(Locale.US, "%.1f %s", state.apkSizeBytes / (1024.0 * 1024.0), strings.unitMegabytes)
@@ -121,6 +155,16 @@ fun OfflineShareDialog(
                     text = "$sizeMb · ${state.downloadsServed} ${strings.downloadsServedLabel}",
                     color = palette.textSecondary,
                     style = TabularMonoStyle.copy(fontSize = 12.sp)
+                )
+                Text(
+                    text = if (isRtl) {
+                        "إغلاق النافذة يخفيها فقط — تبقى المشاركة نشطة حتى تضغط إيقاف."
+                    } else {
+                        "Closing this sheet hides it — sharing stays active until you tap Stop."
+                    },
+                    color = palette.textTertiary,
+                    fontSize = 11.5.sp,
+                    textAlign = TextAlign.Center
                 )
             } else {
                 Row(
@@ -161,7 +205,7 @@ fun OfflineShareDialog(
             if (state.isSharing) {
                 PrimaryActionButton(
                     text = strings.stopSharingBtn,
-                    containerColor = palette.error,
+                    containerColor = Color(0xFFDC2626),
                     contentColor = Color.White,
                     onClick = {
                         haptics.heavy()

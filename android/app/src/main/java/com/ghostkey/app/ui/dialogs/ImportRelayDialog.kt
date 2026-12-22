@@ -1,6 +1,9 @@
 package com.ghostkey.app.ui.dialogs
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -24,6 +27,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -175,12 +179,16 @@ internal fun ImportRelayDialog(
         else -> OwlyMood.CURIOUS
     }
 
+    val isRtl = GhostTheme.isRtl
+    val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.importRelayTitle,
-        subtitle = if (pendingConfig == null) strings.importRelaySubtitle else pendingConfig.label,
+        subtitle = if (pendingConfig == null) strings.importRelaySubtitle else null,
         headerIcon = if (pendingConfig != null && probeState is RelayProbeState.Success) AppIcons.VerifiedUser else AppIcons.QrCodeScanner,
-        headerIconTint = if (pendingConfig != null && probeState is RelayProbeState.Success) palette.connected else palette.accent
+        headerIconTint = if (pendingConfig != null && probeState is RelayProbeState.Success) palette.connected else palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -366,13 +374,13 @@ internal fun ImportRelayDialog(
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OwlyMascot(
                         mood = owlyMood,
                         hopTrigger = probeState is RelayProbeState.Success,
                         errorTrigger = (probeState as? RelayProbeState.Failed),
-                        size = 72.dp
+                        size = 56.dp
                     )
 
                     // Relay Endpoint Summary Card
@@ -381,8 +389,8 @@ internal fun ImportRelayDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(palette.surface)
-                            .border(1.dp, palette.divider, RoundedCornerShape(16.dp))
-                            .padding(14.dp),
+                            .border(1.dp, controlBorder.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FlowRow(
@@ -420,38 +428,27 @@ internal fun ImportRelayDialog(
                             )
                         }
 
-                        Text(
-                            text = strings.activeRelayLabel,
-                            color = palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = pendingConfig.primaryUrl,
-                            color = palette.textPrimary,
-                            style = LocalTextStyle.current.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                textDirection = TextDirection.Ltr
-                            )
+                        RelayUrlCopyBox(
+                            label = strings.activeRelayLabel,
+                            url = pendingConfig.primaryUrl,
+                            textColor = palette.textPrimary,
+                            onCopy = {
+                                haptics.confirm()
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Active Relay", pendingConfig.primaryUrl))
+                            }
                         )
 
                         if (!pendingConfig.backupUrl.isNullOrBlank()) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = strings.backupRelayDisplayLabel,
-                                color = palette.textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = pendingConfig.backupUrl,
-                                color = palette.textSecondary,
-                                style = LocalTextStyle.current.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.5.sp,
-                                    textDirection = TextDirection.Ltr
-                                )
+                            RelayUrlCopyBox(
+                                label = strings.backupRelayDisplayLabel,
+                                url = pendingConfig.backupUrl,
+                                textColor = palette.textSecondary,
+                                onCopy = {
+                                    haptics.confirm()
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Backup Relay", pendingConfig.backupUrl))
+                                }
                             )
                         }
                     }
@@ -573,7 +570,7 @@ internal fun ImportRelayDialog(
                                         if (probeState.ramOnly) {
                                             RelayBadgePill(
                                                 icon = AppIcons.Memory,
-                                                text = strings.relayRamOnlyYes,
+                                                text = if (isRtl) "RAM فقط: بدون قرص" else "RAM-Only: Zero Disk",
                                                 containerColor = palette.surface.copy(alpha = 0.85f),
                                                 contentColor = palette.connected
                                             )
@@ -581,26 +578,47 @@ internal fun ImportRelayDialog(
                                         RelayBadgePill(
                                             icon = AppIcons.Shield,
                                             text = if (probeState.webUiEnabled) {
-                                                strings.relayWebUiEnabledValue
+                                                if (isRtl) "واجهة الويب: مفعّلة" else "Web UI: On"
                                             } else {
-                                                strings.relayWebUiDisabledValue
+                                                if (isRtl) "واجهة الويب: معطّلة" else "Web UI: Off"
                                             },
                                             containerColor = palette.surface.copy(alpha = 0.85f),
                                             contentColor = if (probeState.webUiEnabled) palette.connecting else palette.connected
                                         )
                                     }
                                     if (probeState.buildSha256.isNotBlank()) {
-                                        Text(
-                                            text = "${strings.relayBuildHashLabel}: ${probeState.buildSha256.take(16)}…",
-                                            color = palette.textSecondary,
-                                            style = LocalTextStyle.current.copy(
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 11.sp,
-                                                textDirection = TextDirection.Ltr
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${strings.relayBuildHashLabel}: \u2066${probeState.buildSha256.take(16)}…\u2069",
+                                                color = palette.textSecondary,
+                                                style = LocalTextStyle.current.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    haptics.confirm()
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("Build SHA-256", probeState.buildSha256))
+                                                },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.ContentCopy,
+                                                    contentDescription = strings.copyBtn,
+                                                    tint = palette.accent,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -643,6 +661,7 @@ internal fun ImportRelayDialog(
                                 onConfirmImport(pendingConfig, true)
                             },
                             shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, controlBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -705,12 +724,15 @@ internal fun ShareRelayQrDialog(
         }
     }
 
+    val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = strings.shareRelayQrTitle,
         subtitle = strings.shareRelayQrSubtitle,
         headerIcon = AppIcons.QrCode,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -738,20 +760,63 @@ internal fun ShareRelayQrDialog(
                             Image(
                                 bitmap = qrBitmap,
                                 contentDescription = strings.shareRelayQrTitle,
-                                modifier = Modifier.size(210.dp)
+                                modifier = Modifier.size(204.dp)
                             )
                         }
                     }
-                    Text(
-                        text = deepLink,
-                        color = palette.textSecondary,
-                        style = LocalTextStyle.current.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp,
-                            textDirection = TextDirection.Ltr
-                        ),
-                        textAlign = TextAlign.Center
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceVariant.copy(alpha = 0.65f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = strings.activeRelayLabel,
+                                color = palette.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "\u2066${primaryUrl.replace("://", "://\u2060")}\u2069",
+                                color = palette.textPrimary,
+                                style = LocalTextStyle.current.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (backupUrl.isNotBlank()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = strings.backupRelayDisplayLabel,
+                                    color = palette.textSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "\u2066${backupUrl.replace("://", "://\u2060")}\u2069",
+                                    color = palette.textSecondary,
+                                    style = LocalTextStyle.current.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
 
                 PrimaryActionButton(
@@ -772,13 +837,14 @@ internal fun ShareRelayQrDialog(
                         context.startActivity(Intent.createChooser(shareIntent, strings.shareRelayQrTitle))
                     },
                     shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, controlBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(strings.shareRelayQrTitle, fontSize = 13.5.sp)
+                    Text(strings.shareRelayQrTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Text(
@@ -786,6 +852,59 @@ internal fun ShareRelayQrDialog(
                     color = palette.error,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelayUrlCopyBox(
+    label: String,
+    url: String,
+    textColor: Color,
+    onCopy: () -> Unit
+) {
+    val palette = GhostTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            color = palette.textSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.surfaceVariant.copy(alpha = 0.55f))
+                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "\u2066${url.replace("://", "://\u2060")}\u2069",
+                color = textColor,
+                style = LocalTextStyle.current.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.ContentCopy,
+                    contentDescription = GhostTheme.strings.copyBtn,
+                    tint = palette.accent,
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }

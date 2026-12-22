@@ -96,9 +96,12 @@ fun PrimaryActionButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor ?: palette.accent,
             contentColor = contentColor ?: palette.accentText,
-            disabledContainerColor = if (palette.isDark) palette.surfaceVariant else palette.divider.copy(alpha = 0.85f),
-            disabledContentColor = palette.textSecondary
+            disabledContainerColor = if (palette.isDark) palette.surfaceVariant.copy(alpha = 0.95f) else palette.divider.copy(alpha = 0.85f),
+            disabledContentColor = if (palette.isDark) palette.textPrimary.copy(alpha = 0.62f) else palette.textSecondary
         ),
+        border = if (!enabled && !isLoading) {
+            BorderStroke(1.dp, if (palette.isDark) Color.White.copy(alpha = 0.18f) else palette.divider)
+        } else null,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
@@ -152,6 +155,11 @@ fun <T> SegmentedPillToggle(
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(palette.surfaceVariant)
+            .border(
+                0.85.dp,
+                if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.divider.copy(alpha = 0.85f),
+                RoundedCornerShape(22.dp)
+            )
             .padding(4.dp)
     ) {
         val count = options.size.coerceAtLeast(1)
@@ -454,7 +462,7 @@ fun GhostModalSheet(
         shape = RoundedCornerShape(topStart = GhostRadii.sheet, topEnd = GhostRadii.sheet),
         containerColor = palette.surfaceElevated,
         scrimColor = palette.scrim,
-        windowInsets = WindowInsets(0, 0, 0, 0),
+        windowInsets = WindowInsets.systemBars,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
                 color = palette.textTertiary.copy(alpha = 0.55f)
@@ -464,11 +472,10 @@ fun GhostModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .imePadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
+                .padding(bottom = 24.dp)
         ) {
             if (!title.isNullOrBlank()) {
                 Row(

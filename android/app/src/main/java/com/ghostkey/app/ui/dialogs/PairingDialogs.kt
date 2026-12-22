@@ -1,6 +1,7 @@
 package com.ghostkey.app.ui.dialogs
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -24,6 +25,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -85,7 +88,10 @@ fun MyQrCodeDialog(
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
+    val context = LocalContext.current
     val haptics = rememberGhostHaptics()
+    val isRtl = GhostTheme.isRtl
+    val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
 
     val contactCardJson = remember(myAlias, myDropId, myFingerprint, myPublicKeyArmored) {
         InPersonPairing.encodeContactCard(
@@ -105,7 +111,8 @@ fun MyQrCodeDialog(
         title = strings.myQrButton,
         subtitle = strings.myQrGuide,
         headerIcon = AppIcons.QrCode,
-        headerIconTint = palette.accent
+        headerIconTint = palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -168,21 +175,94 @@ fun MyQrCodeDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(palette.surfaceVariant.copy(alpha = 0.7f))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("${strings.dropIdLabel}: ${myDropId.take(18)}...", color = palette.textSecondary, style = LocalTextStyle.current.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
-                    Text("${strings.fingerprintLabel}: ${myFingerprint.chunked(4).take(5).joinToString(" ")}...", color = palette.textSecondary, style = LocalTextStyle.current.copy(fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.dropIdLabel,
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "\u2066${myDropId.take(20)}…\u2069",
+                            color = palette.textPrimary,
+                            style = LocalTextStyle.current.copy(
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.fingerprintLabel,
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "\u2066${myFingerprint.chunked(4).take(5).joinToString(" ")}…\u2069",
+                            color = palette.textPrimary,
+                            style = LocalTextStyle.current.copy(
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        )
+                    }
                 }
             }
 
-            PrimaryActionButton(
-                text = strings.copyContactCardBtn,
-                onClick = {
-                    haptics.confirm()
-                    onCopyText("GhostKey Contact Card", contactCardJson)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PrimaryActionButton(
+                    text = strings.copyContactCardBtn,
+                    onClick = {
+                        haptics.confirm()
+                        onCopyText("GhostKey Contact Card", contactCardJson)
+                    },
+                    modifier = Modifier.weight(1.45f)
+                )
+                OutlinedButton(
+                    onClick = {
+                        haptics.tap()
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, contactCardJson)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, strings.myQrButton))
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, controlBorder),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .heightIn(min = 52.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (isRtl) "مشاركة" else "Share",
+                        color = palette.textPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-            )
+            }
         }
     }
 }
@@ -301,7 +381,8 @@ fun PairContactDialog(
         onDismiss = onDismiss,
         title = if (parsedCard == null) strings.scanQrPair else strings.safetyCodeAction,
         headerIcon = AppIcons.Shield,
-        headerIconTint = if (parsedCard != null) palette.connected else palette.accent
+        headerIconTint = if (parsedCard != null) palette.connected else palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),

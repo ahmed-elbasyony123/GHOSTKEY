@@ -1,13 +1,14 @@
 package com.ghostkey.app.ui.dialogs
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -86,12 +87,16 @@ internal fun QuickPairDialog(
         } else null
     }
 
+    val isRtl = GhostTheme.isRtl
+    val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.divider
+
     GhostModalSheet(
         onDismiss = onDismiss,
         title = if (preview != null) strings.quickPairPreviewTitle else strings.quickPairTitle,
         subtitle = if (preview == null) strings.quickPairTabSwitchHint else null,
         headerIcon = if (preview != null) AppIcons.VerifiedUser else AppIcons.Handshake,
-        headerIconTint = if (preview != null) palette.connected else palette.accent
+        headerIconTint = if (preview != null) palette.connected else palette.accent,
+        showCloseButton = true
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -103,61 +108,90 @@ internal fun QuickPairDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(palette.surface)
+                        .border(1.dp, controlBorder, RoundedCornerShape(16.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.connected, modifier = Modifier.size(18.dp))
-                        Text(strings.quickPairPreviewTitle, color = palette.connected, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    }
                     OutlinedTextField(
                         value = customAlias,
                         onValueChange = { customAlias = it },
                         label = { Text(strings.displayNameLabel) },
                         textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Content),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedBorderColor = controlBorder,
+                            focusedBorderColor = palette.accent,
+                            unfocusedContainerColor = palette.surfaceElevated.copy(alpha = 0.5f),
+                            focusedContainerColor = palette.surfaceElevated.copy(alpha = 0.65f)
+                        ),
                         shape = RoundedCornerShape(14.dp),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        text = "${strings.fingerprintLabel}: ${preview.fingerprint.chunked(4).take(5).joinToString(" ")}...",
-                        color = palette.textSecondary,
-                        style = LocalTextStyle.current.copy(
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            textDirection = TextDirection.Ltr
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.fingerprintLabel,
+                            color = palette.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
-                    )
-                    Text(
-                        text = "${strings.dropIdLabel}: ${preview.dropId.take(16)}...",
-                        color = palette.textSecondary,
-                        style = LocalTextStyle.current.copy(
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            textDirection = TextDirection.Ltr
+                        Text(
+                            text = "\u2066${preview.fingerprint.chunked(4).take(5).joinToString(" ")}…\u2069",
+                            color = palette.textPrimary,
+                            style = LocalTextStyle.current.copy(
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
                         )
-                    )
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.dropIdLabel,
+                            color = palette.textSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "\u2066${preview.dropId.take(18)}…\u2069",
+                            color = palette.textPrimary,
+                            style = LocalTextStyle.current.copy(
+                                fontSize = 11.5.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        )
+                    }
                 }
 
                 if (sasCode != null) {
+                    val sasGroups = sasCode.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val formattedSas = if (sasGroups.size == 6) {
+                        "${sasGroups.take(3).joinToString("   ")}\n${sasGroups.drop(3).joinToString("   ")}"
+                    } else {
+                        sasCode
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(palette.connectedSoft)
                             .border(1.dp, palette.connected.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .padding(12.dp),
+                            .padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(strings.safetyCodeAction, color = palette.connected, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.safetyCodeAction, color = palette.connected, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = sasCode,
+                            text = "\u2066$formattedSas\u2069",
                             color = palette.textPrimary,
                             style = TabularMonoStyle.copy(
-                                fontSize = 15.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                textDirection = TextDirection.Ltr
+                                lineHeight = 24.sp
                             ),
                             textAlign = TextAlign.Center
                         )
@@ -174,6 +208,7 @@ internal fun QuickPairDialog(
                             onConfirmPreview(false, "")
                         },
                         shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, palette.error.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp)
@@ -205,16 +240,16 @@ internal fun QuickPairDialog(
                 )
 
                 if (state.activeTab == 0) {
-                    PrimaryActionButton(
-                        text = strings.quickPairGenerateBtn,
-                        isLoading = state.isBusy,
-                        onClick = {
-                            haptics.confirm()
-                            onGenerateInvite()
-                        }
-                    )
-
-                    if (!state.generatedCode.isNullOrBlank()) {
+                    if (state.generatedCode.isNullOrBlank()) {
+                        PrimaryActionButton(
+                            text = strings.quickPairGenerateBtn,
+                            isLoading = state.isBusy,
+                            onClick = {
+                                haptics.confirm()
+                                onGenerateInvite()
+                            }
+                        )
+                    } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -223,7 +258,7 @@ internal fun QuickPairDialog(
                                 .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                                 .padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = state.generatedCode,
@@ -243,7 +278,7 @@ internal fun QuickPairDialog(
                                 color = if (remainingSec > 0) palette.connected else palette.error,
                                 trackColor = palette.surfaceVariant,
                                 modifier = Modifier
-                                    .fillMaxWidth(0.7f)
+                                    .fillMaxWidth(0.75f)
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(2.dp))
                             )
@@ -256,12 +291,11 @@ internal fun QuickPairDialog(
                             val webUrl = state.generatedWebLink.orEmpty()
                             val shareLink = webUrl.ifBlank { appUrl }
                             Text(
-                                text = shareLink,
+                                text = "\u2066$shareLink\u2069",
                                 color = palette.textSecondary,
                                 style = LocalTextStyle.current.copy(
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    textDirection = TextDirection.Ltr
+                                    fontSize = 10.5.sp,
+                                    fontFamily = FontFamily.Monospace
                                 ),
                                 textAlign = TextAlign.Center
                             )
@@ -276,6 +310,7 @@ internal fun QuickPairDialog(
                                         copiedFeedbackTarget = "link"
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, controlBorder),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 44.dp),
@@ -287,11 +322,12 @@ internal fun QuickPairDialog(
                                         tint = if (copiedFeedbackTarget == "link") palette.connected else palette.accent,
                                         modifier = Modifier.size(14.dp)
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = if (copiedFeedbackTarget == "link") strings.copiedNotice else strings.quickPairCopyLink,
                                         color = if (copiedFeedbackTarget == "link") palette.connected else palette.textPrimary,
-                                        fontSize = 11.5.sp
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                                 OutlinedButton(
@@ -301,6 +337,7 @@ internal fun QuickPairDialog(
                                         copiedFeedbackTarget = "code"
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, controlBorder),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 44.dp),
@@ -312,11 +349,12 @@ internal fun QuickPairDialog(
                                         tint = if (copiedFeedbackTarget == "code") palette.connected else palette.accent,
                                         modifier = Modifier.size(14.dp)
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = if (copiedFeedbackTarget == "code") strings.copiedNotice else strings.quickPairCopyCode,
                                         color = if (copiedFeedbackTarget == "code") palette.connected else palette.textPrimary,
-                                        fontSize = 11.5.sp
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
@@ -337,13 +375,46 @@ internal fun QuickPairDialog(
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, strings.quickPairShareBtn))
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.accent,
+                                    contentColor = palette.accentText
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(strings.quickPairShareBtn, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(strings.quickPairShareBtn, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                haptics.tap()
+                                onGenerateInvite()
+                            },
+                            enabled = !state.isBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, controlBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isRtl) "تجديد الرمز" else "Regenerate Code",
+                                color = palette.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
                 } else {
