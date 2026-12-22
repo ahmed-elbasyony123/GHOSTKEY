@@ -362,10 +362,10 @@ export const COPY = {
       sizeLabel: "الحجم",
       downloadApkBtn: "تحميل \u2066APK\u2069 الموقّع",
       viewAllReleases: "كل الإصدارات على \u2066GitHub\u2069",
-      fdroidTitle: "حالة \u2066\u200EF\u2011Droid\u200E\u2069 والتحقق",
-      fdroidBadge: "وصفات جاهزة للمراجعة",
+      fdroidTitle: "جاهزية \u2066F\u2011Droid\u2069 والبناء القابل للتكرار",
+      fdroidBadge: "الوصفات في المستودع \u00b7 الإرسال مؤجل",
       fdroidDesc:
-        "ملفا تعريف \u2066F\u2011Droid\u2069 (\u2066metadata/com.ghostkey.app.yml\u2069 و \u2066metadata/com.ghostkey.relay.yml\u2069) وقوائم المتجر بالعربية والإنجليزية (\u2066fastlane\u2069) مرفوعة في المستودع مع حذف ملفات \u2066.so\u2069 الجاهزة وبناء \u2066Rust\u2069 دون إنترنت. وحتى الإدراج الرسمي، ثبّت الـ \u2066APK\u2069 الموقّع بمفتاح \u2066RSA\u20114096\u2069 من \u2066GitHub Releases\u2069.",
+        "ملفا تعريف \u2066F\u2011Droid\u2069 (\u2066metadata/com.ghostkey.app.yml\u2069 و \u2066metadata/com.ghostkey.relay.yml\u2069) وقوائم المتجر بالعربية والإنجليزية (\u2066fastlane\u2069) موجودة في المستودع، والبناء يجمّع \u2066Rust\u2069 دون إنترنت مع \u2066NDK r27c\u2069 وفحص ملفات \u2066.so\u2069 الجاهزة. الإرسال مؤجل حتى يتجاوز المشروع قاعدة الستة أشهر في \u2066F\u2011Droid\u2069، فلا يوجد إدراج رسمي بعد. ثبّت الـ \u2066APK\u2069 الموقّع بمفتاح \u2066RSA\u20114096\u2069 من \u2066GitHub Releases\u2069.",
       fdroidBtn: "وصفة \u2066GhostKey\u2069",
       fdroidRelayBtn: "وصفة \u2066Ghost Relay\u2069",
       ghostRelayCard: {
@@ -383,7 +383,7 @@ export const COPY = {
       legacyCard: {
         badge: "أجهزة قديمة والمحاكيات",
         title: "نسخ \u2066APK\u2069 منفصلة للمعالجات الأخرى",
-        desc: "النسخة الأساسية على \u2066F\u2011Droid\u2069 و \u2066GitHub\u2069 خفيفة وتدعم \u2066arm64-v8a\u2069 فقط. لأجهزة أندرويد الأقدم (\u206632-bit\u2069) أو المحاكيات (\u2066x86_64 / x86\u2069)، يمكنك تحميل النسخة المطابقة مباشرة:",
+        desc: "النسخة الأساسية على \u2066GitHub\u2069 خفيفة وتدعم \u2066arm64-v8a\u2069 فقط. لأجهزة أندرويد الأقدم (\u206632-bit\u2069) أو المحاكيات (\u2066x86_64 / x86\u2069)، يمكنك تحميل النسخة المطابقة مباشرة:",
         emptyNote: "ستظهر روابط النسخ المنفصلة تلقائياً هنا مع الإصدار القادم، أو افتح \u2066GitHub Releases\u2069.",
       },
       webBundleCard: {
@@ -545,7 +545,7 @@ $(terraform output -raw qr_logs_command)`,
         },
         {
           q: "أي نسخة APK أحملها لهاتفي (arm64-v8a أم النسخ المنفصلة)؟",
-          a: "معظم هواتف أندرويد الحديثة تستخدم النسخة الرئيسية arm64-v8a (الأخف والأقرب لإصدار F-Droid). أما للهواتف الأقدم (32-bit) أو محاكيات أندرويد فستجد في صفحة التحميل نسخاً منفصلة لكل من GhostKey وGhost Relay بمعماريات armeabi-v7a وx86_64 وx86.",
+          a: "معظم هواتف أندرويد الحديثة تستخدم النسخة الرئيسية arm64-v8a (الأخف). أما للهواتف الأقدم (32-bit) أو محاكيات أندرويد فستجد في صفحة التحميل نسخاً منفصلة لكل من GhostKey وGhost Relay بمعماريات armeabi-v7a وx86_64 وx86.",
         },
         {
           q: "هل هناك تتبع أو إعلانات أو تحليلات على تطبيق أو موقع owly.software؟",
@@ -913,10 +913,10 @@ $(terraform output -raw qr_logs_command)`,
       sizeLabel: "Size",
       downloadApkBtn: "Download Signed APK",
       viewAllReleases: "All GitHub Releases",
-      fdroidTitle: "F-Droid Inclusion & Reproducible Builds",
-      fdroidBadge: "Inclusion Metadata Ready",
+      fdroidTitle: "F-Droid Readiness & Reproducible Builds",
+      fdroidBadge: "Recipes in repo \u00b7 Submission deferred",
       fdroidDesc:
-        "F-Droid recipes (metadata/com.ghostkey.app.yml and metadata/com.ghostkey.relay.yml) plus bilingual Fastlane listings compile Arti Rust completely offline with NDK r27c and scandelete prebuilt .so verification. Until live in F-Droid, install the RSA-4096 signed APKs from GitHub Releases.",
+        "F-Droid recipes (metadata/com.ghostkey.app.yml and metadata/com.ghostkey.relay.yml) and bilingual Fastlane listings are in the repository, and the build compiles Arti Rust fully offline with NDK r27c plus scandelete checks on prebuilt .so files. Submission is deferred until the project passes F-Droid's six-month project-age rule, so there is no F-Droid listing yet. Install the RSA-4096 signed APKs from GitHub Releases.",
       fdroidBtn: "GhostKey F\u2011Droid",
       fdroidRelayBtn: "Ghost Relay F\u2011Droid",
       ghostRelayCard: {
@@ -934,7 +934,7 @@ $(terraform output -raw qr_logs_command)`,
       legacyCard: {
         badge: "Legacy Phones & Emulators",
         title: "Separate ABI APKs (32-bit ARM & x86/x86_64)",
-        desc: "The primary F-Droid and GitHub APK stays lean for modern arm64-v8a phones only. Need an older 32-bit ARM device or an Android emulator? Download a dedicated ABI build below:",
+        desc: "The primary GitHub APK stays lean for modern arm64-v8a phones only. Need an older 32-bit ARM device or an Android emulator? Download a dedicated ABI build below:",
         emptyNote: "Separate ABI APKs will appear here once the next release finishes building, or browse GitHub Releases.",
       },
       webBundleCard: {
@@ -1096,7 +1096,7 @@ $(terraform output -raw qr_logs_command)`,
         },
         {
           q: "Which APK architecture should I download (arm64-v8a vs. separate ABI builds)?",
-          a: "Most modern Android phones use the lean arm64-v8a primary build (matching F-Droid). For older 32-bit ARM phones or Android emulators, the Download page automatically lists separate GhostKey and Ghost Relay APKs for armeabi-v7a, x86_64, and x86.",
+          a: "Most modern Android phones use the lean arm64-v8a primary build. For older 32-bit ARM phones or Android emulators, the Download page automatically lists separate GhostKey and Ghost Relay APKs for armeabi-v7a, x86_64, and x86.",
         },
         {
           q: "Are there ads, trackers, or analytics on owly.software?",

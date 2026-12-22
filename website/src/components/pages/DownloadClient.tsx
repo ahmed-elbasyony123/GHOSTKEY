@@ -385,7 +385,7 @@ export default function DownloadPage() {
               </div>
               <p className="text-sm text-muted leading-relaxed">
                 {lang === "ar"
-                  ? "ملفات الإدراج الرسمية لمتجر \u2066F\u2011Droid\u2069 وقوائم المتجر بالعربية والإنجليزية جاهزة للمراجعة في المستودع مع بناء كامل من المصدر دون إنترنت. وحتى الإدراج الرسمي، يمكنك تثبيت نسخة \u2066APK\u2069 الموقّعة مباشرة من \u2066GitHub Releases\u2069."
+                  ? "ملفا تعريف \u2066F\u2011Droid\u2069 وقوائم المتجر بالعربية والإنجليزية موجودة في المستودع، والبناء كامل من المصدر دون إنترنت. الإرسال إلى \u2066F\u2011Droid\u2069 مؤجل حتى يتجاوز المشروع قاعدة الستة أشهر، فلا يوجد إدراج رسمي بعد — ثبّت نسخة \u2066APK\u2069 الموقّعة من \u2066GitHub Releases\u2069."
                   : t.downloadPage.fdroidDesc}
               </p>
               <ul className="space-y-1.5 text-xs text-muted pt-1">

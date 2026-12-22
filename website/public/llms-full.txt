@@ -12,7 +12,7 @@
 | Layer | Implementation | Details |
 | :--- | :--- | :--- |
 | Tor Onion Routing | Embedded Arti (Rust) in-process | Official Tor Project Rust client via JNI (`libarti_mobile.so`, `libarti_relay.so`). Zero Orbot/VPN required. Fail-Closed Tor DNS + Cloudflare/Quad9 DoH (`zero Dns.SYSTEM`). |
-| Cryptography | OpenPGP Ed25519 + X25519, AES-256-GCM | Bouncy Castle 1.78 (Android) and OpenPGP.js v6 (Web). Sign-then-Encrypt with mandatory SEIPD/MDC integrity checks, 30-digit Safety Numbers, monotonic `seq` anti-replay, signed E2EE delivery receipts. |
+| Cryptography | OpenPGP Ed25519 + X25519, AES-256-GCM | Bouncy Castle 1.87 (Android) and OpenPGP.js v6 (Web). Sign-then-Encrypt with mandatory SEIPD/MDC integrity checks, 30-digit Safety Numbers, monotonic `seq` anti-replay, signed E2EE delivery receipts. |
 | Blind Relay | Node.js RAM-Only Dead-Drop (Wire v2) | Random 32-byte `dropId`s + `SHA-256(readToken)`, fixed bucket padding (512 B / 16 KB), immediate ACK-based deletion, primary + backup failover, `/api/v2/relay-info` `buildSha256`. |
 | Self-Hosting & Zero-VPS | Docker, Umbrel, Start9, CasaOS, Terraform, Ghost Relay | One-click Docker + Tor v3 Onion Service (`HiddenServicePoWDefensesEnabled 1`) or companion Android app **Ghost Relay** (`com.ghostkey.relay`) with Simple/Pro modes, QR address card, and embedded Arti Tor v3. |
 | Off-Grid Mesh | BLE Mesh (~100m), Wi-Fi Direct (~200m), LAN mDNS | Same Wire Protocol v2 and OpenPGP E2EE with zero servers or internet connection required. |
