@@ -56,7 +56,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: android/app/src/main/jniLibs
-          key: arti-jni-arm64-v2-${{ hashFiles('rust/arti-mobile/**') }}
+          key: arti-jni-arm64-v3-${{ hashFiles('rust/arti-mobile/**') }}
 
       - name: Cache Arti Relay Native Libraries (libarti_relay.so)
         id: cache-arti-relay
@@ -72,15 +72,15 @@ jobs:
           toolchain: '1.92.0'
           targets: aarch64-linux-android
 
-      - name: Download and verify vendored Rust dependencies
+      - name: Generate vendored Rust dependencies
         if: steps.cache-arti.outputs.cache-hit != 'true'
+        working-directory: ./rust/arti-mobile
         run: |
-          curl --fail --location --retry 3 \
-            https://github.com/ahmed-elbasyony123/GHOSTKEY/releases/download/v3.0.5/vendor.tar.gz \
-            --output rust/arti-mobile/vendor.tar.gz
-          echo "07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b  rust/arti-mobile/vendor.tar.gz" | sha256sum --check -
-          tar -xzf rust/arti-mobile/vendor.tar.gz -C rust/arti-mobile
-          rm rust/arti-mobile/vendor.tar.gz
+          # .cargo/config.toml redirects crates-io to ./vendor, so move it aside
+          # while vendoring (the resolver needs crates.io) and restore it after.
+          mv .cargo/config.toml .cargo/config.toml.offline
+          cargo vendor --locked > /dev/null
+          mv .cargo/config.toml.offline .cargo/config.toml
 
       - name: Install cargo-ndk
         if: steps.cache-arti.outputs.cache-hit != 'true' || steps.cache-arti-relay.outputs.cache-hit != 'true'
@@ -203,7 +203,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: android/app/src/main/jniLibs
-          key: arti-jni-${{ matrix.abi }}-v2-${{ hashFiles('rust/arti-mobile/**') }}
+          key: arti-jni-${{ matrix.abi }}-v3-${{ hashFiles('rust/arti-mobile/**') }}
 
       - name: Cache Arti Relay Native Libraries (${{ matrix.abi }})
         id: cache-arti-relay-legacy
@@ -219,15 +219,15 @@ jobs:
           toolchain: '1.92.0'
           targets: ${{ matrix.rust_target }}
 
-      - name: Download and verify vendored Rust dependencies
+      - name: Generate vendored Rust dependencies
         if: steps.cache-arti-legacy.outputs.cache-hit != 'true'
+        working-directory: ./rust/arti-mobile
         run: |
-          curl --fail --location --retry 3 \
-            https://github.com/ahmed-elbasyony123/GHOSTKEY/releases/download/v3.0.5/vendor.tar.gz \
-            --output rust/arti-mobile/vendor.tar.gz
-          echo "07768537bc01975ecdc04d581ddf649245a8b49526ef4769aae5bd69cd14620b  rust/arti-mobile/vendor.tar.gz" | sha256sum --check -
-          tar -xzf rust/arti-mobile/vendor.tar.gz -C rust/arti-mobile
-          rm rust/arti-mobile/vendor.tar.gz
+          # .cargo/config.toml redirects crates-io to ./vendor, so move it aside
+          # while vendoring (the resolver needs crates.io) and restore it after.
+          mv .cargo/config.toml .cargo/config.toml.offline
+          cargo vendor --locked > /dev/null
+          mv .cargo/config.toml.offline .cargo/config.toml
 
       - name: Install cargo-ndk
         if: steps.cache-arti-legacy.outputs.cache-hit != 'true' || steps.cache-arti-relay-legacy.outputs.cache-hit != 'true'
@@ -314,6 +314,23 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Rust Toolchain
+        if: github.ref == 'refs/heads/main'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.92.0'
+
+      - name: Generate vendor archive for F-Droid
+        if: github.ref == 'refs/heads/main'
+        working-directory: ./rust/arti-mobile
+        run: |
+          mv .cargo/config.toml .cargo/config.toml.offline
+          cargo vendor --locked > /dev/null
+          mv .cargo/config.toml.offline .cargo/config.toml
+          tar -czf "$GITHUB_WORKSPACE/vendor.tar.gz" vendor
+          rm -rf vendor
+          sha256sum "$GITHUB_WORKSPACE/vendor.tar.gz"
+
       - name: Download Release APK Artifact
         uses: actions/download-artifact@v7
         with:
@@ -378,6 +395,8 @@ jobs:
           prerelease: false
           make_latest: true
           generate_release_notes: true
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            vendor.tar.gz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
