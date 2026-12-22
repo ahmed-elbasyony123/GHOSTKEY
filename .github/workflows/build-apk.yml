@@ -49,8 +49,10 @@ jobs:
 
       - name: Install Android SDK platform 37
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37"
+          SDKM="$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -1)"
+          if [ -z "$SDKM" ]; then echo "sdkmanager not found under $ANDROID_SDK_ROOT"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-37"
 
       - name: Make Gradlew Executable
         working-directory: ./android
@@ -201,8 +203,10 @@ jobs:
 
       - name: Install Android SDK platform 37
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37"
+          SDKM="$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -1)"
+          if [ -z "$SDKM" ]; then echo "sdkmanager not found under $ANDROID_SDK_ROOT"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-37"
 
       - name: Make Gradlew Executable
         working-directory: ./android
