@@ -4,18 +4,24 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  Bluetooth,
   Download,
   ExternalLink,
+  Flame,
+  Globe,
+  KeyRound,
   Lock,
+  Mic,
   QrCode,
+  RefreshCw,
   Server,
+  Shield,
   ShieldCheck,
   Smartphone,
   Sparkles,
 } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
-import { OwlyLottie, type OwlyScene } from "@/components/owly/OwlyLottie";
 import { CipherScrambleText, RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { AppShowcase } from "@/components/showcase/AppShowcase";
 import { BidiText } from "@/components/BidiText";
@@ -30,52 +36,17 @@ const CORE_FEATURE_IDS = new Set([
   "physical",
 ]);
 
-const FEATURE_SCENES: Record<string, OwlyScene> = {
-  arti: "tor_stealth",
-  crypto: "keygen",
-  antireplay: "ram_ghost",
-  selfhost: "verified",
-  quickpair: "curious",
-  physical: "locked",
-  mesh: "mesh_radar",
-  media: "ram_ghost",
-  webclient: "waving",
+const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  arti: Shield,
+  crypto: KeyRound,
+  antireplay: RefreshCw,
+  selfhost: Server,
+  quickpair: QrCode,
+  physical: Flame,
+  mesh: Bluetooth,
+  media: Mic,
+  webclient: Globe,
 };
-
-function FeatureOwlyCard({
-  item,
-  idx,
-}: {
-  item: { id: string; title: string; desc: string };
-  idx: number;
-}) {
-  const [replayKey, setReplayKey] = useState(0);
-  const scene = FEATURE_SCENES[item.id] ?? "waving";
-
-  return (
-    <SpotlightCard delay={idx * 0.04} className="p-6 text-center">
-      <div
-        onMouseEnter={() => setReplayKey((k) => k + 1)}
-        onClick={() => setReplayKey((k) => k + 1)}
-        className="flex flex-col items-center cursor-pointer"
-      >
-        <div className="mb-3 flex items-center justify-center">
-          <OwlyLottie
-            scene={scene}
-            size={124}
-            playMode="hover-and-view"
-            replayKey={replayKey}
-            label={item.title}
-          />
-        </div>
-        <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
-        <p className="text-xs sm:text-sm text-muted leading-relaxed">
-          <BidiText text={item.desc} />
-        </p>
-      </div>
-    </SpotlightCard>
-  );
-}
 
 export default function HomePage() {
   const { t, lang, theme } = useSite();
@@ -263,9 +234,18 @@ export default function HomePage() {
         </RevealBlock>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {visibleFeatures.map((item, idx) => (
-            <FeatureOwlyCard key={item.id} item={item} idx={idx} />
-          ))}
+          {visibleFeatures.map((item, idx) => {
+            const Icon = FEATURE_ICONS[item.id] || Shield;
+            return (
+              <SpotlightCard key={item.id} delay={idx * 0.04} className="p-6">
+                <div className="w-10 h-10 rounded-2xl bg-accent-soft text-accent flex items-center justify-center mb-3.5">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
+                <p className="text-xs sm:text-sm text-muted leading-relaxed"><BidiText text={item.desc} /></p>
+              </SpotlightCard>
+            );
+          })}
         </div>
 
         {(extraFeatureCount > 0 || showAllFeatures) && (
