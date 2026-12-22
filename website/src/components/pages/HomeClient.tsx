@@ -4,24 +4,18 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
-  Bluetooth,
   Download,
   ExternalLink,
-  Flame,
-  Globe,
-  KeyRound,
   Lock,
-  Mic,
   QrCode,
-  RefreshCw,
   Server,
-  Shield,
   ShieldCheck,
   Smartphone,
   Sparkles,
 } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 import { OwlyGuardian } from "@/components/owly/OwlyGuardian";
+import { OwlySticker, type OwlyScene } from "@/components/owly/OwlySticker";
 import { CipherScrambleText, RevealBlock, SpotlightCard } from "@/components/motion/MotionPrimitives";
 import { AppShowcase } from "@/components/showcase/AppShowcase";
 import { BidiText } from "@/components/BidiText";
@@ -36,17 +30,52 @@ const CORE_FEATURE_IDS = new Set([
   "physical",
 ]);
 
-const FEATURE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  arti: Shield,
-  crypto: KeyRound,
-  antireplay: RefreshCw,
-  selfhost: Server,
-  quickpair: QrCode,
-  physical: Flame,
-  mesh: Bluetooth,
-  media: Mic,
-  webclient: Globe,
+const FEATURE_SCENES: Record<string, OwlyScene> = {
+  arti: "tor_stealth",
+  crypto: "keygen",
+  antireplay: "privacy_burn",
+  selfhost: "verified",
+  quickpair: "curious",
+  physical: "privacy_burn",
+  mesh: "mesh_radar",
+  media: "locked",
+  webclient: "waving",
 };
+
+function FeatureOwlyCard({
+  item,
+  idx,
+}: {
+  item: { id: string; title: string; desc: string };
+  idx: number;
+}) {
+  const [replayKey, setReplayKey] = useState(0);
+  const scene = FEATURE_SCENES[item.id] ?? "waving";
+
+  return (
+    <SpotlightCard delay={idx * 0.04} className="p-6 text-center">
+      <div
+        onMouseEnter={() => setReplayKey((k) => k + 1)}
+        onClick={() => setReplayKey((k) => k + 1)}
+        className="flex flex-col items-center cursor-pointer"
+      >
+        <div className="mb-3.5 flex items-center justify-center">
+          <OwlySticker
+            scene={scene}
+            size={136}
+            playMode="hover-and-view"
+            replayKey={replayKey}
+            label={item.title}
+          />
+        </div>
+        <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
+        <p className="text-xs sm:text-sm text-muted leading-relaxed">
+          <BidiText text={item.desc} />
+        </p>
+      </div>
+    </SpotlightCard>
+  );
+}
 
 export default function HomePage() {
   const { t, lang, theme } = useSite();
@@ -178,8 +207,8 @@ export default function HomePage() {
                   "radial-gradient(circle, rgba(34,178,245,0.48) 0%, rgba(245,166,35,0.22) 65%, transparent 80%)",
               }}
             />
-            <div className="w-[205px] h-[205px] sm:w-[290px] sm:h-[290px] lg:w-[360px] lg:h-[360px] flex items-center justify-center">
-              <OwlyGuardian mood="WAVING" size={360} interactive className="!w-full !h-full" />
+            <div className="w-[225px] h-[225px] sm:w-[310px] sm:h-[310px] lg:w-[370px] lg:h-[370px] flex items-center justify-center">
+              <OwlyGuardian mood="WAVING" size={370} interactive perched className="!w-full !h-full" />
             </div>
           </motion.div>
         </div>
@@ -234,18 +263,9 @@ export default function HomePage() {
         </RevealBlock>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {visibleFeatures.map((item, idx) => {
-            const Icon = FEATURE_ICONS[item.id] || Shield;
-            return (
-              <SpotlightCard key={item.id} delay={idx * 0.04} className="p-6">
-                <div className="w-10 h-10 rounded-2xl bg-accent-soft text-accent flex items-center justify-center mb-3.5">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
-                <p className="text-xs sm:text-sm text-muted leading-relaxed"><BidiText text={item.desc} /></p>
-              </SpotlightCard>
-            );
-          })}
+          {visibleFeatures.map((item, idx) => (
+            <FeatureOwlyCard key={item.id} item={item} idx={idx} />
+          ))}
         </div>
 
         {(extraFeatureCount > 0 || showAllFeatures) && (
