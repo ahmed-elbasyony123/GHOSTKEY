@@ -188,34 +188,36 @@ fun MessageBubble(
                         if (hasTail && !isPureMedia) {
                             val drawRightTail = (isOut && !isRtl) || (!isOut && isRtl)
                             val tailW = 7.dp.toPx()
-                            val tailH = 11.dp.toPx()
+                            val tailH = 12.dp.toPx()
                             val path = Path().apply {
                                 if (drawRightTail) {
                                     val x = size.width
                                     val y = size.height
-                                    moveTo(x - 6.dp.toPx(), y)
-                                    lineTo(x + tailW * 0.72f, y)
+                                    moveTo(x - 10.dp.toPx(), y - tailH)
+                                    lineTo(x, y - tailH)
                                     cubicTo(
-                                        x + tailW * 0.27f,
-                                        y,
-                                        x + tailW * 0.1f,
-                                        y - tailH * 0.57f,
-                                        x,
-                                        y - tailH
+                                        x + tailW * 0.08f,
+                                        y - tailH * 0.52f,
+                                        x + tailW * 0.28f,
+                                        y - 0.5.dp.toPx(),
+                                        x + tailW * 0.68f,
+                                        y
                                     )
+                                    lineTo(x - 10.dp.toPx(), y)
                                     close()
                                 } else {
                                     val y = size.height
-                                    moveTo(6.dp.toPx(), y)
-                                    lineTo(-tailW * 0.72f, y)
+                                    moveTo(10.dp.toPx(), y - tailH)
+                                    lineTo(0f, y - tailH)
                                     cubicTo(
-                                        -tailW * 0.27f,
-                                        y,
-                                        -tailW * 0.1f,
-                                        y - tailH * 0.57f,
-                                        0f,
-                                        y - tailH
+                                        -tailW * 0.08f,
+                                        y - tailH * 0.52f,
+                                        -tailW * 0.28f,
+                                        y - 0.5.dp.toPx(),
+                                        -tailW * 0.68f,
+                                        y
                                     )
+                                    lineTo(10.dp.toPx(), y)
                                     close()
                                 }
                             }
@@ -1287,7 +1289,7 @@ private fun PollBubble(
             Spacer(Modifier.height(5.dp))
         }
         val voteUnit = if (result.totalVotes == 1) strings.pollVoteCountSingular else strings.pollVoteCount
-        val pollMetaColor = (if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText).copy(alpha = 0.72f)
+        val pollMetaColor = (if (isOutgoing) palette.bubbleOutgoingText else palette.bubbleIncomingText).copy(alpha = if (palette.isDark) 0.84f else 0.78f)
         Text(
             text = if (hasVoted) {
                 "${strings.pollVoted} · ${result.totalVotes} $voteUnit"
@@ -1304,8 +1306,8 @@ private fun PollBubble(
         Text(
             strings.pollPrivacyNote,
             color = pollMetaColor,
-            fontSize = 10.sp,
-            lineHeight = 13.5.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
             modifier = Modifier.padding(top = 4.dp)
         )
     }
@@ -1653,12 +1655,11 @@ private fun FileAttachmentChip(
         isolateBidiSegment(visual.typeLabel)
     }
     val cardBg = when {
-        isOutgoing && palette.isDark -> Color.Black.copy(alpha = 0.20f)
-        isOutgoing && !palette.isDark -> Color.White.copy(alpha = 0.72f)
-        !isOutgoing && palette.isDark -> Color.White.copy(alpha = 0.06f)
+        isOutgoing && palette.isDark -> Color.Black.copy(alpha = 0.22f)
+        isOutgoing && !palette.isDark -> Color.White.copy(alpha = 0.80f)
+        !isOutgoing && palette.isDark -> Color.White.copy(alpha = 0.08f)
         else -> palette.surfaceVariant
     }
-    val cardBorder = textColor.copy(alpha = if (palette.isDark) 0.14f else 0.18f)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1666,7 +1667,6 @@ private fun FileAttachmentChip(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(cardBg)
-            .border(0.75.dp, cardBorder, RoundedCornerShape(10.dp))
             .then(
                 if (onClick != null || onLongClick != null) {
                     Modifier.combinedClickable(
@@ -1750,15 +1750,6 @@ private fun FileAttachmentChip(
                 contentDescription = strings.mediaProtectedRamOnlyChip,
                 tint = palette.connected,
                 modifier = Modifier.size(14.dp)
-            )
-        }
-        if (onClick != null) {
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = subColor.copy(alpha = 0.75f),
-                modifier = Modifier.size(18.dp)
             )
         }
     }

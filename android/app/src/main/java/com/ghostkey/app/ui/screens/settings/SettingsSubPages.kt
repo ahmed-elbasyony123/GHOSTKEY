@@ -334,22 +334,14 @@ internal fun NetworkSettingsPage(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.surface)
-                    .border(0.5.dp, palette.divider.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Text(
-                    text = strings.backupRelayExplanation,
-                    color = palette.textSecondary,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
-                )
-            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = strings.backupRelayExplanation,
+                color = palette.textSecondary,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
             if (showReconnectBtn) {
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedButton(

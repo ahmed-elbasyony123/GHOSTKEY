@@ -1403,6 +1403,12 @@ internal fun ZeroLeakPptxBody(
                 .height(0.5.dp)
                 .background(palette.divider)
         )
+        val allSlidesVisible by remember(activeDeck.slides.size) {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                info.visibleItemsInfo.size >= activeDeck.slides.size && activeDeck.slides.isNotEmpty()
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1410,6 +1416,32 @@ internal fun ZeroLeakPptxBody(
                 .padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
+            if (allSlidesVisible && zoomScale <= 1.05f) {
+                val total = activeDeck.slides.size
+                val summary = if (isRtl) {
+                    when {
+                        total == 1 -> "شريحة واحدة"
+                        total == 2 -> "شريحتان"
+                        total in 3..10 -> "$total شرائح"
+                        else -> "$total شريحة"
+                    }
+                } else {
+                    if (total == 1) "1 slide" else "$total slides"
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.surfaceVariant,
+                    modifier = Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+                ) {
+                    Text(
+                        text = summary,
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
+                }
+            } else {
             val canPrev = currentSlide > 1
             val canNext = currentSlide < activeDeck.slides.size
             Row(
@@ -1439,9 +1471,9 @@ internal fun ZeroLeakPptxBody(
                 ) {
                     Text(
                         text = if (zoomScale > 1.05f) {
-                            "$currentSlide / ${activeDeck.slides.size} · ${(zoomScale * 100).roundToInt()}%"
+                            "\u2066$currentSlide / ${activeDeck.slides.size} · ${(zoomScale * 100).roundToInt()}%\u2069"
                         } else {
-                            "$currentSlide / ${activeDeck.slides.size}"
+                            "\u2066$currentSlide / ${activeDeck.slides.size}\u2069"
                         },
                         color = palette.textPrimary,
                         style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
@@ -1465,6 +1497,7 @@ internal fun ZeroLeakPptxBody(
                     )
                 }
             }
+            }
         }
     }
 }
@@ -1487,7 +1520,7 @@ private fun PptxSlideCanvasCard(
 ) {
     val palette = GhostTheme.colors
     val isDarkSlide = remember(slide.backgroundFill) { slide.backgroundFill.isDarkFill() }
-    val slideOutline = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
+    val slideOutline = if (palette.isDark) Color.White.copy(alpha = 0.28f) else palette.divider
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (palette.isDark && isDarkSlide) Color(0xFF162033) else Color.White,

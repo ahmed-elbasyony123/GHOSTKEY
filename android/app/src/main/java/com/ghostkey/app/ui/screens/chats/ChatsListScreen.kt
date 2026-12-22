@@ -403,7 +403,7 @@ fun ChatsListScreen(
                             HorizontalDivider(
                                 thickness = 0.5.dp,
                                 color = palette.divider.copy(alpha = 0.45f),
-                                modifier = Modifier.padding(start = 82.dp)
+                                modifier = Modifier.padding(start = 76.dp, end = 16.dp)
                             )
                         }
                         if (!viewingArchived && !searchActive && visibleChats.all { it.isSelfChat }) {

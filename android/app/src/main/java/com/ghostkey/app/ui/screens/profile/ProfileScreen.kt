@@ -161,10 +161,15 @@ fun ProfileScreen(
                             }
                         }
                 ) {
+                    val avatarRingColor = if (myAvatarBase64.isNullOrBlank()) {
+                        com.ghostkey.app.ui.theme.avatarColorFor(myPgpKeys?.dropId ?: userAlias).copy(alpha = 0.36f)
+                    } else {
+                        palette.accent.copy(alpha = 0.32f)
+                    }
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .border(2.dp, palette.accent.copy(alpha = 0.32f), CircleShape)
+                            .border(2.dp, avatarRingColor, CircleShape)
                             .padding(2.dp)
                     ) {
                         AvatarView(

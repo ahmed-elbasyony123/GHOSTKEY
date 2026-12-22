@@ -86,12 +86,12 @@ export default function HomePage() {
               <CipherScrambleText text={t.hero.badge} speedMs={18} />
             </div>
 
-            <h1 className="text-[1.75rem] sm:text-5xl lg:text-[3.25rem] font-extrabold tracking-tight leading-[1.2] text-text">
+            <h1 className={`text-[1.75rem] sm:text-5xl lg:text-[3.1rem] font-extrabold tracking-tight text-text ${isAr ? "leading-[1.35]" : "leading-[1.18]"}`}>
               {isAr ? (
                 <>
-                  <span>{t.hero.titleStart} </span>
+                  <span className="block">{t.hero.titleStart}</span>
                   <span
-                    className={`bg-gradient-to-r bg-clip-text text-transparent ${
+                    className={`block mt-1 bg-gradient-to-r bg-clip-text text-transparent ${
                       isDark
                         ? "from-[#38BDF8] via-[#60A5FA] to-[#34D399]"
                         : "from-[#0284C7] via-[#0369A1] to-[#0F766E]"
@@ -193,7 +193,7 @@ export default function HomePage() {
               <div className={`text-lg sm:text-2xl font-extrabold text-accent ${isAr ? "" : "font-mono"}`}>
                 {stat.value}
               </div>
-              <div className="text-xs font-medium text-muted"><BidiText text={stat.label} /></div>
+              <div className="text-xs sm:text-[13px] font-medium text-muted"><BidiText text={stat.label} /></div>
             </RevealBlock>
           ))}
         </div>

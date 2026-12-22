@@ -26,14 +26,14 @@ export const COPY = {
       switchThemeLight: "الوضع الفاتح",
     },
     hero: {
-      badge: "\u2066\u200EArti Tor\u200E\u2069 مدمج · خوادم لا يُوثق بها (\u2066\u200EZero-Trust\u200E\u2069) · \u2066\u200EGhost Relay\u200E\u2069",
-      titleStart: "Owly Software (أولي) · GhostKey:",
-      titleAccent: "تراسل مشفّر بالكامل عبر Tor وOpenPGP بلا أثر.",
+      badge: "\u2066\u200EArti Tor\u200E\u2069 مدمج · بدون ثقة بالخوادم · \u2066\u200EGhost Relay\u200E\u2069",
+      titleStart: "GhostKey · أولي",
+      titleAccent: "تراسل مشفّر عبر Tor و OpenPGP",
       subtitle:
         "يجمع \u2066\u200EGhostKey\u200E\u2069 بين تشفير \u2066\u200EOpenPGP\u200E\u2069 الحديث ومحرك \u2066\u200ETor\u200E\u2069 الرسمي بلغة \u2066\u200ERust (Arti)\u200E\u2069 مدمجاً داخل التطبيق مع حجب \u2066\u200EOS DNS\u200E\u2069 عبر \u2066\u200EDoH\u200E\u2069، ووسائط محمية في \u2066\u200ERAM\u200E\u2069، وخادم أعمى محصّن أو \u2066\u200EGhost Relay\u200E\u2069 بوضعي التشغيل البسيط والاحترافي.",
       ctaDownload: "تحميل \u2066\u200EAPK\u200E\u2069 الموقّع",
       ctaPair: "فتح \u2066\u200EQuick Pair\u200E\u2069",
-      ctaRelay: "استيراد خادم (\u2066\u200E.onion\u200E\u2069)",
+      ctaRelay: "استيراد خادم .onion",
       ctaSecurity: "استكشف المعمارية",
       owlyStageLabel: "البومة الحارسة — Owly Guardian",
       owlyMoods: {
@@ -354,7 +354,7 @@ export const COPY = {
       tag: "التحميل والإصدارات الرسمية",
       title: "احصل على \u2066GhostKey\u2069 و \u2066Ghost Relay\u2069 للأندرويد",
       sub: "تطبيقان أصليان بـ \u2066Kotlin\u2069 و \u2066Jetpack Compose\u2069 مع محرك \u2066Arti\u2069 مدمج. كل إصدار يتم بناؤه وتوقيعه آلياً عبر \u2066GitHub Actions\u2069.",
-      latestCardTitle: "تطبيق التراسل \u2066GhostKey (com.ghostkey.app)\u2069",
+      latestCardTitle: "تطبيق التراسل \u2066GhostKey\u2069",
       loadingRelease: "جارٍ جلب تفاصيل أحدث إصدار من \u2066GitHub\u2069...",
       fallbackNote: "تعذر الاتصال التلقائي بـ \u2066GitHub API\u2069 — يمكنك التحميل مباشرة من صفحة الإصدارات.",
       versionLabel: "الإصدار",
@@ -362,7 +362,7 @@ export const COPY = {
       sizeLabel: "الحجم",
       downloadApkBtn: "تحميل \u2066APK\u2069 الموقّع",
       viewAllReleases: "كل الإصدارات على \u2066GitHub\u2069",
-      fdroidTitle: "حالة \u2066\u200EF\u2011Droid\u200E\u2069 والبناء القابل للتحقق",
+      fdroidTitle: "حالة \u2066\u200EF\u2011Droid\u200E\u2069 والتحقق",
       fdroidBadge: "وصفات جاهزة للمراجعة",
       fdroidDesc:
         "ملفا تعريف \u2066F\u2011Droid\u2069 (\u2066metadata/com.ghostkey.app.yml\u2069 و \u2066metadata/com.ghostkey.relay.yml\u2069) وقوائم المتجر بالعربية والإنجليزية (\u2066fastlane\u2069) مرفوعة في المستودع مع حذف ملفات \u2066.so\u2069 الجاهزة وبناء \u2066Rust\u2069 دون إنترنت. وحتى الإدراج الرسمي، ثبّت الـ \u2066APK\u2069 الموقّع بمفتاح \u2066RSA\u20114096\u2069 من \u2066GitHub Releases\u2069.",

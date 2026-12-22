@@ -21,7 +21,7 @@ export function BidiText({ text }: { text: string }) {
       <span
         key={`${match.index}-${token}`}
         dir="ltr"
-        style={{ unicodeBidi: "isolate" }}
+        style={{ unicodeBidi: "bidi-override", direction: "ltr" }}
         className="inline-block"
       >
         {token}

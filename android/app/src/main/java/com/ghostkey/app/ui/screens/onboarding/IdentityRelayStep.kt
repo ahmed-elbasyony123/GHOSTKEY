@@ -304,7 +304,7 @@ internal fun IdentityRelayStep(
                             )
                         } else {
                             Text(
-                                text = if (isRtl) "اختبار" else "Test",
+                                text = if (isRtl) "اختبار الاتصال" else "Test Relay",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -416,6 +416,19 @@ internal fun IdentityRelayStep(
         )
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (alias.isBlank()) {
+            Text(
+                text = if (GhostTheme.isRtl) "أدخل اسماً مستعاراً للمتابعة" else "Enter a display name to continue",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            )
+        }
 
         PrimaryActionButton(
             text = strings.continueBtn,

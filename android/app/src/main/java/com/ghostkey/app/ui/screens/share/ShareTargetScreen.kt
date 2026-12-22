@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -176,9 +177,19 @@ internal fun ShareTargetScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val selectedLabel = if (isRtl) {
+                    when {
+                        totalSelected == 1 -> "محدد واحد"
+                        totalSelected == 2 -> "محددان"
+                        totalSelected in 3..10 -> "$totalSelected محددين"
+                        else -> "$totalSelected محدداً"
+                    }
+                } else {
+                    "$totalSelected ${strings.selectedCountSuffix}"
+                }
                 Text(
                     text = if (totalSelected > 0) {
-                        "$totalSelected ${strings.selectedCountSuffix}"
+                        selectedLabel
                     } else {
                         strings.shareTargetSubtitle
                     },
@@ -283,11 +294,14 @@ internal fun ShareTargetScreen(
                 )
             }
         } else {
-            LazyColumn(
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)
+                    .fillMaxWidth()
+            ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp)
             ) {
                 if (showContacts) {
                     item(key = "header_contacts") {
@@ -350,6 +364,18 @@ internal fun ShareTargetScreen(
                         )
                     }
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, palette.background.copy(alpha = 0.94f))
+                        )
+                    )
+            )
             }
         }
 
@@ -429,7 +455,7 @@ internal fun ShareTargetScreen(
                                         Text(
                                             text = "×${payload.mediaUris.size}",
                                             color = Color.White,
-                                            fontSize = 9.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -494,15 +520,15 @@ internal fun ShareTargetScreen(
                             // Compact visual toggle pill so users immediately recognize interactivity
                             Box(
                                 modifier = Modifier
-                                    .size(width = 24.dp, height = 14.dp)
+                                    .size(width = 32.dp, height = 18.dp)
                                     .clip(CircleShape)
                                     .background(if (isRamOnly) activeGreen else palette.textTertiary.copy(alpha = 0.45f))
-                                    .padding(2.dp),
+                                    .padding(3.dp),
                                 contentAlignment = if (isRamOnly) Alignment.CenterEnd else Alignment.CenterStart
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(10.dp)
+                                        .size(12.dp)
                                         .clip(CircleShape)
                                         .background(Color.White)
                                 )
@@ -544,7 +570,14 @@ internal fun ShareTargetScreen(
                             textDirection = TextDirection.Content
                         ),
                         shape = RoundedCornerShape(16.dp),
-                        colors = inputFieldColors,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.textSecondary.copy(alpha = 0.36f),
+                            focusedContainerColor = if (palette.isDark) palette.background else Color.White,
+                            unfocusedContainerColor = if (palette.isDark) palette.background else Color.White,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
                         modifier = Modifier.weight(1f)
                     )
 
@@ -655,7 +688,7 @@ private fun RecipientSelectRow(
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onToggle)
             .background(
-                if (selected) palette.accentSoft.copy(alpha = if (palette.isDark) 0.45f else 0.35f)
+                if (selected) palette.accentSoft.copy(alpha = if (palette.isDark) 0.32f else 0.22f)
                 else Color.Transparent
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),

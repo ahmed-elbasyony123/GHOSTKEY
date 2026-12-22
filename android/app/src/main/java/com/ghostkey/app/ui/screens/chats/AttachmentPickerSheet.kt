@@ -52,6 +52,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -461,10 +462,11 @@ fun AttachmentPickerSheet(
                             }
                         }
                     } else {
+                        Box(modifier = Modifier.fillMaxSize()) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(3.dp),
+                            contentPadding = PaddingValues(start = 3.dp, end = 3.dp, top = 3.dp, bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
@@ -503,6 +505,18 @@ fun AttachmentPickerSheet(
                                     }
                                 )
                             }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(18.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, palette.surfaceElevated.copy(alpha = 0.92f))
+                                    )
+                                )
+                        )
                         }
                     }
                 }
@@ -778,9 +792,14 @@ private fun AttachmentAction(
                 .background(
                     when {
                         active -> palette.accent
-                        enabled -> palette.accent.copy(alpha = 0.13f)
+                        enabled -> if (palette.isDark) palette.surfaceVariant else palette.accent.copy(alpha = 0.14f)
                         else -> palette.textTertiary.copy(alpha = 0.10f)
                     }
+                )
+                .then(
+                    if (!active && enabled && palette.isDark) {
+                        Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                    } else Modifier
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -864,7 +883,7 @@ private fun MediaGridTile(
         label = "MediaTileCorner"
     )
     val badgeBg by animateColorAsState(
-        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.42f),
+        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.34f),
         animationSpec = tween(180),
         label = "MediaBadgeBg"
     )
@@ -1130,7 +1149,7 @@ private fun loadThumbnail(context: Context, uri: Uri, isVideo: Boolean): Bitmap?
             val path = uri.path ?: return null
             if (isVideo) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ThumbnailUtils.createVideoThumbnail(File(path), Size(180, 180), null)
+                    ThumbnailUtils.createVideoThumbnail(File(path), Size(360, 360), null)
                 } else {
                     @Suppress("DEPRECATION")
                     ThumbnailUtils.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND)
@@ -1147,7 +1166,7 @@ private fun loadThumbnail(context: Context, uri: Uri, isVideo: Boolean): Bitmap?
                 rotateBitmapByExif(bmp, path)
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            context.contentResolver.loadThumbnail(uri, Size(180, 180), null)
+            context.contentResolver.loadThumbnail(uri, Size(360, 360), null)
         } else {
             @Suppress("DEPRECATION")
             if (isVideo) {

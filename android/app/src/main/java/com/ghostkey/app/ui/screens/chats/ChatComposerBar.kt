@@ -319,7 +319,7 @@ internal fun ChatComposerBar(
 
                     val actionBg by animateColorAsState(
                         targetValue = if (isTextEmpty) {
-                            if (palette.isDark) palette.surfaceVariant else palette.accentSoft
+                            if (palette.isDark) palette.surfaceVariant else palette.accent.copy(alpha = 0.18f)
                         } else palette.accent,
                         animationSpec = tween(200),
                         label = "SendMicBg"
@@ -332,6 +332,15 @@ internal fun ChatComposerBar(
                             .pressBounce(sendMicInteraction, pressedScale = 0.88f)
                             .clip(CircleShape)
                             .background(actionBg)
+                            .then(
+                                if (isTextEmpty) {
+                                    Modifier.border(
+                                        0.75.dp,
+                                        if (palette.isDark) palette.divider else palette.accent.copy(alpha = 0.35f),
+                                        CircleShape
+                                    )
+                                } else Modifier
+                            )
                             .semantics { contentDescription = actionDesc }
                             .combinedClickable(
                                 interactionSource = sendMicInteraction,

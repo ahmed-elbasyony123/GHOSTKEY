@@ -189,7 +189,7 @@ fun LockScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Box(
-                        modifier = Modifier.heightIn(min = 22.dp),
+                        modifier = Modifier.heightIn(min = if (isError) 22.dp else 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         AnimatedContent(
@@ -213,29 +213,22 @@ fun LockScreen(
             }
 
             if (appPinConfigured) {
-                // Compact overlay slot for manual submit (any 4..8 digit PIN) without pushing keypad up
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp),
-                    contentAlignment = Alignment.Center
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = enteredPin.length >= 4,
+                    enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
+                    exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
                 ) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = enteredPin.length >= 4,
-                        enter = scaleIn(initialScale = 0.85f, animationSpec = GhostSprings.Bouncy) + fadeIn(tween(150)),
-                        exit = scaleOut(targetScale = 0.85f) + fadeOut(tween(120))
-                    ) {
-                        PrimaryActionButton(
-                            text = strings.continueBtn,
-                            onClick = { submitPin(enteredPin) },
-                            modifier = Modifier
-                                .widthIn(max = 220.dp)
-                                .heightIn(min = 48.dp)
-                        )
-                    }
+                    PrimaryActionButton(
+                        text = strings.continueBtn,
+                        onClick = { submitPin(enteredPin) },
+                        modifier = Modifier
+                            .padding(top = 6.dp, bottom = 10.dp)
+                            .widthIn(max = 220.dp)
+                            .heightIn(min = 48.dp)
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 InAppNumericKeypad(
                     onDigit = ::handleDigit,

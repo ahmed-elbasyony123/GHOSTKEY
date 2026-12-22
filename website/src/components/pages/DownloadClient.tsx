@@ -279,7 +279,7 @@ export default function DownloadPage() {
                   <Package className="w-5 h-5 text-accent" />
                   <span>{t.downloadPage.latestCardTitle}</span>
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-ok/15 text-ok">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-ok/15 text-ok whitespace-nowrap shrink-0">
                   arm64-v8a
                 </span>
               </div>
@@ -431,6 +431,32 @@ export default function DownloadPage() {
                   t.downloadPage.fdroidDesc
                 )}
               </p>
+              <ul className="space-y-1.5 text-xs text-muted pt-1">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-ok shrink-0 mt-0.5" />
+                  <span>
+                    {lang === "ar"
+                      ? "تُبنى مكتبات Rust بدون إنترنت ومن المصدر الكامل."
+                      : "Rust libraries built offline from full source."}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-ok shrink-0 mt-0.5" />
+                  <span>
+                    {lang === "ar"
+                      ? "قوائم المتجر بالعربية والإنجليزية جاهزة للمراجعة."
+                      : "Bilingual EN/AR Fastlane store metadata included."}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-ok shrink-0 mt-0.5" />
+                  <span>
+                    {lang === "ar"
+                      ? "بدون أي ملفات ثنائية جاهزة أو متعقبات خارجية."
+                      : "Zero prebuilt binaries or third-party trackers."}
+                  </span>
+                </li>
+              </ul>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2.5">

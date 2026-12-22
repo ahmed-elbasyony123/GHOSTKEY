@@ -197,8 +197,8 @@ internal fun QuickReactionsEditorSheet(
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = palette.accentSoft,
                         contentColor = palette.accent,
-                        disabledContainerColor = palette.surfaceVariant,
-                        disabledContentColor = palette.textPrimary.copy(alpha = 0.58f)
+                        disabledContainerColor = palette.surface,
+                        disabledContentColor = palette.textTertiary.copy(alpha = 0.45f)
                     ),
                     modifier = Modifier.heightIn(min = 50.dp)
                 ) {
@@ -216,8 +216,8 @@ internal fun QuickReactionsEditorSheet(
                     .background(palette.surface)
                     .border(0.85.dp, cardBorder, RoundedCornerShape(16.dp))
                     .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 QuickReactionsCodec.CURATED_REACTION_POOL.forEach { emoji ->
                     val isActive = emoji in selected

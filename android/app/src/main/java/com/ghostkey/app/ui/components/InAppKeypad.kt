@@ -67,9 +67,9 @@ fun PinCodeBoxes(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val spacing = if (count >= 7) 6.dp else 10.dp
-            val maxBoxWidth = ((maxWidth - spacing * (count - 1)) / count).coerceIn(28.dp, 42.dp)
-            val boxHeight = (maxBoxWidth * 1.2f).coerceIn(38.dp, 50.dp)
+            val spacing = if (count >= 7) 6.dp else 8.dp
+            val maxBoxWidth = ((maxWidth - spacing * (count - 1)) / count).coerceIn(28.dp, 36.dp)
+            val boxHeight = (maxBoxWidth * 1.28f).coerceIn(40.dp, 46.dp)
             val dotSize = if (maxBoxWidth < 34.dp) 10.dp else 12.dp
             Row(
                 modifier = Modifier.shakeOnError(isError, key = errorKey),
@@ -208,7 +208,7 @@ fun InAppNumericKeypad(
                                 key == "BIO" -> palette.accentSoft
                                 isPressed && isUtility && keyEnabled -> palette.surfaceVariant
                                 isPressed && keyEnabled -> palette.accentSoft
-                                isUtility -> Color.Transparent
+                                key == "DEL" || key == "C" -> palette.surface.copy(alpha = 0.65f)
                                 else -> palette.surface
                             },
                             label = "KeypadKeyBg"
@@ -219,15 +219,15 @@ fun InAppNumericKeypad(
                                 .graphicsLayer {
                                     scaleX = keyScale
                                     scaleY = keyScale
-                                    alpha = if (keyEnabled) 1f else 0.35f
+                                    alpha = if (keyEnabled) 1f else 0.42f
                                 }
                                 .clip(CircleShape)
                                 .background(keyBg)
                                 .then(
                                     when {
-                                        key == "BIO" -> Modifier.border(0.75.dp, palette.accent.copy(alpha = 0.25f), CircleShape)
-                                        !isUtility -> Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), CircleShape)
-                                        else -> Modifier
+                                        key == "BIO" -> Modifier.border(0.75.dp, palette.accent.copy(alpha = 0.28f), CircleShape)
+                                        key == "DEL" || key == "C" -> Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.55f), CircleShape)
+                                        else -> Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), CircleShape)
                                     }
                                 )
                                 .clickable(
