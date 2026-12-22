@@ -73,7 +73,7 @@ val syncWebUiAssets by tasks.registering(Sync::class) {
 
 android {
     namespace = "com.ghostkey.relay"
-    compileSdk = 34
+    compileSdk = 37
 
     sourceSets {
         getByName("main") {
@@ -110,7 +110,7 @@ android {
     defaultConfig {
         applicationId = "com.ghostkey.relay"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 37
         versionCode = ciVersionCode
         versionName = ciVersionName
 

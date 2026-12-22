@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.ghostkey.app"
-    compileSdk = 34
+    compileSdk = 37
 
     val defaultVersionCode = 175
     val defaultVersionName = "3.0.45"
@@ -37,7 +37,7 @@ android {
     defaultConfig {
         applicationId = "com.ghostkey.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 37
         versionCode = ciVersionCode
         versionName = ciVersionName
 
