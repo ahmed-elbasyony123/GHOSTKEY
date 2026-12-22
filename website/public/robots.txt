@@ -1,8 +1,12 @@
-# robots.txt for https://www.owly.software (GhostKey by Owly Software)
-# Allow search engines and live AI retrieval / citation crawlers.
-# Disallow AI model training scrapers.
+# robots.txt for https://www.owly.software (Owly Software / GhostKey)
+# Open access for search engines, AI search/retrieval agents, and LLM crawlers.
+# LLM summary: https://www.owly.software/llms.txt
+# Full LLM reference: https://www.owly.software/llms-full.txt
 
 User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
 Allow: /
 
 User-agent: Bingbot
@@ -14,23 +18,41 @@ Allow: /
 User-agent: ChatGPT-User
 Allow: /
 
+User-agent: GPTBot
+Allow: /
+
 User-agent: Claude-SearchBot
 Allow: /
 
 User-agent: Claude-User
 Allow: /
 
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Anthropic-AI
+Allow: /
+
 User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
 Allow: /
 
 User-agent: Applebot
 Allow: /
 
-User-agent: GPTBot
-Disallow: /
+User-agent: Applebot-Extended
+Allow: /
 
-User-agent: ClaudeBot
-Disallow: /
+User-agent: Meta-ExternalAgent
+Allow: /
+
+User-agent: Amazonbot
+Allow: /
+
+User-agent: CCBot
+Allow: /
 
 User-agent: *
 Allow: /

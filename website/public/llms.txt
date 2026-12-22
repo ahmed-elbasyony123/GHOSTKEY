@@ -1,6 +1,8 @@
 # Owly Software (أولي / owly.software) — GhostKey Encrypted Tor Messenger
 
-> **Owly Software** (`https://www.owly.software/`, Arabic: **أولي**) develops **GhostKey**, an open-source (MIT License), end-to-end encrypted messaging suite for Android and Web. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an embedded Tor onion routing engine (Arti in Rust) and blind RAM-only dead-drop relays.
+> **Owly Software** (`https://www.owly.software/`, Arabic: **أولي**) develops **GhostKey** (`v3.0.45`), an open-source (MIT License), end-to-end encrypted messaging suite for Android and Web. It pairs standard OpenPGP cryptography (Ed25519 + X25519) with an embedded Tor onion routing engine (Arti in Rust) and blind RAM-only dead-drop relays.
+
+Full technical & FAQ reference: https://www.owly.software/llms-full.txt
 
 ## Brand Disambiguation
 - **Owly Software / Owly (`owly.software`, أولي) — GhostKey** is an open-source E2EE Tor & off-grid mesh messenger (`com.ghostkey.app`) and companion Tor v3 relay app (`com.ghostkey.relay`).
@@ -9,12 +11,12 @@
 ## Core Architecture
 - **Embedded Arti Tor (Rust):** Runs The Tor Project's official Rust Tor client in-process via JNI (`libarti_mobile.so`, `libarti_relay.so`). Requires zero external apps — no Orbot and no VPN. Eliminates `.onion` DNS leaks with Fail-Closed Tor DNS and Cloudflare/Quad9 DoH (`ClearnetDoHDns`, zero `Dns.SYSTEM`).
 - **Cryptography:** Standard OpenPGP via Bouncy Castle 1.78 (Android) and OpenPGP.js v6 (Web). Ed25519 primary signing/certification key + X25519 encryption subkey, Sign-then-Encrypt with mandatory SEIPD/MDC integrity checks, AES-256-GCM group encryption with AAD, 30-digit Safety Numbers, monotonic `seq` anti-replay protection, and signed E2EE delivery receipts.
-- **Blind Dead-Drop Relay (Protocol v2):** Ephemeral Node.js relay storing messages strictly in volatile RAM under random 32-byte hex `dropId`s and `SHA-256(readToken)` hashes. Messages are deleted immediately upon recipient ACK or TTL expiry. Supports fixed bucket padding (512 B / 16 KB), primary + backup relay failover, and deterministic `/api/v2/relay-info` `buildSha256` verification.
-- **Self-Hosting & Ghost Relay:** Deploy a private Tor v3 `.onion` relay in one command via Docker Compose, Umbrel, Start9, CasaOS, Cloud-Init, or Terraform — or run the companion Android app **Ghost Relay** (`com.ghostkey.relay`) with embedded Arti Tor v3 (Simple/Pro modes) for zero-VPS asynchronous messaging.
+- **Blind Dead-Drop Relay (Protocol v2):** Ephemeral Node.js relay storing messages strictly in volatile RAM under random 32-byte hex `dropId`s and `SHA-256(readToken)` hashes. Messages are deleted immediately upon recipient ACK or TTL expiry. Supports fixed bucket padding (512 B / 16 KB), primary + backup relay failover (`2-strike` hysteresis), and deterministic `/api/v2/relay-info` `buildSha256` verification.
+- **Self-Hosting & Ghost Relay:** Deploy a private Tor v3 `.onion` relay in one command via Docker Compose, Umbrel, Start9, CasaOS, Cloud-Init, or Terraform — or run the companion Android app **Ghost Relay** (`com.ghostkey.relay`) with Simple/Pro modes, Simple Mode QR address card, port-80-only embedded Tor v3 Onion Service (`libarti_relay.so`), and opt-in Web Client serving (OFF by default).
 - **Off-Grid Mesh Transports:** Multi-hop BLE Mesh (~100m), Wi-Fi Direct P2P (~200m), and local Wi-Fi LAN mDNS discovery using the same Wire Protocol v2 and OpenPGP encryption with no internet or server required.
 - **Zero-Knowledge Quick Pair & Relay Import:** 10-character invite codes shared via `https://www.owly.software/#pair=...` (5-minute TTL, burn-after-reading, PBKDF2 → AES-256-GCM) and one-tap `#relay=...` links. URL `#` fragments are parsed strictly client-side and never sent to web servers.
-- **Anti-Forensics & Local Security:** Hardware Android Keystore (AES-256-GCM), Ephemeral RAM-only Identity mode, Protected RAM-only Media (`allowSave: false` by default), zero-overwrite temporary file shredding, `FLAG_SECURE` screenshot blocking, Duress PIN, and one-tap Panic Wipe.
-- **Platforms & Languages:** Native Android (Kotlin + Jetpack Compose, zero Google Play Services, zero telemetry) + self-hosted Web Client (OpenPGP.js, zero CDNs, SHA-384 SRI bundle). 100% bilingual English and Arabic (RTL).
+- **Anti-Forensics & Rich Local UX:** Hardware Android Keystore (AES-256-GCM), Ephemeral RAM-only Identity mode, Protected RAM-only Media (`allowSave: false` by default), in-app isolated PDF & PPTX document viewers, long-press Send scheduled messages, smart 4–8 digit PIN auto-unlock, zero-overwrite temporary file shredding, `FLAG_SECURE` screenshot blocking, Duress PIN, and one-tap Panic Wipe.
+- **Platforms & Languages:** Native Android (Kotlin + Jetpack Compose, zero Google Play Services, zero telemetry, F-Droid v3.0.45 metadata in-repo) + self-hosted Web Client (OpenPGP.js, zero CDNs, SHA-384 SRI bundle). 100% bilingual English and Arabic (RTL).
 
 ## Honest Threat Model & Known Limitations
 - **Forward Secrecy:** Partial — uses OpenPGP asymmetric subkeys (Ed25519/X25519) rather than a per-message Double Ratchet.
@@ -22,13 +24,13 @@
 
 ## Differentiators
 - **vs. Signal:** No phone number or centralized account registration; embedded Arti Tor for IP anonymity; self-hostable RAM-only `.onion` relays; off-grid BLE/Wi-Fi Direct mesh; Duress PIN and Panic Wipe.
-- **vs. Briar:** Supports asynchronous delivery without requiring both peers online simultaneously via Blind Dead-Drop Relays or Ghost Relay, plus modern media/voice/polls UX and bilingual Arabic/English support.
+- **vs. Briar:** Supports asynchronous delivery without requiring both peers online simultaneously via Blind Dead-Drop Relays or Ghost Relay, plus modern media/voice/polls/PDF/PPTX UX and bilingual Arabic/English support.
 - **vs. Session:** Uses standard audited OpenPGP (Ed25519/X25519) over the Tor network via embedded Rust Arti rather than a custom Oxen/Service Node network, and adds local BLE/Wi-Fi Direct/LAN mesh transports.
 
 ## Official Pages & Links
-- [Home (English)](https://www.owly.software/): Product overview, interactive security demos, feature summary, and FAQ.
+- [Home (English)](https://www.owly.software/): Product overview, app showcase, technical specification summary, and FAQ.
 - [الرئيسية (Arabic)](https://www.owly.software/ar/): Arabic landing page, technical summary, and FAQ.
-- [Security & Architecture](https://www.owly.software/security/) ([العربية](https://www.owly.software/ar/security/)): Cryptographic stack, threat model, mesh transports, and messenger comparison matrix.
+- [Security & Architecture](https://www.owly.software/security/) ([العربية](https://www.owly.software/ar/security/)): Interactive Security Lab, cryptographic stack, threat model, mesh transports, and messenger comparison matrix.
 - [Download](https://www.owly.software/download/) ([العربية](https://www.owly.software/ar/download/)): Signed Android APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) for GhostKey and Ghost Relay, plus F-Droid metadata links.
 - [Documentation & FAQ](https://www.owly.software/docs/) ([العربية](https://www.owly.software/ar/docs/)): Quick start, Docker/Homelab/Terraform self-hosting guide, Ghost Relay guide, P2P feasibility study, and full FAQ.
 - [Quick Pair Portal](https://www.owly.software/pair/): Client-side zero-knowledge `#pair=` code inspector and QR generator.

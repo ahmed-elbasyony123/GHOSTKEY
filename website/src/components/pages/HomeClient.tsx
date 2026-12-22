@@ -4,11 +4,13 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  ArrowRight,
   Bluetooth,
   Download,
   ExternalLink,
   Flame,
   Globe,
+  Info,
   KeyRound,
   Lock,
   Mic,
@@ -26,6 +28,7 @@ import { CipherScrambleText, RevealBlock, SpotlightCard } from "@/components/mot
 import { AppShowcase } from "@/components/showcase/AppShowcase";
 import { BidiText } from "@/components/BidiText";
 import { GITHUB_REPO_URL } from "@/lib/i18n";
+import { HOME_FAQS_AR, HOME_FAQS_EN, HOME_SPEC_ROWS } from "@/lib/seo";
 
 const CORE_FEATURE_IDS = new Set([
   "arti",
@@ -234,16 +237,19 @@ export default function HomePage() {
         </RevealBlock>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {visibleFeatures.map((item, idx) => {
+          {t.featuresGrid.items.map((item, idx) => {
             const Icon = FEATURE_ICONS[item.id] || Shield;
+            const isExtraHidden = !showAllFeatures && !CORE_FEATURE_IDS.has(item.id);
             return (
-              <SpotlightCard key={item.id} delay={idx * 0.04} className="p-6">
-                <div className="w-10 h-10 rounded-2xl bg-accent-soft text-accent flex items-center justify-center mb-3.5">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
-                <p className="text-xs sm:text-sm text-muted leading-relaxed"><BidiText text={item.desc} /></p>
-              </SpotlightCard>
+              <div key={item.id} className={isExtraHidden ? "hidden" : undefined}>
+                <SpotlightCard delay={idx * 0.04} className="p-6 h-full">
+                  <div className="w-10 h-10 rounded-2xl bg-accent-soft text-accent flex items-center justify-center mb-3.5">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-base font-extrabold text-text mb-1.5">{item.title}</h3>
+                  <p className="text-xs sm:text-sm text-muted leading-relaxed"><BidiText text={item.desc} /></p>
+                </SpotlightCard>
+              </div>
             );
           })}
         </div>
@@ -267,6 +273,109 @@ export default function HomePage() {
             </button>
           </div>
         )}
+      </section>
+
+      {/* FACTUAL TECHNICAL SPECIFICATION SUMMARY (STATIC HTML FOR SEARCH & LLMS) */}
+      <section
+        id="specifications"
+        className="max-w-7xl mx-auto px-4 sm:px-6 pb-16 space-y-6"
+      >
+        <RevealBlock className="max-w-3xl space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>
+              {isAr ? "ملخص تقني موثّق" : "Technical Specification Summary"}
+            </span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
+            {isAr
+              ? "مواصفات GhostKey من Owly Software (أولي) — حقائق قابلة للمقارنة"
+              : "Owly Software GhostKey at a Glance — Verifiable Specs"}
+          </h2>
+          <p className="text-sm text-muted leading-relaxed">
+            {isAr
+              ? "ملخص تقني مباشر لمعمارية GhostKey من Owly Software (أولي / owly.software) — مبني على الكود المصدري المفتوح برخصة MIT."
+              : "A factual, comparison-ready summary of GhostKey by Owly Software (owly.software) — grounded directly in the MIT-licensed open-source codebase."}
+          </p>
+        </RevealBlock>
+
+        <div className="overflow-x-auto rounded-3xl bg-surface border border-border">
+          <table className="w-full text-start border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="border-b border-border bg-bg/60 text-muted">
+                <th className="py-3.5 px-5 text-start font-bold">
+                  {isAr ? "المجال" : "Layer"}
+                </th>
+                <th className="py-3.5 px-5 text-start font-bold">
+                  {isAr ? "المعيار المستخدم" : "Implementation"}
+                </th>
+                <th className="py-3.5 px-5 text-start font-bold">
+                  {isAr ? "التفاصيل التقنية" : "Technical Details"}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {HOME_SPEC_ROWS.map((row) => (
+                <tr key={row.categoryEn} className="align-top">
+                  <td className="py-4 px-5 font-extrabold text-text whitespace-nowrap">
+                    {isAr ? row.categoryAr : row.categoryEn}
+                  </td>
+                  <td className="py-4 px-5 font-semibold text-accent">
+                    <BidiText text={isAr ? row.specAr : row.specEn} />
+                  </td>
+                  <td className="py-4 px-5 text-muted leading-relaxed">
+                    <BidiText text={isAr ? row.detailsAr : row.detailsEn} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* ON-PAGE FAQ (ALL ANSWERS RENDERED DIRECTLY IN RAW STATIC HTML) */}
+      <section id="faq" className="max-w-7xl mx-auto px-4 sm:px-6 pb-16 space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <RevealBlock className="max-w-2xl space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-owly-gold">
+              <Info className="w-3.5 h-3.5" />
+              <span>{isAr ? "الأسئلة الشائعة" : "Frequently Asked Questions"}</span>
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-text leading-snug">
+              {isAr
+                ? "إجابات مباشرة حول GhostKey و Owly Software (أولي)"
+                : "Key Questions About Owly Software & GhostKey"}
+            </h2>
+          </RevealBlock>
+
+          <Link
+            href={`${prefix}/docs/`}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-surface border border-border hover:border-accent text-accent transition-colors"
+          >
+            <span>{isAr ? "كل التوثيق والأسئلة" : "Full Docs & FAQ"}</span>
+            <ArrowRight className={`w-3.5 h-3.5 ${isAr ? "rotate-180" : ""}`} />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {(isAr ? HOME_FAQS_AR : HOME_FAQS_EN).map((item, idx) => (
+            <details
+              key={item.q}
+              open={idx < 2}
+              className="group rounded-2xl bg-surface border border-border px-5 py-4"
+            >
+              <summary className="cursor-pointer list-none flex items-center justify-between gap-3 font-bold text-sm text-text hover:text-accent transition-colors">
+                <span><BidiText text={item.q} /></span>
+                <span className="shrink-0 text-xs font-mono text-accent group-open:rotate-45 transition-transform">
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 pt-3 border-t border-border/60 text-xs sm:text-sm text-muted leading-relaxed">
+                <BidiText text={item.a} />
+              </p>
+            </details>
+          ))}
+        </div>
       </section>
 
       {/* FINAL CTA BANNER */}

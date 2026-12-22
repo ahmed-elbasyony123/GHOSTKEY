@@ -34,18 +34,11 @@ Audited files:
 - `metadata/com.ghostkey.relay.yml`
 - `fastlane/metadata/android/en-US/` & `fastlane/metadata/android/ar/`
 
-### Fixed Now
-- Added `WebSite: https://www.owly.software` to both `metadata/com.ghostkey.app.yml` and `metadata/com.ghostkey.relay.yml`.
+### Fixed / Synced
+- `metadata/com.ghostkey.app.yml` and `metadata/com.ghostkey.relay.yml` are now synced to **`v3.0.45` (`versionCode: 175`)** with pinned commit `218955f11e0f514febfb7a960aa615ecc2c1a89c`, `WebSite: https://www.owly.software`, `AuthorWebSite: https://www.owly.software`, and F-Droid CI formatting.
 
-### Remaining F-Droid RFP Action Items Before Submitting MR to `fdroiddata`
-1. **Sync `metadata/com.ghostkey.app.yml` to latest release tag:**
-   - Currently pinned to `versionName: 3.0.5` / `versionCode: 114` (`commit: 4f5142acdabb61459311b9ffaec5911f758325fb`), whereas `fastlane/metadata/android/en-US/changelogs/` has changelogs up to `132.txt`. Update `Builds`, `CurrentVersion`, `CurrentVersionCode`, and the `vendor.tar.gz` SHA-256 in `MaintainerNotes` to match the latest tagged release before opening the F-Droid RFP.
-2. **Pin `metadata/com.ghostkey.relay.yml` commit hash:**
-   - `commit: HEAD` is not accepted by F-Droid's `fdroiddata` linter. Pin it to a real git commit hash or release tag when submitting Ghost Relay.
-3. **Add Fastlane visual assets for F-Droid listing:**
-   - Create `fastlane/metadata/android/en-US/images/icon.png` (512×512 PNG), `featureGraphic.png` (1024×500 PNG), and 2–4 screenshots under `fastlane/metadata/android/en-US/images/phoneScreenshots/` (and optionally mirror in `ar/images/`).
-4. **Rust offline vendor staging note:**
-   - `com.ghostkey.app.yml` already documents the vendored Cargo archive cleanly in `MaintainerNotes`; when opening the RFP issue on GitLab (`fdroid/rfp`), link the exact release tag's `vendor.tar.gz` and its SHA-256 checksum.
+### Remaining F-Droid RFP Check Before Submitting MR to `fdroiddata`
+- Verify `fastlane/metadata/android/en-US/images/` contains up-to-date `icon.png`, `featureGraphic.png`, and `phoneScreenshots/` matching `v3.0.45`, and link the release tag's `vendor.tar.gz` + SHA-256 in the GitLab `fdroid/rfp` issue.
 
 ---
 

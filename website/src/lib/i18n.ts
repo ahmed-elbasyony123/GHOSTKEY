@@ -27,8 +27,8 @@ export const COPY = {
     },
     hero: {
       badge: "\u2066\u200EArti Tor\u200E\u2069 مدمج · بدون ثقة بالخوادم · \u2066\u200EGhost Relay\u200E\u2069",
-      titleStart: "تراسل مشفّر بدون أثر",
-      titleAccent: "عبر Tor — بلا خوادم موثوقة",
+      titleStart: "Owly Software (أولي) · GhostKey:",
+      titleAccent: "تراسل مشفّر عبر Tor وOpenPGP بدون أثر",
       subtitle:
         "محادثات مشفّرة بالكامل بمفاتيح \u2066\u200EOpenPGP\u200E\u2069 عبر شبكة \u2066\u200ETor\u200E\u2069 مدمجة داخل التطبيق، بدون رقم هاتف وبدون تخزين رسائلك على أي خادم.",
       ctaDownload: "تحميل \u2066\u200EAPK\u200E\u2069 الموقّع",

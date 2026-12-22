@@ -1,0 +1,40 @@
+# Owly Software (أولي / owly.software) — GhostKey Full Technical & FAQ Reference
+
+> Canonical Website: https://www.owly.software/ (English) | https://www.owly.software/ar/ (Arabic)
+> Source Code: https://github.com/ahmed-elbasyony123/GHOSTKEY (MIT License)
+> Current Release Series: v3.0.45 (Android `com.ghostkey.app` & companion `com.ghostkey.relay` + Self-Hosted Web Client)
+
+## 1. Identity & Disambiguation
+- **Owly Software** (`owly.software`, Arabic: **أولي**) is the publisher of **GhostKey**, an open-source end-to-end encrypted Tor and off-grid mesh messenger.
+- It is unrelated to other apps named "Owly" (such as screen-awake utilities, parenting apps, or educational apps).
+
+## 2. Technical Specifications
+| Layer | Implementation | Details |
+| :--- | :--- | :--- |
+| Tor Onion Routing | Embedded Arti (Rust) in-process | Official Tor Project Rust client via JNI (`libarti_mobile.so`, `libarti_relay.so`). Zero Orbot/VPN required. Fail-Closed Tor DNS + Cloudflare/Quad9 DoH (`zero Dns.SYSTEM`). |
+| Cryptography | OpenPGP Ed25519 + X25519, AES-256-GCM | Bouncy Castle 1.78 (Android) and OpenPGP.js v6 (Web). Sign-then-Encrypt with mandatory SEIPD/MDC integrity checks, 30-digit Safety Numbers, monotonic `seq` anti-replay, signed E2EE delivery receipts. |
+| Blind Relay | Node.js RAM-Only Dead-Drop (Wire v2) | Random 32-byte `dropId`s + `SHA-256(readToken)`, fixed bucket padding (512 B / 16 KB), immediate ACK-based deletion, primary + backup failover, `/api/v2/relay-info` `buildSha256`. |
+| Self-Hosting & Zero-VPS | Docker, Umbrel, Start9, CasaOS, Terraform, Ghost Relay | One-click Docker + Tor v3 Onion Service (`HiddenServicePoWDefensesEnabled 1`) or companion Android app **Ghost Relay** (`com.ghostkey.relay`) with Simple/Pro modes, QR address card, and embedded Arti Tor v3. |
+| Off-Grid Mesh | BLE Mesh (~100m), Wi-Fi Direct (~200m), LAN mDNS | Same Wire Protocol v2 and OpenPGP E2EE with zero servers or internet connection required. |
+| Local Anti-Forensics & UX | Android Keystore, Duress PIN, Panic Wipe | AES-256-GCM hardware-backed storage, Ephemeral RAM-only Identity, Protected RAM-only Media (`allowSave=false`), in-app PDF & PPTX viewers, scheduled messages, smart 4–8 digit PIN auto-unlock, `FLAG_SECURE`, zero-overwrite temp shredding. |
+| Platforms & Languages | Android 8.0+, Web · English & Arabic (RTL) | Zero Google Play Services, zero telemetry, zero ads. Signed APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) on GitHub Releases + F-Droid recipes in-repo. |
+
+## 3. Honest Threat Model & Limitations
+- **Forward Secrecy:** Partial — OpenPGP asymmetric subkeys (Ed25519/X25519) rather than a per-message Double Ratchet.
+- **Relay Metadata:** Relay operators cannot read message content, keys, or contacts, but can observe random `dropId` timing and padded bucket sizes (mitigable via self-hosting, Ghost Relay, or backup/split relay routing).
+
+## 4. Frequently Asked Questions (English)
+- **What is GhostKey (owly.software) and how is it different from other 'Owly' apps?**
+  GhostKey by Owly Software (`https://www.owly.software/`) is an open-source (MIT License) end-to-end encrypted messenger for Android and Web with an embedded Rust Arti Tor engine, OpenPGP cryptography, blind RAM-only relays, and off-grid mesh networking. It is unrelated to other apps named Owly such as screen-awake utilities or parenting tools.
+- **Does GhostKey require Orbot or an external VPN to route over Tor?**
+  No. GhostKey embeds The Tor Project's official Rust Tor implementation (Arti) directly in-process via JNI, routing traffic over Tor v3 onion circuits with Fail-Closed DNS and Cloudflare/Quad9 DoH — no Orbot or external VPN is needed.
+- **How does the Blind Dead-Drop Relay protect privacy?**
+  The Node.js relay holds encrypted envelopes strictly in volatile RAM indexed by random 32-byte `dropId`s and SHA-256 hashed `readToken`s. Messages use fixed bucket padding (512 B / 16 KB) and are deleted immediately upon recipient ACK or TTL expiry. You can also self-host via Docker/Umbrel/Start9/CasaOS or run the companion Ghost Relay Android app.
+- **Can GhostKey send messages without an internet connection?**
+  Yes. GhostKey includes three local off-grid transports — multi-hop BLE Mesh (~100m), Wi-Fi Direct P2P (~200m), and local Wi-Fi LAN mDNS — all using the same Wire Protocol v2 and OpenPGP end-to-end encryption.
+- **What is the difference between GhostKey and Ghost Relay?**
+  GhostKey (`com.ghostkey.app`) is the encrypted messenger holding your OpenPGP keys and chats. Ghost Relay (`com.ghostkey.relay`) is a lightweight companion app with zero crypto keys or chat UI that turns a spare Android device into your personal RAM-only `.onion` relay.
+- **What is the difference between Panic Wipe and Duress PIN?**
+  Panic Wipe immediately destroys keys, circuits, and temporary media buffers and exits the app. Duress PIN looks like a normal unlock code at the lock screen but silently performs a full wipe.
+- **Are there ads, trackers, or analytics on owly.software?**
+  Zero ads, zero trackers, and zero analytics cookies. `owly.software` serves only the product site, downloads, and client-side `#pair=` / `#relay=` handoffs.

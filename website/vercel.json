@@ -14,7 +14,7 @@
       ]
     },
     {
-      "source": "/(robots.txt|llms.txt|8bbd1f6fc3c3dbddcd42357902097fec.txt)",
+      "source": "/(robots.txt|llms.txt|llms-full.txt|8bbd1f6fc3c3dbddcd42357902097fec.txt)",
       "headers": [
         {
           "key": "Content-Type",
