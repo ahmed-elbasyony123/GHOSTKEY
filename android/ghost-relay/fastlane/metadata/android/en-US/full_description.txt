@@ -1,0 +1,8 @@
+Ghost Relay (by Owly) is the open-source companion relay app for GhostKey. Turn a spare Android device into a private, RAM-only Wire Protocol v2 blind dead-drop relay with zero VPS costs, zero disk persistence, zero Google Play Services, and zero telemetry.
+
+Key Features:
+• RAM-Only Blind Dead-Drop Relay: Forwards encrypted OpenPGP envelopes in volatile memory with SHA-256 hashed read tokens, ACK-based immediate deletion, and strict DoS/rate limits.
+• Simple & Pro Modes: Run cleanly in Simple Mode (Start/Stop, Schedule, and private relay address QR card) or switch to Pro Mode for full diagnostics, transport tuning, and live metrics.
+• Built-In Schedule (AlarmManager): Automatically start and stop your relay during chosen hours while respecting Android Doze and battery exemption status.
+• 100% FOSS Transports: F-Droid builds run purely via Gradle and work seamlessly with Orbot / Tor Bridge and Local Loopback modes (no proprietary SDKs or prebuilt blobs).
+• Secure Pairing Links & QR: Share ghostkey://relay links or QR codes directly with GhostKey contacts for instant private relay onboarding.

@@ -1,0 +1,4 @@
+- Initial F-Droid release of Ghost Relay (Wire Protocol v2 RAM-only blind relay).
+- Simple Mode with Start/Stop, Schedule, and private relay address QR card.
+- Pro Mode with live metrics, battery exemption guidance, and transport controls.
+- Works cleanly with Orbot / Tor Bridge and Local Loopback modes (100% FOSS).

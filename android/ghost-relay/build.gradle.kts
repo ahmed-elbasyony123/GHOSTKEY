@@ -81,10 +81,12 @@ android {
         }
     }
 
-    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
+    val defaultVersionCode = 175
+    val defaultVersionName = "3.0.45"
+    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: defaultVersionCode
     val ciVersionName = (project.findProperty("versionName") as? String)
         ?.takeIf { it.isNotBlank() }
-        ?: "1.0.0"
+        ?: defaultVersionName
 
     signingConfigs {
         create("release") {

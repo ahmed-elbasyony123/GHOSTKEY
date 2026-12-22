@@ -8,10 +8,12 @@ android {
     namespace = "com.ghostkey.app"
     compileSdk = 34
 
-    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 114
+    val defaultVersionCode = 175
+    val defaultVersionName = "3.0.45"
+    val ciVersionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: defaultVersionCode
     val ciVersionName = (project.findProperty("versionName") as? String)
         ?.takeIf { it.isNotBlank() }
-        ?: "3.0.5"
+        ?: defaultVersionName
 
     signingConfigs {
         create("release") {

@@ -1,0 +1,5 @@
+- In-app PDF & PPTX document viewers with protected RAM-only rendering.
+- Long-press Send to schedule messages with smart timestamp detection.
+- Smart 4-8 digit PIN auto-unlock with silent verification rate limit.
+- Refined RTL/BiDi layout across chats, profile, settings, dialogs, and share target.
+- Companion Ghost Relay Simple Mode QR address card and port-80-only Tor v3 fixes.
