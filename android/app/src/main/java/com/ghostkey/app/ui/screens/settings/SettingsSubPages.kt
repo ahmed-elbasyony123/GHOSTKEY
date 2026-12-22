@@ -254,7 +254,7 @@ internal fun NetworkSettingsPage(
                     )
                 },
                 singleLine = false,
-                maxLines = 2,
+                maxLines = 3,
                 textStyle = LocalTextStyle.current.copy(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.5.sp,
@@ -318,7 +318,7 @@ internal fun NetworkSettingsPage(
                     }
                 },
                 singleLine = false,
-                maxLines = 2,
+                maxLines = 3,
                 textStyle = LocalTextStyle.current.copy(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.5.sp,

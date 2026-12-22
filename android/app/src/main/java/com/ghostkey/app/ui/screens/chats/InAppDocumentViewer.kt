@@ -194,7 +194,7 @@ internal fun InAppDocumentViewerOverlay(
             }
             Column(modifier = Modifier.weight(1f)) {
                 val displayTitle = remember(document.filename, strings.attachmentFallbackLabel) {
-                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 24)
+                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 19)
                 }
                 Text(
                     text = displayTitle,
