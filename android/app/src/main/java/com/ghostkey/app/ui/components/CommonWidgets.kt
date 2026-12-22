@@ -361,7 +361,8 @@ fun SettingsToggleRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = palette.accent,
                 uncheckedThumbColor = palette.textSecondary,
-                uncheckedTrackColor = palette.surfaceVariant
+                uncheckedTrackColor = if (palette.isDark) palette.surfaceElevated else palette.surfaceVariant,
+                uncheckedBorderColor = if (palette.isDark) Color.White.copy(alpha = 0.36f) else palette.textSecondary.copy(alpha = 0.50f)
             )
         )
     }
@@ -472,6 +473,7 @@ fun GhostModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 20.dp)

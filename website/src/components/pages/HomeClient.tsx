@@ -81,7 +81,7 @@ export default function HomePage() {
             transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
             className="lg:col-span-7 space-y-4 sm:space-y-6 text-center lg:text-start"
           >
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface/90 border border-border text-[11px] sm:text-xs font-bold text-accent leading-snug">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface/90 border border-border text-xs sm:text-[13px] font-bold text-accent leading-snug">
               <Sparkles className="w-3.5 h-3.5 text-owly-gold shrink-0" />
               <CipherScrambleText text={t.hero.badge} speedMs={18} />
             </div>
@@ -172,14 +172,14 @@ export default function HomePage() {
           >
             <div
               aria-hidden="true"
-              className="absolute w-52 h-52 sm:w-72 sm:h-72 rounded-full blur-3xl opacity-45"
+              className="absolute w-60 h-60 sm:w-80 sm:h-80 rounded-full blur-3xl opacity-75"
               style={{
                 background:
-                  "radial-gradient(circle, rgba(34,178,245,0.42) 0%, rgba(245,166,35,0.18) 65%, transparent 80%)",
+                  "radial-gradient(circle, rgba(34,178,245,0.48) 0%, rgba(245,166,35,0.22) 65%, transparent 80%)",
               }}
             />
-            <div className="w-[185px] h-[185px] sm:w-[270px] sm:h-[270px] lg:w-[320px] lg:h-[320px] flex items-center justify-center">
-              <OwlyGuardian mood="WAVING" size={320} interactive className="!w-full !h-full" />
+            <div className="w-[205px] h-[205px] sm:w-[290px] sm:h-[290px] lg:w-[360px] lg:h-[360px] flex items-center justify-center">
+              <OwlyGuardian mood="WAVING" size={360} interactive className="!w-full !h-full" />
             </div>
           </motion.div>
         </div>

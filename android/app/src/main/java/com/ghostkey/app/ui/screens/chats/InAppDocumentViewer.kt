@@ -194,7 +194,7 @@ internal fun InAppDocumentViewerOverlay(
             }
             Column(modifier = Modifier.weight(1f)) {
                 val displayTitle = remember(document.filename, strings.attachmentFallbackLabel) {
-                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 40)
+                    middleEllipsizeFilename(document.filename.ifBlank { strings.attachmentFallbackLabel }, maxChars = 24)
                 }
                 Text(
                     text = displayTitle,
@@ -202,8 +202,9 @@ internal fun InAppDocumentViewerOverlay(
                     fontSize = 15.5.sp,
                     lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -218,9 +219,9 @@ internal fun InAppDocumentViewerOverlay(
                     Text(
                         text = when (document) {
                             is InAppDocument.Pdf -> "PDF · RAM Sandbox"
-                            is InAppDocument.Pptx -> "PowerPoint · Zero-Leak Slides"
-                            is InAppDocument.Docx -> "Word · Zero-Leak Preview"
-                            is InAppDocument.TextDoc -> "Zero-Leak Preview"
+                            is InAppDocument.Pptx -> "PowerPoint · RAM Sandbox"
+                            is InAppDocument.Docx -> "Word · RAM Sandbox"
+                            is InAppDocument.TextDoc -> "RAM Sandbox"
                             is InAppDocument.BinaryFile -> "${(document.bytes.size / 1024).coerceAtLeast(1)} KB"
                         },
                         color = palette.textSecondary,

@@ -255,7 +255,7 @@ internal fun ShareTargetScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ShareFilterChip(
-                    label = strings.shareTargetTabAll,
+                    label = "${strings.shareTargetTabAll} (${sendableContacts.size + sendableGroups.size})",
                     selected = filterTab == ShareTargetFilter.ALL,
                     onClick = { filterTab = ShareTargetFilter.ALL },
                     modifier = Modifier.weight(1f)
@@ -369,10 +369,10 @@ internal fun ShareTargetScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(14.dp)
+                    .height(24.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, palette.background.copy(alpha = 0.94f))
+                            listOf(Color.Transparent, palette.background.copy(alpha = 0.96f))
                         )
                     )
             )
@@ -421,41 +421,49 @@ internal fun ShareTargetScreen(
                     ) {
                         if (payload.mediaUris.isNotEmpty()) {
                             Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(palette.accentSoft)
-                                    .border(0.75.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(9.dp)),
+                                modifier = Modifier.size(42.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val thumb = previewThumb
-                                if (thumb != null) {
-                                    Image(
-                                        bitmap = thumb.asImageBitmap(),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = AppIcons.Image,
-                                        contentDescription = null,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(19.dp)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.accentSoft)
+                                        .border(0.75.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val thumb = previewThumb
+                                    if (thumb != null) {
+                                        Image(
+                                            bitmap = thumb.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = AppIcons.Image,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                 }
                                 if (payload.mediaUris.size > 1) {
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .clip(RoundedCornerShape(topStart = 6.dp))
+                                            .align(Alignment.TopEnd)
+                                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                            .clip(CircleShape)
                                             .background(palette.accent)
-                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            .border(1.5.dp, palette.surfaceVariant, CircleShape)
+                                            .padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "×${payload.mediaUris.size}",
+                                            text = "${payload.mediaUris.size}",
                                             color = Color.White,
-                                            fontSize = 11.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -550,14 +558,14 @@ internal fun ShareTargetScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedTextField(
                         value = captionText,
                         onValueChange = { captionText = it },
                         enabled = !isSending,
-                        maxLines = 3,
+                        maxLines = 2,
                         placeholder = {
                             Text(
                                 text = strings.shareTargetCaptionPlaceholder,
@@ -592,7 +600,8 @@ internal fun ShareTargetScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
                             contentColor = Color.White
-                        )
+                        ),
+                        modifier = Modifier.heightIn(min = 52.dp)
                     ) {
                         if (isSending) {
                             CircularProgressIndicator(
@@ -701,7 +710,7 @@ private fun RecipientSelectRow(
             avatarBase64 = avatarBase64,
             isGroup = isGroup,
             isSavedMessages = isSavedMessages,
-            isVerifiedRing = isVerified,
+            isVerifiedRing = false,
             size = 44.dp
         )
         Column(modifier = Modifier.weight(1f)) {

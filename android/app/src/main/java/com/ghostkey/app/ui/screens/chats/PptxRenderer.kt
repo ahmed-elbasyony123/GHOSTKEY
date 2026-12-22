@@ -1416,7 +1416,7 @@ internal fun ZeroLeakPptxBody(
                 .padding(vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (allSlidesVisible && zoomScale <= 1.05f) {
+            if (allSlidesVisible) {
                 val total = activeDeck.slides.size
                 val summary = if (isRtl) {
                     when {
@@ -1428,18 +1428,58 @@ internal fun ZeroLeakPptxBody(
                 } else {
                     if (total == 1) "1 slide" else "$total slides"
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = palette.surfaceVariant,
-                    modifier = Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+                val canZoomOut = zoomScale > 1.05f
+                val canZoomIn = zoomScale < 3.75f
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = summary,
-                        color = palette.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                    )
+                    IconButton(
+                        onClick = {
+                            val next = (zoomScale - 0.4f).coerceAtLeast(1f)
+                            zoomScale = next
+                            if (next <= 1.02f) panOffset = Offset.Zero
+                        },
+                        enabled = canZoomOut,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Text(
+                            text = "−",
+                            color = if (canZoomOut) palette.textPrimary else palette.textTertiary.copy(alpha = 0.45f),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Surface(
+                        onClick = {
+                            zoomScale = 1f
+                            panOffset = Offset.Zero
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surfaceVariant,
+                        modifier = Modifier.border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            text = "\u2066$summary · ${(zoomScale * 100).roundToInt()}%\u2069",
+                            color = palette.textPrimary,
+                            style = TabularMonoStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            zoomScale = (zoomScale + 0.4f).coerceAtMost(3.8f)
+                        },
+                        enabled = canZoomIn,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Text(
+                            text = "+",
+                            color = if (canZoomIn) palette.textPrimary else palette.textTertiary.copy(alpha = 0.45f),
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             } else {
             val canPrev = currentSlide > 1
@@ -1699,8 +1739,8 @@ private fun PptxSlideCanvasCard(
 
             Text(
                 text = "${slide.number}",
-                color = (if (isDarkSlide) Color.White else Color.Black).copy(alpha = 0.28f),
-                style = TabularMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                color = (if (isDarkSlide) Color.White else Color.Black).copy(alpha = 0.62f),
+                style = TabularMonoStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(horizontal = 12.dp, vertical = 8.dp)

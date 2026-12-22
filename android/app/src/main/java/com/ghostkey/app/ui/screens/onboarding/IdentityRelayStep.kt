@@ -263,25 +263,15 @@ internal fun IdentityRelayStep(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = palette.accent,
-                            disabledContainerColor = if (palette.isDark) {
-                                Color.Transparent
-                            } else {
-                                palette.surfaceVariant.copy(alpha = 0.65f)
-                            },
-                            disabledContentColor = if (palette.isDark) {
-                                palette.textTertiary
-                            } else {
-                                palette.textSecondary.copy(alpha = 0.85f)
-                            }
+                            disabledContainerColor = Color.Transparent,
+                            disabledContentColor = palette.textSecondary.copy(alpha = 0.72f)
                         ),
                         border = BorderStroke(
                             1.dp,
                             if (canTestRelay) {
                                 palette.accent.copy(alpha = 0.45f)
-                            } else if (palette.isDark) {
-                                palette.divider
                             } else {
-                                palette.textSecondary.copy(alpha = 0.42f)
+                                palette.divider
                             }
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -401,7 +391,8 @@ internal fun IdentityRelayStep(
                             checkedThumbColor = palette.accentText,
                             checkedTrackColor = palette.accent,
                             uncheckedThumbColor = palette.textSecondary,
-                            uncheckedTrackColor = palette.surfaceVariant
+                            uncheckedTrackColor = if (palette.isDark) palette.surfaceElevated else palette.surfaceVariant,
+                            uncheckedBorderColor = if (palette.isDark) Color.White.copy(alpha = 0.36f) else palette.textSecondary.copy(alpha = 0.50f)
                         )
                     )
                 }
@@ -410,12 +401,7 @@ internal fun IdentityRelayStep(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        HorizontalDivider(
-            color = palette.divider.copy(alpha = if (palette.isDark) 0.7f else 0.55f),
-            thickness = 0.75.dp
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (alias.isBlank()) {
             Text(

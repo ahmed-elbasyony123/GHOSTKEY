@@ -769,7 +769,7 @@ private fun ChatFoldersStrip(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .width(18.dp)
+                .width(32.dp)
                 .height(44.dp)
                 .background(
                     Brush.horizontalGradient(
@@ -973,22 +973,55 @@ private fun HomeTopBar(
                         modifier = Modifier.weight(1f)
                     )
                 } else {
-                    Text(
-                        text = strings.chatsTitle,
-                        color = titleColor,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(
-                                role = androidx.compose.ui.semantics.Role.Button,
-                                onClick = onStatusPillClick
+                    val statusTint = relayStatus.statusColor(palette)
+                    val isRtl = GhostTheme.isRtl
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = strings.chatsTitle,
+                            color = palette.textPrimary,
+                            fontSize = 29.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            onClick = onStatusPillClick,
+                            shape = RoundedCornerShape(14.dp),
+                            color = statusTint.copy(alpha = if (palette.isDark) 0.16f else 0.12f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                0.75.dp,
+                                statusTint.copy(alpha = if (palette.isDark) 0.42f else 0.35f)
                             )
-                            .padding(vertical = 2.dp)
-                    )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(statusTint)
+                                )
+                                Text(
+                                    text = when (relayStatus) {
+                                        RelayStatus.CONNECTED -> if (isRtl) "متصل" else "Tor"
+                                        RelayStatus.BUILDING_CIRCUIT -> if (isRtl) "اتصال…" else "Sync…"
+                                        else -> if (isRtl) "غير متصل" else "Offline"
+                                    },
+                                    color = statusTint,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (showSearchButton) {
@@ -1178,11 +1211,11 @@ private fun CompactContactRequestsPill(
         color = palette.accentSoft,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .border(0.75.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(AppIcons.PersonAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(19.dp))
@@ -1354,7 +1387,7 @@ private fun ChatSummaryRow(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box {
@@ -1436,7 +1469,10 @@ private fun ChatSummaryRow(
                 if (chat.lastMessageTime > 0L) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = GhostKeyUtils.formatClockTime(chat.lastMessageTime),
+                        text = GhostKeyUtils.formatChatListTimestamp(
+                            chat.lastMessageTime,
+                            isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                        ),
                         color = if (chat.unreadCount > 0 && !chat.isMuted) palette.accent else palette.textSecondary,
                         fontSize = 12.sp
                     )

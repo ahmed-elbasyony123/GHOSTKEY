@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -108,6 +109,17 @@ fun OfflineShareDialog(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                Text(
+                    text = if (isRtl) {
+                        "اطلب من الهاتف الآخر الاتصال بنفس شبكة Wi-Fi أو نقطة الاتصال ثم امسح الرمز"
+                    } else {
+                        "Ask the other phone to join the same Wi-Fi or hotspot, then scan"
+                    },
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 16.sp
+                )
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
@@ -121,15 +133,26 @@ fun OfflineShareDialog(
                     Image(bitmap = qrBitmap, contentDescription = strings.offlineShareTitle, modifier = Modifier.size(196.dp))
                 }
                 state.shareUrl?.let { url ->
-                    Text(
-                        text = "\u2066$url\u2069",
-                        color = palette.accent,
-                        style = LocalTextStyle.current.copy(
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace
-                        ),
-                        textAlign = TextAlign.Center
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.surface,
+                        border = BorderStroke(0.75.dp, palette.accent.copy(alpha = 0.35f)),
+                        modifier = Modifier.clickable {
+                            haptics.confirm()
+                            onCopyText("GhostKey Share URL", url)
+                        }
+                    ) {
+                        Text(
+                            text = "\u2066$url\u2069",
+                            color = palette.accent,
+                            style = LocalTextStyle.current.copy(
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace
+                            ),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             haptics.confirm()
@@ -154,7 +177,8 @@ fun OfflineShareDialog(
                 Text(
                     text = "$sizeMb · ${state.downloadsServed} ${strings.downloadsServedLabel}",
                     color = palette.textSecondary,
-                    style = TabularMonoStyle.copy(fontSize = 12.sp)
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
                 )
                 Text(
                     text = if (isRtl) {

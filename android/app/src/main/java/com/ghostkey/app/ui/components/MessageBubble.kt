@@ -1257,7 +1257,7 @@ private fun PollBubble(
                     if (showResults) {
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "$percent% · $count",
+                            text = "\u2066$percent% ($count)\u2069",
                             color = if (isMyChoice) palette.accent else textColor.copy(alpha = 0.78f),
                             maxLines = 1,
                             softWrap = false,

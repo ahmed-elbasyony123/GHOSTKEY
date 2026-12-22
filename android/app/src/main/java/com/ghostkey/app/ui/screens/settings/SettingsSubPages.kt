@@ -66,6 +66,7 @@ internal fun SettingsSubPageScaffold(
             .fillMaxSize()
             .background(palette.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
     ) {
         // Sub-page top bar with RTL-safe back navigation
@@ -115,7 +116,7 @@ internal fun SettingsSubPageScaffold(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp)
-                .padding(bottom = navBottomPad + 64.dp),
+                .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             content = content
         )
@@ -252,10 +253,12 @@ internal fun NetworkSettingsPage(
                         fontSize = 11.5.sp
                     )
                 },
-                singleLine = true,
+                singleLine = false,
+                maxLines = 2,
                 textStyle = LocalTextStyle.current.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     textDirection = TextDirection.Ltr
                 ),
                 trailingIcon = {
@@ -304,11 +307,22 @@ internal fun NetworkSettingsPage(
                             fontSize = 11.5.sp
                         )
                     }
-                } else null,
-                singleLine = true,
+                } else {
+                    {
+                        Text(
+                            text = strings.backupRelayExplanation,
+                            color = palette.textSecondary,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                },
+                singleLine = false,
+                maxLines = 2,
                 textStyle = LocalTextStyle.current.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     textDirection = TextDirection.Ltr
                 ),
                 trailingIcon = {
@@ -333,14 +347,6 @@ internal fun NetworkSettingsPage(
                 },
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = strings.backupRelayExplanation,
-                color = palette.textSecondary,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 4.dp)
             )
             if (showReconnectBtn) {
                 Spacer(modifier = Modifier.height(10.dp))

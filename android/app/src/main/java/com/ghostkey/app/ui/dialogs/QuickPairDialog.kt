@@ -137,12 +137,20 @@ internal fun QuickPairDialog(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
+                        val fpChunks = preview.fingerprint.replace(Regex("\\s+"), "").uppercase().chunked(4)
+                        val fullFp = when {
+                            fpChunks.size == 10 -> "${fpChunks.take(5).joinToString(" ")}\n${fpChunks.drop(5).joinToString(" ")}"
+                            fpChunks.size == 8 -> "${fpChunks.take(4).joinToString(" ")}\n${fpChunks.drop(4).joinToString(" ")}"
+                            else -> fpChunks.joinToString(" ")
+                        }
                         Text(
-                            text = "\u2066${preview.fingerprint.chunked(4).take(5).joinToString(" ")}…\u2069",
+                            text = fullFp,
                             color = palette.textPrimary,
                             style = LocalTextStyle.current.copy(
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
+                                textDirection = TextDirection.Ltr
                             )
                         )
                     }
@@ -157,11 +165,14 @@ internal fun QuickPairDialog(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "\u2066${preview.dropId.take(18)}…\u2069",
+                            text = "\u2066${preview.dropId}\u2069",
                             color = palette.textPrimary,
+                            maxLines = 2,
                             style = LocalTextStyle.current.copy(
                                 fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
+                                textDirection = TextDirection.Ltr
                             )
                         )
                     }
@@ -181,13 +192,23 @@ internal fun QuickPairDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(palette.connectedSoft)
-                            .border(1.dp, palette.connected.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .background(palette.accentSoft)
+                            .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                             .padding(14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(strings.safetyCodeAction, color = palette.connected, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.safetyCodeAction, color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (isRtl) {
+                                "قارن هذا الرمز مع صديقك قبل القبول (يُقرأ من اليسار لليمين)"
+                            } else {
+                                "Compare this Safety Code with your contact before accepting"
+                            },
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
+                        )
                         CompositionLocalProvider(
                             androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
                         ) {
@@ -237,7 +258,7 @@ internal fun QuickPairDialog(
                             onConfirmPreview(true, customAlias)
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.connected, contentColor = palette.onConnected),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.accentText),
                         modifier = Modifier
                             .weight(1.4f)
                             .height(50.dp)

@@ -190,10 +190,21 @@ fun AttachmentPickerSheet(
                 }
             )
         } else {
+            val targetHeightFraction = if (
+                sheetMode == AttachmentSheetMode.GALLERY &&
+                hasMediaAccess &&
+                assets.size <= 8 &&
+                selectedUris.isEmpty()
+            ) 0.56f else 0.84f
+            val heightFraction by animateFloatAsState(
+                targetValue = targetHeightFraction,
+                animationSpec = tween(220),
+                label = "AttachmentSheetHeight"
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.84f)
+                    .fillMaxHeight(heightFraction)
                     .imePadding()
             ) {
                 Row(
@@ -740,10 +751,10 @@ private fun AttachmentActionRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.frostedBar)
+            .background(palette.surfaceElevated)
             .navigationBarsPadding()
     ) {
-        HorizontalDivider(color = palette.divider, thickness = 0.75.dp)
+        HorizontalDivider(color = palette.divider, thickness = 0.5.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -795,11 +806,6 @@ private fun AttachmentAction(
                         enabled -> if (palette.isDark) palette.surfaceVariant else palette.accent.copy(alpha = 0.14f)
                         else -> palette.textTertiary.copy(alpha = 0.10f)
                     }
-                )
-                .then(
-                    if (!active && enabled && palette.isDark) {
-                        Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    } else Modifier
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -858,7 +864,12 @@ private fun CameraTile(onClick: () -> Unit) {
             ) {
                 Icon(AppIcons.CameraAlt, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
             }
-            Text(GhostTheme.strings.attachmentPhotoMode, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (GhostTheme.isRtl) "الكاميرا" else "Camera",
+                color = palette.textPrimary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -883,7 +894,7 @@ private fun MediaGridTile(
         label = "MediaTileCorner"
     )
     val badgeBg by animateColorAsState(
-        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.34f),
+        targetValue = if (isSelected) palette.accent else Color.Black.copy(alpha = 0.58f),
         animationSpec = tween(180),
         label = "MediaBadgeBg"
     )

@@ -574,7 +574,7 @@ fun ChatViewScreen(
                                     avatarBase64 = avatarBase64,
                                     isGroup = isGroup,
                                     isSavedMessages = isSelfChat,
-                                    isVerifiedRing = isVerified,
+                                    isVerifiedRing = false,
                                     size = 38.dp
                                 )
                             }
@@ -1985,7 +1985,7 @@ private fun PeerInfoSheet(
                     avatarBase64 = avatarBase64,
                     isGroup = isGroup,
                     isSavedMessages = isSelfChat,
-                    isVerifiedRing = isVerified,
+                    isVerifiedRing = false,
                     size = 58.dp
                 )
             }
@@ -2210,7 +2210,6 @@ private fun buildChatRenderItems(
     val todayCal = Calendar.getInstance()
     val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
     val msgCal = Calendar.getInstance()
-    val dateFormatter = java.text.SimpleDateFormat(if (isRtl) "yyyy/MM/dd" else "MMM d, yyyy", Locale.US)
 
     val todayKey = todayCal.get(Calendar.YEAR) * 1000 + todayCal.get(Calendar.DAY_OF_YEAR)
     val yesterdayKey = yesterdayCal.get(Calendar.YEAR) * 1000 + yesterdayCal.get(Calendar.DAY_OF_YEAR)
@@ -2221,10 +2220,7 @@ private fun buildChatRenderItems(
         val label = when (key) {
             todayKey -> todayLabel
             yesterdayKey -> yesterdayLabel
-            else -> {
-                val formatted = dateFormatter.format(Date(ts))
-                if (isRtl) "\u2066$formatted\u2069" else formatted
-            }
+            else -> GhostKeyUtils.formatLocalizedDateSeparator(ts, isRtl)
         }
         return key to label
     }

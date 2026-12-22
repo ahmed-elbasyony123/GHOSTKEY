@@ -115,7 +115,7 @@ internal fun QuickReactionsEditorSheet(
                     .background(palette.surface)
                     .border(0.85.dp, cardBorder, RoundedCornerShape(16.dp))
                     .padding(horizontal = 10.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 selected.forEach { emoji ->
@@ -175,8 +175,8 @@ internal fun QuickReactionsEditorSheet(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.accent,
                         unfocusedBorderColor = inputBorder,
-                        focusedContainerColor = palette.background,
-                        unfocusedContainerColor = palette.background,
+                        focusedContainerColor = palette.surface,
+                        unfocusedContainerColor = palette.surface,
                         focusedTextColor = palette.textPrimary,
                         unfocusedTextColor = palette.textPrimary
                     ),
@@ -209,6 +209,13 @@ internal fun QuickReactionsEditorSheet(
             }
 
             // Curated emoji pool
+            Text(
+                text = if (isRtl) "مقترحة" else "Suggested",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -228,7 +228,7 @@ fun LockScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 InAppNumericKeypad(
                     onDigit = ::handleDigit,
@@ -249,7 +249,7 @@ fun LockScreen(
                     modifier = Modifier.staggeredEntrance(3)
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(4.dp))
             } else {
                 Spacer(modifier = Modifier.height(24.dp))
                 PrimaryActionButton(

@@ -31,6 +31,7 @@ import com.ghostkey.app.net.RelayStatus
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.GhostModalSheet
 import com.ghostkey.app.ui.components.PrimaryActionButton
+import com.ghostkey.app.ui.icons.ExtraIcons
 import com.ghostkey.app.ui.motion.rememberGhostHaptics
 import com.ghostkey.app.ui.theme.GhostTheme
 import com.ghostkey.app.ui.theme.TabularMonoStyle
@@ -74,25 +75,65 @@ fun SecurityStatusDialog(
         headerIconTint = relayStatus.statusColor(palette),
         showCloseButton = true
     ) {
+        val isRtl = GhostTheme.isRtl
+        val isAllHealthy = relayStatus == RelayStatus.CONNECTED
+        val verdictTint = if (isAllHealthy) palette.connected else palette.connecting
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isAllHealthy) palette.connectedSoft else palette.connectingSoft)
+                    .border(0.75.dp, verdictTint.copy(alpha = 0.42f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.VerifiedUser,
+                    contentDescription = null,
+                    tint = verdictTint,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (isAllHealthy) {
+                        if (isRtl) "جميع الحمايات الأساسية نشطة" else "All core protections active"
+                    } else {
+                        if (isRtl) "جارٍ الاتصال بـ Tor · الحمايات المحلية نشطة" else "Connecting to Tor · Local protections active"
+                    },
+                    color = verdictTint,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             DiagnosticsGroup(strings.networkMeshGroup) {
                 val label = relayStatus.statusLabel(strings)
                 DiagnosticsRow(
                     icon = AppIcons.Public,
                     title = strings.torRelayLabel,
                     value = if (!relayErrorDetail.isNullOrBlank()) "$label ($relayErrorDetail)" else label,
-                    valueColor = relayStatus.statusColor(palette)
+                    valueColor = relayStatus.statusColor(palette),
+                    iconTint = relayStatus.statusColor(palette)
                 )
                 val artiDetails = when (artiState) {
-                    is ArtiTorState.Connected -> "${strings.torEngineArtiLabel} · \u2066SOCKS5 :${artiState.socksPort}\u2069"
+                    is ArtiTorState.Connected -> {
+                        if (isRtl) "${strings.torEngineArtiLabel} · متصل (منفذ محلي ${artiState.socksPort})"
+                        else "${strings.torEngineArtiLabel} · Connected (local port ${artiState.socksPort})"
+                    }
                     is ArtiTorState.Starting -> "${strings.statusConnecting} (${artiState.progress}%)"
                     is ArtiTorState.Error -> strings.torEngineFallbackLabel
                     is ArtiTorState.Idle -> strings.torEngineSocksReadyLabel
                 }
-                DiagnosticsRow(AppIcons.Public, strings.torEngineLabel, artiDetails, palette.textSecondary)
+                DiagnosticsRow(
+                    icon = ExtraIcons.Tune,
+                    title = strings.torEngineLabel,
+                    value = artiDetails,
+                    valueColor = palette.textSecondary,
+                    iconTint = if (artiState is ArtiTorState.Connected) palette.accent else palette.textSecondary
+                )
                 if (artiState is ArtiTorState.Starting) {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(
@@ -119,28 +160,38 @@ fun SecurityStatusDialog(
             }
 
             DiagnosticsGroup(strings.antiForensicsGroup) {
-                DiagnosticsRow(Icons.Default.Lock, strings.screenCaptureBlockLabel, strings.flagSecureActiveValue, palette.connected)
+                DiagnosticsRow(Icons.Default.Lock, strings.screenCaptureBlockLabel, strings.flagSecureActiveValue, palette.connected, iconTint = palette.connected)
                 DiagnosticsRow(
                     AppIcons.Memory,
                     strings.storageModeLabel,
                     if (isEphemeral) strings.storageEphemeralValue else strings.storageKeystoreValue,
-                    palette.connected
+                    palette.connected,
+                    iconTint = palette.connected
                 )
                 DiagnosticsRow(
                     AppIcons.Shield,
                     strings.duressWipeLabel,
                     if (hasDuressPin) strings.armedValue else strings.notSetValue,
-                    if (hasDuressPin) palette.connected else palette.textSecondary
+                    if (hasDuressPin) palette.connected else palette.textSecondary,
+                    iconTint = if (hasDuressPin) palette.connected else palette.textSecondary
                 )
             }
 
             DiagnosticsGroup(strings.cryptoIdentityGroup) {
+                val fpChunks = myFingerprint.replace(Regex("\\s+"), "").uppercase().chunked(4)
+                val fullFp = when {
+                    fpChunks.size == 10 -> "${fpChunks.take(5).joinToString(" ")}\n${fpChunks.drop(5).joinToString(" ")}"
+                    fpChunks.size == 8 -> "${fpChunks.take(4).joinToString(" ")}\n${fpChunks.drop(4).joinToString(" ")}"
+                    else -> fpChunks.joinToString(" ")
+                }
                 DiagnosticsRow(
                     icon = AppIcons.Key,
                     title = strings.fingerprintLabel,
-                    value = if (myFingerprint.isNotBlank()) "\u2066${myFingerprint.chunked(4).take(5).joinToString(" ")}…\u2069" else "—",
+                    value = if (myFingerprint.isNotBlank()) fullFp else "—",
                     valueColor = palette.accent,
                     isMonospaceLtr = myFingerprint.isNotBlank(),
+                    maxLines = 2,
+                    iconTint = palette.accent,
                     onCopy = if (myFingerprint.isNotBlank()) {
                         { copyToClipboard("PGP Fingerprint", myFingerprint) }
                     } else null
@@ -148,9 +199,11 @@ fun SecurityStatusDialog(
                 DiagnosticsRow(
                     icon = Icons.Default.Email,
                     title = strings.dropIdLabel,
-                    value = if (myDropId.isNotBlank()) "\u2066${myDropId.take(18)}…\u2069" else "—",
+                    value = if (myDropId.isNotBlank()) "\u2066${myDropId}\u2069" else "—",
                     valueColor = palette.textSecondary,
                     isMonospaceLtr = myDropId.isNotBlank(),
+                    maxLines = 2,
+                    iconTint = palette.accent,
                     onCopy = if (myDropId.isNotBlank()) {
                         { copyToClipboard("Drop ID", myDropId) }
                     } else null
@@ -318,16 +371,17 @@ private fun DiagnosticsRow(
     valueColor: Color,
     isMonospaceLtr: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
+    iconTint: Color? = null,
     onCopy: (() -> Unit)? = null
 ) {
     val palette = GhostTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = iconTint ?: palette.textSecondary, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)

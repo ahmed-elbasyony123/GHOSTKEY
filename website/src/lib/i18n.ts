@@ -27,10 +27,10 @@ export const COPY = {
     },
     hero: {
       badge: "\u2066\u200EArti Tor\u200E\u2069 مدمج · بدون ثقة بالخوادم · \u2066\u200EGhost Relay\u200E\u2069",
-      titleStart: "GhostKey · أولي",
-      titleAccent: "تراسل مشفّر عبر Tor و OpenPGP",
+      titleStart: "تراسل مشفّر بدون أثر",
+      titleAccent: "عبر Tor — بلا خوادم موثوقة",
       subtitle:
-        "يجمع \u2066\u200EGhostKey\u200E\u2069 بين تشفير \u2066\u200EOpenPGP\u200E\u2069 الحديث ومحرك \u2066\u200ETor\u200E\u2069 الرسمي بلغة \u2066\u200ERust (Arti)\u200E\u2069 مدمجاً داخل التطبيق مع حجب \u2066\u200EOS DNS\u200E\u2069 عبر \u2066\u200EDoH\u200E\u2069، ووسائط محمية في \u2066\u200ERAM\u200E\u2069، وخادم أعمى محصّن أو \u2066\u200EGhost Relay\u200E\u2069 بوضعي التشغيل البسيط والاحترافي.",
+        "محادثات مشفّرة بالكامل بمفاتيح \u2066\u200EOpenPGP\u200E\u2069 عبر شبكة \u2066\u200ETor\u200E\u2069 مدمجة داخل التطبيق، بدون رقم هاتف وبدون تخزين رسائلك على أي خادم.",
       ctaDownload: "تحميل \u2066\u200EAPK\u200E\u2069 الموقّع",
       ctaPair: "فتح \u2066\u200EQuick Pair\u200E\u2069",
       ctaRelay: "استيراد خادم .onion",
@@ -48,7 +48,7 @@ export const COPY = {
     stats: [
       { value: "توجيه \u2066\u200ETor\u200E\u2069 مدمج", label: "محرك \u2066\u200EArti Rust\u200E\u2069 داخل التطبيق" },
       { value: "0 بايت", label: "تخزين على قرص الخادم" },
-      { value: "حماية ضد التكرار", label: "عدادات \u2066\u200Eseq\u200E\u2069 وإيصالات \u2066\u200EE2EE\u200E\u2069 موقّعة" },
+      { value: "حماية ضد التكرار", label: "منع التكرار وإيصالات تسليم موقّعة" },
       { value: "خادم \u2066\u200EGhost Relay\u200E\u2069", label: "خادم \u2066\u200E.onion\u200E\u2069 خاص بلا \u2066\u200EVPS\u200E\u2069" },
     ],
     demos: {
@@ -352,8 +352,8 @@ export const COPY = {
     },
     downloadPage: {
       tag: "التحميل والإصدارات الرسمية",
-      title: "احصل على \u2066GhostKey\u2069 و \u2066Ghost Relay\u2069 للأندرويد",
-      sub: "تطبيقان أصليان بـ \u2066Kotlin\u2069 و \u2066Jetpack Compose\u2069 مع محرك \u2066Arti\u2069 مدمج. كل إصدار يتم بناؤه وتوقيعه آلياً عبر \u2066GitHub Actions\u2069.",
+      title: "حمّل تطبيق \u2066GhostKey\u2069 وتطبيق \u2066Ghost Relay\u2069",
+      sub: "تطبيقان أصليان للأندرويد مع محرك \u2066\u200ETor\u200E\u2069 مدمج — كل إصدار يُبنى ويُوقّع آلياً ومفتوح المصدر بالكامل.",
       latestCardTitle: "تطبيق التراسل \u2066GhostKey\u2069",
       loadingRelease: "جارٍ جلب تفاصيل أحدث إصدار من \u2066GitHub\u2069...",
       fallbackNote: "تعذر الاتصال التلقائي بـ \u2066GitHub API\u2069 — يمكنك التحميل مباشرة من صفحة الإصدارات.",
@@ -388,8 +388,8 @@ export const COPY = {
       },
       webBundleCard: {
         badge: "المرحلة 1 · حزمة ويب موثّقة",
-        title: "حزمة الويب المستقلة بـ \u2066SRI\u2069 وبصمة \u2066buildSha256\u2069",
-        desc: "لتجنّب هجمات تسميم واجهة الويب من أي خادم وسيط، ابنِ حزمة الويب الثابتة محلياً مع وسوم \u2066Subresource Integrity (SHA-384)\u2069 في \u2066dist-web/sri-manifest.json\u2069، وتحقق من بصمة الخادم عبر \u2066server/relay-checksums.json\u2069.",
+        title: "عميل الويب المستقل والتحقق من البصمة",
+        desc: "لتشغيل واجهة الويب بأمان دون الاعتماد على خادم طرف ثالث، ابنِ الحزمة الثابتة محلياً وتحقق من سلامة الملفات وبصمة الخادم عبر الأوامر التالية:",
         commands: `cd server
 npm run build:web-bundle
 npm run checksums`,

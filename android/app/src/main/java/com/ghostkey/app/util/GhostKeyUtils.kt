@@ -18,7 +18,15 @@ import javax.crypto.spec.SecretKeySpec
 internal object GhostKeyUtils {
     private val ALIAS_CONTROL_CHARS = Regex("[\\r\\n\\t\\u202A-\\u202E\\u200E\\u200F<>]")
     private val CLOCK_FORMATTER: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(ZoneId.systemDefault())
+        DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(ZoneId.systemDefault())
+    private val AR_MONTHS = listOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+    private val EN_MONTHS_SHORT = listOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
     private val HEX_LOWER = "0123456789abcdef".toCharArray()
     private val HEX_UPPER = "0123456789ABCDEF".toCharArray()
 
@@ -122,6 +130,33 @@ internal object GhostKeyUtils {
 
     fun formatClockTime(epochMs: Long): String =
         CLOCK_FORMATTER.format(Instant.ofEpochMilli(epochMs))
+
+    /** Localized date separator using Western digits (e.g. "6 ديسمبر 2025" or "Dec 6, 2025"). */
+    fun formatLocalizedDateSeparator(epochMs: Long, isRtl: Boolean): String {
+        val date = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
+        val monthIdx = (date.monthValue - 1).coerceIn(0, 11)
+        return if (isRtl) {
+            "${date.dayOfMonth} ${AR_MONTHS[monthIdx]} ${date.year}"
+        } else {
+            "${EN_MONTHS_SHORT[monthIdx]} ${date.dayOfMonth}, ${date.year}"
+        }
+    }
+
+    /** Relative chat-list timestamp: HH:mm today, Yesterday/أمس, localized month+day this year, or YYYY/MM/DD. */
+    fun formatChatListTimestamp(epochMs: Long, isRtl: Boolean): String {
+        val zone = ZoneId.systemDefault()
+        val today = Instant.now().atZone(zone).toLocalDate()
+        val msgDate = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        return when {
+            msgDate == today -> formatClockTime(epochMs)
+            msgDate == today.minusDays(1) -> if (isRtl) "أمس" else "Yesterday"
+            msgDate.year == today.year -> {
+                val monthIdx = (msgDate.monthValue - 1).coerceIn(0, 11)
+                if (isRtl) "${msgDate.dayOfMonth} ${AR_MONTHS[monthIdx]}" else "${EN_MONTHS_SHORT[monthIdx]} ${msgDate.dayOfMonth}"
+            }
+            else -> String.format(Locale.US, "%04d/%02d/%02d", msgDate.year, msgDate.monthValue, msgDate.dayOfMonth)
+        }
+    }
 
     /** Allocation-light hex encoding avoiding per-byte String.format calls on hot paths. */
     fun bytesToHex(bytes: ByteArray, uppercase: Boolean = false): String {

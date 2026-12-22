@@ -208,8 +208,8 @@ fun InAppNumericKeypad(
                                 key == "BIO" -> palette.accentSoft
                                 isPressed && isUtility && keyEnabled -> palette.surfaceVariant
                                 isPressed && keyEnabled -> palette.accentSoft
-                                key == "DEL" || key == "C" -> palette.surface.copy(alpha = 0.65f)
-                                else -> palette.surface
+                                key == "DEL" || key == "C" -> (if (palette.isDark) palette.surfaceElevated else palette.surface).copy(alpha = 0.75f)
+                                else -> if (palette.isDark) palette.surfaceElevated else palette.surface
                             },
                             label = "KeypadKeyBg"
                         )
@@ -225,9 +225,9 @@ fun InAppNumericKeypad(
                                 .background(keyBg)
                                 .then(
                                     when {
-                                        key == "BIO" -> Modifier.border(0.75.dp, palette.accent.copy(alpha = 0.28f), CircleShape)
-                                        key == "DEL" || key == "C" -> Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.55f), CircleShape)
-                                        else -> Modifier.border(0.75.dp, palette.divider.copy(alpha = 0.7f), CircleShape)
+                                        key == "BIO" -> Modifier.border(0.75.dp, palette.accent.copy(alpha = 0.38f), CircleShape)
+                                        key == "DEL" || key == "C" -> Modifier.border(0.85.dp, if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.divider.copy(alpha = 0.65f), CircleShape)
+                                        else -> Modifier.border(0.85.dp, if (palette.isDark) Color.White.copy(alpha = 0.18f) else palette.divider.copy(alpha = 0.8f), CircleShape)
                                     }
                                 )
                                 .clickable(

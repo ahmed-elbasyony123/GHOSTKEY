@@ -294,19 +294,19 @@ export default function DownloadPage() {
                 <div className="space-y-3">
                   <div className="grid grid-cols-3 gap-3">
                     <div className="rounded-xl bg-bg border border-border p-3">
-                      <div className="text-[11px] text-muted">{t.downloadPage.versionLabel}</div>
+                      <div className="text-xs font-medium text-text/80">{t.downloadPage.versionLabel}</div>
                       <div dir="ltr" className="font-mono font-bold text-sm text-accent mt-0.5">
                         {release.tag}
                       </div>
                     </div>
                     <div className="rounded-xl bg-bg border border-border p-3">
-                      <div className="text-[11px] text-muted">{t.downloadPage.sizeLabel}</div>
+                      <div className="text-xs font-medium text-text/80">{t.downloadPage.sizeLabel}</div>
                       <div dir="ltr" className="font-mono font-bold text-sm text-text mt-0.5">
                         {release.apkSizeMb}
                       </div>
                     </div>
                     <div className="rounded-xl bg-bg border border-border p-3">
-                      <div className="text-[11px] text-muted">{t.downloadPage.dateLabel}</div>
+                      <div className="text-xs font-medium text-text/80">{t.downloadPage.dateLabel}</div>
                       <div dir="ltr" className="font-mono font-bold text-sm text-text mt-0.5">
                         {release.publishedAt}
                       </div>
@@ -383,53 +383,10 @@ export default function DownloadPage() {
                   {t.downloadPage.fdroidBadge}
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-muted leading-relaxed">
-                {lang === "ar" ? (
-                  <>
-                    ملفا تعريف{" "}
-                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
-                      F&#8209;Droid
-                    </span>{" "}
-                    <code
-                      dir="ltr"
-                      style={{ unicodeBidi: "isolate" }}
-                      className="px-1.5 py-0.5 rounded bg-bg border border-border font-mono text-[11px] text-text"
-                    >
-                      metadata/com.ghostkey.app.yml
-                    </code>{" "}
-                    و{" "}
-                    <code
-                      dir="ltr"
-                      style={{ unicodeBidi: "isolate" }}
-                      className="px-1.5 py-0.5 rounded bg-bg border border-border font-mono text-[11px] text-text"
-                    >
-                      metadata/com.ghostkey.relay.yml
-                    </code>{" "}
-                    وقوائم المتجر بالعربية والإنجليزية مرفوعة في المستودع مع حذف ملفات{" "}
-                    <span dir="ltr" style={{ unicodeBidi: "isolate" }} className="font-mono text-text/90">
-                      .so
-                    </span>{" "}
-                    الجاهزة وبناء{" "}
-                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
-                      Rust
-                    </span>{" "}
-                    دون إنترنت. وحتى الإدراج الرسمي، ثبّت الـ{" "}
-                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
-                      APK
-                    </span>{" "}
-                    الموقّع بمفتاح{" "}
-                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
-                      RSA&#8209;4096
-                    </span>{" "}
-                    من{" "}
-                    <span dir="ltr" style={{ unicodeBidi: "isolate" }}>
-                      GitHub Releases
-                    </span>
-                    .
-                  </>
-                ) : (
-                  t.downloadPage.fdroidDesc
-                )}
+              <p className="text-sm text-muted leading-relaxed">
+                {lang === "ar"
+                  ? "ملفات الإدراج الرسمية لمتجر \u2066F\u2011Droid\u2069 وقوائم المتجر بالعربية والإنجليزية جاهزة للمراجعة في المستودع مع بناء كامل من المصدر دون إنترنت. وحتى الإدراج الرسمي، يمكنك تثبيت نسخة \u2066APK\u2069 الموقّعة مباشرة من \u2066GitHub Releases\u2069."
+                  : t.downloadPage.fdroidDesc}
               </p>
               <ul className="space-y-1.5 text-xs text-muted pt-1">
                 <li className="flex items-start gap-2">
@@ -501,7 +458,7 @@ export default function DownloadPage() {
                 <Server className="w-5 h-5 text-ok shrink-0" />
                 <span>{t.downloadPage.ghostRelayCard.title}</span>
               </h2>
-              <p className="text-xs sm:text-sm text-muted leading-relaxed">
+              <p className="text-sm text-muted leading-relaxed">
                 {t.downloadPage.ghostRelayCard.desc}
               </p>
               <ul className="space-y-2 text-xs text-muted">
@@ -549,16 +506,16 @@ export default function DownloadPage() {
               <h2 className="text-lg font-extrabold text-text">
                 {t.downloadPage.webBundleCard.title}
               </h2>
-              <p className="text-xs sm:text-sm text-muted leading-relaxed">
+              <p className="text-sm text-muted leading-relaxed">
                 {renderWebBundleDesc(t.downloadPage.webBundleCard.desc)}
               </p>
             </div>
 
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <button
                 type="button"
                 onClick={copyWebBundleCommands}
-                className="absolute top-2.5 end-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25 transition-colors"
+                className="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25 transition-colors"
               >
                 {copiedWebCmd ? (
                   <>
@@ -574,7 +531,7 @@ export default function DownloadPage() {
               </button>
               <pre
                 dir="ltr"
-                className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 pe-24 font-mono text-xs overflow-x-auto"
+                className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 pr-24 text-left font-mono text-xs overflow-x-auto"
               >
                 {t.downloadPage.webBundleCard.commands}
               </pre>
@@ -651,11 +608,11 @@ export default function DownloadPage() {
               <li key={step}>{step}</li>
             ))}
           </ul>
-          <div className="relative">
+          <div className="relative" dir="ltr">
             <button
               type="button"
               onClick={copyBuildCommands}
-              className="absolute top-3 end-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25 transition-colors"
+              className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#16263A] hover:bg-[#1E3550] text-sky-200 border border-sky-400/25 transition-colors"
             >
               {copiedCmd ? (
                 <>
@@ -671,7 +628,7 @@ export default function DownloadPage() {
             </button>
             <pre
               dir="ltr"
-              className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 pe-24 font-mono text-xs overflow-x-auto"
+              className="rounded-2xl bg-[#08131E] text-sky-200 border border-[#253444] p-4 pr-28 text-left font-mono text-xs overflow-x-auto"
             >
               {BUILD_COMMANDS}
             </pre>

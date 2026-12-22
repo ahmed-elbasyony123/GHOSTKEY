@@ -80,7 +80,7 @@ export function Navbar() {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`relative px-3.5 py-1.5 rounded-full text-[13px] font-semibold transition-colors ${
+                className={`relative px-3.5 py-1.5 rounded-full text-[13.5px] font-semibold transition-colors ${
                   active ? "text-accent font-bold" : "text-muted hover:text-text"
                 }`}
               >

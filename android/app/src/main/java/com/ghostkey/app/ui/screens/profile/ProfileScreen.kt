@@ -115,7 +115,7 @@ fun ProfileScreen(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp)
-            .padding(bottom = 28.dp),
+            .padding(bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -342,7 +342,7 @@ fun ProfileScreen(
                     ProfileQuickActionTile(
                         icon = AppIcons.QrCodeScanner,
                         label = strings.scanQrButton,
-                        tint = palette.connected,
+                        tint = palette.accent,
                         onClick = { haptics.tap(); onPairContactQr() },
                         modifier = Modifier
                             .weight(1f)
@@ -413,14 +413,6 @@ fun ProfileScreen(
                 }
             )
         }
-
-        Spacer(modifier = Modifier.height(26.dp))
-
-        HorizontalDivider(
-            thickness = 0.6.dp,
-            color = palette.divider.copy(alpha = 0.55f),
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
 
         Spacer(modifier = Modifier.height(22.dp))
 
