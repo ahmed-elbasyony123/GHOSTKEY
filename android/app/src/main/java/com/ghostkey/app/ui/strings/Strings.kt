@@ -1496,7 +1496,7 @@ val ArStrings = AppStrings(mapOf(
     "pasteFromClipboardBtn" to "لصق من الحافظة",
     "publicKeyBlockLabel" to "مفتاح PGP العام",
     "addContactGuide" to "الصق المفتاح العام لـ OpenPGP أو بطاقة الاتصال JSON. يتم التحقق من المعرف والبصمة محلياً.",
-    "createGroupGuide" to "تُشفَّر كل رسالة وتُوقَّع بشكل منفصل لكل عضو في المجموعة.",
+    "createGroupGuide" to "تُشفَّر كل رسالة وتُوقَّع منفصلة لكل عضو.",
     "groupNameLabel" to "اسم المجموعة",
     "membersSectionLabel" to "الأعضاء",
     "noContactsAvailable" to "لا توجد جهات اتصال متاحة بعد.",

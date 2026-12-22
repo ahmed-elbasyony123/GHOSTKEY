@@ -160,7 +160,7 @@ fun OfflineShareDialog(
                     text = if (isRtl) {
                         "إغلاق النافذة يخفيها فقط — تبقى المشاركة نشطة حتى تضغط إيقاف."
                     } else {
-                        "Closing this sheet hides it — sharing stays active until you tap Stop."
+                        "Closing hides this sheet; sharing stays active until stopped."
                     },
                     color = palette.textTertiary,
                     fontSize = 11.5.sp,

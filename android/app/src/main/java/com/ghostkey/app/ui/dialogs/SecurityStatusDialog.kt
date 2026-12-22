@@ -158,24 +158,34 @@ fun SecurityStatusDialog(
             }
 
             DiagnosticsGroup(strings.relayTrustSectionTitle) {
+                val displayActiveUrl = if (activeRelayUrl.length > 32 && activeRelayUrl.contains(".onion")) {
+                    "${activeRelayUrl.take(17)}…${activeRelayUrl.takeLast(12)}"
+                } else {
+                    activeRelayUrl.replace("://", "://\u2060")
+                }
                 DiagnosticsRow(
                     icon = AppIcons.Public,
                     title = strings.activeRelayLabel,
-                    value = if (activeRelayUrl.isNotBlank()) "\u2066${activeRelayUrl.replace("://", "://\u2060")}\u2069" else strings.noneConfiguredValue,
+                    value = if (activeRelayUrl.isNotBlank()) "\u2066$displayActiveUrl\u2069" else strings.noneConfiguredValue,
                     valueColor = if (activeRelayUrl.isNotBlank()) palette.accent else palette.textSecondary,
                     isMonospaceLtr = activeRelayUrl.isNotBlank(),
-                    maxLines = 2,
+                    maxLines = 1,
                     onCopy = if (activeRelayUrl.isNotBlank()) {
                         { copyToClipboard("Active Relay", activeRelayUrl) }
                     } else null
                 )
+                val displayBackupUrl = if (backupRelayUrl.length > 32 && backupRelayUrl.contains(".onion")) {
+                    "${backupRelayUrl.take(17)}…${backupRelayUrl.takeLast(12)}"
+                } else {
+                    backupRelayUrl.replace("://", "://\u2060")
+                }
                 DiagnosticsRow(
                     icon = AppIcons.Public,
                     title = strings.backupRelayDisplayLabel,
-                    value = if (backupRelayUrl.isNotBlank()) "\u2066${backupRelayUrl.replace("://", "://\u2060")}\u2069" else strings.noneConfiguredValue,
+                    value = if (backupRelayUrl.isNotBlank()) "\u2066$displayBackupUrl\u2069" else strings.noneConfiguredValue,
                     valueColor = if (backupRelayUrl.isNotBlank()) palette.textPrimary else palette.textSecondary,
                     isMonospaceLtr = backupRelayUrl.isNotBlank(),
-                    maxLines = 2,
+                    maxLines = 1,
                     onCopy = if (backupRelayUrl.isNotBlank()) {
                         { copyToClipboard("Backup Relay", backupRelayUrl) }
                     } else null

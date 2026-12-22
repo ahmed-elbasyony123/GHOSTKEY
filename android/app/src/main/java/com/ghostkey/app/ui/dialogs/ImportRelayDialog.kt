@@ -782,8 +782,15 @@ internal fun ShareRelayQrDialog(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            val displayPrimary = remember(primaryUrl) {
+                                if (primaryUrl.length > 38 && primaryUrl.contains(".onion")) {
+                                    "${primaryUrl.take(20)}…${primaryUrl.takeLast(12)}"
+                                } else {
+                                    primaryUrl.replace("://", "://\u2060")
+                                }
+                            }
                             Text(
-                                text = "\u2066${primaryUrl.replace("://", "://\u2060")}\u2069",
+                                text = "\u2066$displayPrimary\u2069",
                                 color = palette.textPrimary,
                                 style = LocalTextStyle.current.copy(
                                     fontFamily = FontFamily.Monospace,
@@ -804,8 +811,15 @@ internal fun ShareRelayQrDialog(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                                val displayBackup = remember(backupUrl) {
+                                    if (backupUrl.length > 38 && backupUrl.contains(".onion")) {
+                                        "${backupUrl.take(20)}…${backupUrl.takeLast(12)}"
+                                    } else {
+                                        backupUrl.replace("://", "://\u2060")
+                                    }
+                                }
                                 Text(
-                                    text = "\u2066${backupUrl.replace("://", "://\u2060")}\u2069",
+                                    text = "\u2066$displayBackup\u2069",
                                     color = palette.textSecondary,
                                     style = LocalTextStyle.current.copy(
                                         fontFamily = FontFamily.Monospace,

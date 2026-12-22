@@ -169,10 +169,13 @@ internal fun QuickPairDialog(
 
                 if (sasCode != null) {
                     val sasGroups = sasCode.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                    val formattedSas = if (sasGroups.size == 6) {
-                        "${sasGroups.take(3).joinToString("   ")}\n${sasGroups.drop(3).joinToString("   ")}"
+                    val sasLines = if (sasGroups.size == 6) {
+                        listOf(
+                            sasGroups.take(3).joinToString("   "),
+                            sasGroups.drop(3).joinToString("   ")
+                        )
                     } else {
-                        sasCode
+                        listOf(sasCode)
                     }
                     Column(
                         modifier = Modifier
@@ -185,16 +188,29 @@ internal fun QuickPairDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(strings.safetyCodeAction, color = palette.connected, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "\u2066$formattedSas\u2069",
-                            color = palette.textPrimary,
-                            style = TabularMonoStyle.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 24.sp
-                            ),
-                            textAlign = TextAlign.Center
-                        )
+                        CompositionLocalProvider(
+                            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                sasLines.forEach { line ->
+                                    Text(
+                                        text = line,
+                                        color = palette.textPrimary,
+                                        style = TabularMonoStyle.copy(
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 22.sp,
+                                            textDirection = TextDirection.Ltr
+                                        ),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
