@@ -65,6 +65,8 @@ class AppStrings(values: Map<String, String>) {
     val clearForBothConfirmTitle: String get() = values.getValue("clearForBothConfirmTitle")
     val clearForBothConfirmBody: String get() = values.getValue("clearForBothConfirmBody")
     val deleteChat: String get() = values.getValue("deleteChat")
+    val pauseRecordingAction: String get() = values.getValue("pauseRecordingAction")
+    val resumeRecordingAction: String get() = values.getValue("resumeRecordingAction")
     val deleteContactAction: String get() = values.getValue("deleteContactAction")
     val turnOffSavedMessagesAction: String get() = values.getValue("turnOffSavedMessagesAction")
     val turnOffSavedMessagesConfirmTitle: String get() = values.getValue("turnOffSavedMessagesConfirmTitle")
@@ -678,6 +680,8 @@ val EnStrings = AppStrings(mapOf(
     "clearForBothConfirmTitle" to "Clear Chat for Both?",
     "clearForBothConfirmBody" to "Clears all messages on your device immediately and sends a signed E2EE request to wipe this chat from your peer's RAM too.",
     "deleteChat" to "Delete",
+    "pauseRecordingAction" to "Pause",
+    "resumeRecordingAction" to "Resume",
     "deleteContactAction" to "Delete Contact",
     "turnOffSavedMessagesAction" to "Turn Off Saved Messages",
     "turnOffSavedMessagesConfirmTitle" to "Turn Off Saved Messages?",
@@ -1272,6 +1276,8 @@ val ArStrings = AppStrings(mapOf(
     "clearForBothConfirmTitle" to "مسح المحادثة عند الطرفين؟",
     "clearForBothConfirmBody" to "سيتم مسح كل الرسائل من جهازك فوراً، وإرسال أمر مشفر وموقّع للطرف التاني لمسح المحادثة من ذاكرته أيضاً.",
     "deleteChat" to "حذف",
+    "pauseRecordingAction" to "إيقاف مؤقت",
+    "resumeRecordingAction" to "استئناف",
     "deleteContactAction" to "حذف جهة الاتصال",
     "turnOffSavedMessagesAction" to "إيقاف الرسائل المحفوظة",
     "turnOffSavedMessagesConfirmTitle" to "إيقاف الرسائل المحفوظة؟",

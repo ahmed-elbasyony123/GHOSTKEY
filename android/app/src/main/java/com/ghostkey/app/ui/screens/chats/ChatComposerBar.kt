@@ -30,11 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +83,7 @@ internal fun ChatComposerBar(
     onInputChange: (String) -> Unit,
     isRecordingAudio: Boolean,
     recordElapsedMs: Long,
+    isRecordingPaused: Boolean = false,
     onAttachClick: () -> Unit,
     onMicClick: () -> Unit,
     onSendClick: () -> Unit,
@@ -90,7 +94,9 @@ internal fun ChatComposerBar(
     showScheduleHint: Boolean = false,
     onDismissScheduleHint: () -> Unit = {},
     onStopRecording: () -> Unit,
-    onCancelRecording: () -> Unit
+    onCancelRecording: () -> Unit,
+    onPauseRecording: () -> Unit = {},
+    onResumeRecording: () -> Unit = {}
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -98,6 +104,13 @@ internal fun ChatComposerBar(
     val haptics = rememberGhostHaptics()
     val view = androidx.compose.ui.platform.LocalView.current
     var pendingMicStart by remember { mutableStateOf(false) }
+
+    // Keep the display awake for the duration of the capture, the same way video playback does,
+    // so a screen timeout cannot interrupt a voice note.
+    DisposableEffect(isRecordingAudio) {
+        view.keepScreenOn = isRecordingAudio
+        onDispose { view.keepScreenOn = false }
+    }
     LaunchedEffect(isRecordingAudio) {
         if (isRecordingAudio) pendingMicStart = false
     }
@@ -244,8 +257,11 @@ internal fun ChatComposerBar(
             if (recording) {
                 RecordingBarContent(
                     recordElapsedMs = recordElapsedMs,
+                    isPaused = isRecordingPaused,
                     onCancelRecording = onCancelRecording,
-                    onStopRecording = onStopRecording
+                    onStopRecording = onStopRecording,
+                    onPauseRecording = onPauseRecording,
+                    onResumeRecording = onResumeRecording
                 )
             } else {
                 Row(
@@ -397,8 +413,11 @@ internal fun ChatComposerBar(
 @Composable
 private fun RecordingBarContent(
     recordElapsedMs: Long,
+    isPaused: Boolean,
     onCancelRecording: () -> Unit,
-    onStopRecording: () -> Unit
+    onStopRecording: () -> Unit,
+    onPauseRecording: () -> Unit,
+    onResumeRecording: () -> Unit
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -417,76 +436,140 @@ private fun RecordingBarContent(
         label = "VoiceWavePhase"
     )
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
             .background(palette.surface)
-            .border(0.75.dp, palette.error.copy(alpha = 0.4f), RoundedCornerShape(26.dp))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .border(
+                width = 0.75.dp,
+                color = if (isPaused) palette.divider else palette.error.copy(alpha = 0.4f),
+                shape = RoundedCornerShape(26.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .graphicsLayer {
-                    val s = recDotScaleState.value
-                    scaleX = s
-                    scaleY = s
-                }
-                .clip(CircleShape)
-                .background(palette.error)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = GhostKeyUtils.formatDurationMmSs(recordElapsedMs),
-            color = palette.textPrimary,
-            style = TabularMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .widthIn(min = 48.dp)
-                .height(22.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val phase = recWavePhaseState.value
-            val bars = 14
-            val slotW = size.width / bars
-            val barW = (slotW * 0.5f).coerceAtLeast(2.dp.toPx())
-            for (i in 0 until bars) {
-                val amp = 0.3f + 0.65f * abs(sin(phase + i * 0.7f))
-                val h = size.height * amp
-                drawRoundRect(
-                    color = palette.accent.copy(alpha = 0.65f),
-                    topLeft = Offset(i * slotW, (size.height - h) / 2f),
-                    size = Size(barW, h),
-                    cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                )
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .graphicsLayer {
+                        val s = if (isPaused) 0.8f else recDotScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(CircleShape)
+                    .background(if (isPaused) palette.textSecondary else palette.error)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = GhostKeyUtils.formatDurationMmSs(recordElapsedMs),
+                color = if (isPaused) palette.textSecondary else palette.textPrimary,
+                style = TabularMonoStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .widthIn(min = 48.dp)
+                    .height(22.dp)
+            ) {
+                val phase = if (isPaused) 0f else recWavePhaseState.value
+                val bars = 14
+                val slotW = size.width / bars
+                val barW = (slotW * 0.5f).coerceAtLeast(2.dp.toPx())
+                for (i in 0 until bars) {
+                    val amp = if (isPaused) 0.35f else 0.3f + 0.65f * abs(sin(phase + i * 0.7f))
+                    val h = size.height * amp
+                    drawRoundRect(
+                        color = palette.accent.copy(alpha = if (isPaused) 0.35f else 0.65f),
+                        topLeft = Offset(i * slotW, (size.height - h) / 2f),
+                        size = Size(barW, h),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                }
             }
         }
-        TextButton(onClick = {
-            haptics.recordCancel()
-            onCancelRecording()
-        }) {
-            Text(strings.cancelBtn, color = palette.error, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-        IconButton(
-            onClick = {
-                haptics.recordSend()
-                onStopRecording()
-            },
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(palette.accent)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.Send,
-                contentDescription = strings.attachmentSend,
-                tint = palette.accentText,
-                modifier = Modifier.size(18.dp)
-            )
+            IconButton(
+                onClick = {
+                    haptics.recordSend()
+                    onStopRecording()
+                },
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(palette.accent)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Send,
+                    contentDescription = strings.attachmentSend,
+                    tint = palette.accentText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.surfaceElevated)
+                    .border(
+                        width = 0.75.dp,
+                        color = palette.accent.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(22.dp)
+                    )
+                    .clickable {
+                        haptics.tap()
+                        if (isPaused) onResumeRecording() else onPauseRecording()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isPaused) Icons.Default.PlayArrow else AppIcons.Pause,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (isPaused) strings.resumeRecordingAction else strings.pauseRecordingAction,
+                        color = palette.accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = {
+                    haptics.recordCancel()
+                    onCancelRecording()
+                },
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(palette.error.copy(alpha = 0.16f))
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = strings.cancelBtn,
+                    tint = palette.error,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

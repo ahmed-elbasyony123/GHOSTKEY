@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 
 data class AudioRecordingState(
     val isRecording: Boolean = false,
+    val isPaused: Boolean = false,
     val elapsedMs: Long = 0L
 )
 
@@ -28,6 +29,7 @@ internal class AudioSessionCoordinator(
     private val recorder = AudioRecorderManager(appContext)
     private val player = AudioPlayerManager()
     private var timerJob: Job? = null
+    private val timeline = RecordingTimeline { SystemClock.elapsedRealtime() }
 
     private val _recordingState = MutableStateFlow(AudioRecordingState())
     val recordingState: StateFlow<AudioRecordingState> = _recordingState.asStateFlow()
@@ -36,29 +38,68 @@ internal class AudioSessionCoordinator(
     fun startRecording(): Boolean {
         if (_recordingState.value.isRecording) return true
         if (!recorder.startRecording()) return false
+        timeline.start()
         _recordingState.value = AudioRecordingState(isRecording = true, elapsedMs = 0L)
         timerJob?.cancel()
-        val startElapsed = SystemClock.elapsedRealtime()
         timerJob = scope.launch {
             while (_recordingState.value.isRecording) {
                 delay(100)
                 _recordingState.value = AudioRecordingState(
                     isRecording = true,
-                    elapsedMs = SystemClock.elapsedRealtime() - startElapsed
+                    isPaused = timeline.isPaused,
+                    elapsedMs = timeline.elapsedMs()
                 )
             }
         }
         return true
     }
 
+    /** Pauses capture. Used when an interruption takes the app out of the foreground. */
+    fun pauseRecording(): Boolean {
+        if (!_recordingState.value.isRecording) return false
+        if (!recorder.pauseRecording()) return false
+        timeline.pause()
+        _recordingState.value = AudioRecordingState(
+            isRecording = true,
+            isPaused = true,
+            elapsedMs = timeline.elapsedMs()
+        )
+        return true
+    }
+
+    fun resumeRecording(): Boolean {
+        if (!_recordingState.value.isRecording) return false
+        if (!recorder.resumeRecording()) return false
+        timeline.resume()
+        _recordingState.value = AudioRecordingState(
+            isRecording = true,
+            isPaused = false,
+            elapsedMs = timeline.elapsedMs()
+        )
+        return true
+    }
+
     fun stopRecording(onResult: (AudioRecordResult) -> Unit) {
+        stopRecordingReporting { result -> if (result != null) onResult(result) }
+    }
+
+    /**
+     * Stops the recorder and reports the capture, including the case where nothing usable was
+     * captured (`null`). Interruption handling needs that distinction so a lost recording can be
+     * reported instead of vanishing.
+     */
+    fun stopRecordingReporting(onResult: (AudioRecordResult?) -> Unit) {
         resetRecordingState()
-        val pending = recorder.stopAndDetachFile() ?: return
+        val pending = recorder.stopAndDetachFile()
+        if (pending == null) {
+            onResult(null)
+            return
+        }
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
                     val file = pending.file
-                    if (!file.exists() || file.length() == 0L || pending.durationMs < 500L) {
+                    if (!file.exists() || file.length() == 0L || pending.durationMs < MIN_KEEP_DURATION_MS) {
                         null
                     } else {
                         AudioRecordResult(
@@ -74,7 +115,7 @@ internal class AudioSessionCoordinator(
                     shredAndDeleteFile(pending.file)
                 }
             }
-            if (result != null) onResult(result)
+            onResult(result)
         }
     }
 
@@ -89,6 +130,7 @@ internal class AudioSessionCoordinator(
     private fun resetRecordingState() {
         timerJob?.cancel()
         timerJob = null
+        timeline.reset()
         _recordingState.value = AudioRecordingState()
     }
 
@@ -110,5 +152,10 @@ internal class AudioSessionCoordinator(
         resetRecordingState()
         player.wipe()
         recorder.wipe()
+    }
+
+    private companion object {
+        /** Captures shorter than this are treated as empty, matching the push-to-talk path. */
+        const val MIN_KEEP_DURATION_MS = 500L
     }
 }

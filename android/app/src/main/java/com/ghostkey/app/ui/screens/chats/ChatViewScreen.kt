@@ -189,6 +189,7 @@ fun ChatViewScreen(
     playbackState: PlaybackState,
     isRecordingAudio: Boolean,
     recordElapsedMs: Long,
+    isRecordingPaused: Boolean = false,
     disappearingTtlSeconds: Long? = null,
     availableContacts: List<Contact> = emptyList(),
     scheduledMessages: List<ScheduledMessage> = emptyList(),
@@ -211,6 +212,8 @@ fun ChatViewScreen(
     onMicClick: () -> Unit,
     onStopRecording: () -> Unit,
     onCancelRecording: () -> Unit,
+    onPauseRecording: () -> Unit = {},
+    onResumeRecording: () -> Unit = {},
     onAudioPlayPause: (ChatMessage) -> Unit,
     onAudioSeek: (ChatMessage, Float) -> Unit,
     onManualDecrypt: (ChatMessage) -> Unit,
@@ -1289,6 +1292,7 @@ fun ChatViewScreen(
                         onInputChange = { inputText = it },
                         isRecordingAudio = isRecordingAudio,
                         recordElapsedMs = recordElapsedMs,
+                        isRecordingPaused = isRecordingPaused,
                         onAttachClick = {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
@@ -1325,7 +1329,9 @@ fun ChatViewScreen(
                         showScheduleHint = showScheduleLongPressHint,
                         onDismissScheduleHint = ::dismissScheduleHint,
                         onStopRecording = onStopRecording,
-                        onCancelRecording = onCancelRecording
+                        onCancelRecording = onCancelRecording,
+                        onPauseRecording = onPauseRecording,
+                        onResumeRecording = onResumeRecording
                     )
                 } else {
                     Text(

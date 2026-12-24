@@ -177,6 +177,7 @@ internal fun MainApp(
                         playbackState = playbackState,
                         isRecordingAudio = state.isRecordingAudio,
                         recordElapsedMs = state.recordElapsedMs,
+                        isRecordingPaused = state.isRecordingPaused,
                         disappearingTtlSeconds = activeContact?.disappearingTtlSeconds,
                         availableContacts = otherContacts,
                         scheduledMessages = chatScheduled,
@@ -199,6 +200,8 @@ internal fun MainApp(
                         onMicClick = onMicClick,
                         onStopRecording = viewModel::onStopAudioRecording,
                         onCancelRecording = viewModel::onCancelAudioRecording,
+                        onPauseRecording = viewModel::onPauseAudioRecording,
+                        onResumeRecording = viewModel::onResumeAudioRecording,
                         onAudioPlayPause = viewModel::toggleAudioPlayback,
                         onAudioSeek = viewModel::seekAudio,
                         onManualDecrypt = { msg ->
