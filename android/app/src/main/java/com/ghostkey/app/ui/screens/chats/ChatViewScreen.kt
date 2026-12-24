@@ -226,7 +226,8 @@ fun ChatViewScreen(
     onShowToast: (String) -> Unit = {},
     onClearHistory: () -> Unit,
     onClearForBoth: () -> Unit = {},
-    onDeleteOrLeaveChat: () -> Unit
+    onDeleteOrLeaveChat: () -> Unit,
+    onTurnOffSavedMessages: () -> Unit = {}
 ) {
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
@@ -273,6 +274,7 @@ fun ChatViewScreen(
     var showScheduledQueueSheet by remember(chatId) { mutableStateOf(false) }
     var showQuickReactionsSheet by remember(chatId) { mutableStateOf(false) }
     var showClearBothConfirm by remember(chatId) { mutableStateOf(false) }
+    var showTurnOffSavedMessagesConfirm by remember(chatId) { mutableStateOf(false) }
     var contextMenuMessage by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
     var messageInfoTarget by remember(chatId) { mutableStateOf<ChatMessage?>(null) }
     var highlightedMessageId by remember(chatId) { mutableStateOf<String?>(null) }
@@ -686,14 +688,26 @@ fun ChatViewScreen(
                                         onClick = { haptics.heavy(); showOverflow = false; showClearBothConfirm = true }
                                     )
                                 }
+                                val destructive = destructiveChatAction(isGroup = isGroup, isSelfChat = isSelfChat)
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            text = if (isGroup) strings.leaveGroupAction else strings.deleteContactAction,
+                                            text = when (destructive) {
+                                                ChatDestructiveAction.LEAVE_GROUP -> strings.leaveGroupAction
+                                                ChatDestructiveAction.TURN_OFF_SAVED_MESSAGES -> strings.turnOffSavedMessagesAction
+                                                ChatDestructiveAction.DELETE_CONTACT -> strings.deleteContactAction
+                                            },
                                             color = palette.error
                                         )
                                     },
-                                    onClick = { haptics.heavy(); showOverflow = false; onDeleteOrLeaveChat() }
+                                    onClick = {
+                                        haptics.heavy()
+                                        showOverflow = false
+                                        when (destructive) {
+                                            ChatDestructiveAction.TURN_OFF_SAVED_MESSAGES -> showTurnOffSavedMessagesConfirm = true
+                                            else -> onDeleteOrLeaveChat()
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -1633,6 +1647,21 @@ fun ChatViewScreen(
                 onClearForBoth()
             },
             isDestructive = true
+        )
+    }
+
+    if (showTurnOffSavedMessagesConfirm) {
+        GhostDialogCard(
+            onDismiss = { showTurnOffSavedMessagesConfirm = false },
+            title = strings.turnOffSavedMessagesConfirmTitle,
+            body = strings.turnOffSavedMessagesConfirmBody,
+            confirmText = strings.turnOffSavedMessagesAction,
+            cancelText = strings.cancelBtn,
+            onConfirm = {
+                showTurnOffSavedMessagesConfirm = false
+                onTurnOffSavedMessages()
+            },
+            isDestructive = false
         )
     }
 

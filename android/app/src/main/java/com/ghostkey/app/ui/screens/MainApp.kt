@@ -228,9 +228,15 @@ internal fun MainApp(
                             activeContact?.let(viewModel::clearChatForBoth)
                         },
                         onDeleteOrLeaveChat = {
-                            if (activeGroup != null) viewModel.leaveAndDeleteGroup(activeGroup.id)
-                            else if (activeContact != null) viewModel.deleteContact(activeContact.dropId)
-                        }
+                            if (activeGroup != null) {
+                                viewModel.leaveAndDeleteGroup(activeGroup.id)
+                            } else if (activeContact != null && !activeContact.isSelfChat) {
+                                // Saved Messages is a self-chat: deleting it would clear the notes
+                                // under a "Delete Contact" label. Its own action is turn-off.
+                                viewModel.deleteContact(activeContact.dropId)
+                            }
+                        },
+                        onTurnOffSavedMessages = { viewModel.setSavedMessagesEnabled(false) }
                     )
                 }
                 AppNavScreen.SETTINGS -> {
