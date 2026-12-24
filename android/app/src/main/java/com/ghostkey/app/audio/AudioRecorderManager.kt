@@ -65,6 +65,10 @@ class AudioRecorderManager(private val context: Context) {
 
     val isRecording: Boolean get() = mediaRecorder != null
 
+    /** True between [pauseRecording] and [resumeRecording]. */
+    var isPaused: Boolean = false
+        private set
+
     fun startRecording(): Boolean {
         if (isRecording) return false
         var recorder: MediaRecorder? = null
@@ -124,6 +128,39 @@ class AudioRecorderManager(private val context: Context) {
         val durationMs: Long
     )
 
+    /**
+     * Pauses capture without losing what has been recorded. MediaRecorder supports pause/resume
+     * from API 24; below that there is no safe pause, so the caller is told it failed and can
+     * decide to stop instead.
+     */
+    fun pauseRecording(): Boolean {
+        val recorder = mediaRecorder ?: return false
+        if (isPaused) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return try {
+            recorder.pause()
+            isPaused = true
+            true
+        } catch (e: Exception) {
+            Log.e("AudioRecorderManager", "Failed to pause recording: ${e.message}", e)
+            false
+        }
+    }
+
+    fun resumeRecording(): Boolean {
+        val recorder = mediaRecorder ?: return false
+        if (!isPaused) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return try {
+            recorder.resume()
+            isPaused = false
+            true
+        } catch (e: Exception) {
+            Log.e("AudioRecorderManager", "Failed to resume recording: ${e.message}", e)
+            false
+        }
+    }
+
     fun stopAndDetachFile(): PendingAudioFile? {
         val recorder = mediaRecorder ?: return null
         val file = tempFile ?: run {
@@ -170,5 +207,6 @@ class AudioRecorderManager(private val context: Context) {
         mediaRecorder = null
         tempFile = null
         recordStartTime = 0L
+        isPaused = false
     }
 }

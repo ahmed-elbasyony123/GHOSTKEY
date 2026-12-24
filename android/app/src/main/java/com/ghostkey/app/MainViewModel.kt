@@ -142,6 +142,7 @@ internal data class MainUiState(
     val artiState: ArtiTorState = ArtiTorState.Idle,
     val isRecordingAudio: Boolean = false,
     val recordElapsedMs: Long = 0L,
+    val isRecordingPaused: Boolean = false,
     val showMyQrDialog: Boolean = false,
     val showPairContactDialog: Boolean = false,
     val showSecurityDiagnostics: Boolean = false,
@@ -372,7 +373,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
         viewModelScope.launch {
             audioCoordinator.recordingState.collect { rec ->
-                _uiState.update { it.copy(isRecordingAudio = rec.isRecording, recordElapsedMs = rec.elapsedMs) }
+                _uiState.update {
+                    it.copy(
+                        isRecordingAudio = rec.isRecording,
+                        isRecordingPaused = rec.isPaused,
+                        recordElapsedMs = rec.elapsedMs
+                    )
+                }
             }
         }
     }
@@ -421,7 +428,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun onPauseActivity() {
         isForeground = false
-        if (_uiState.value.isRecordingAudio) onCancelAudioRecording()
+        // Screen off, device lock, an incoming call and the app being backgrounded all land here.
+        // The capture pauses instead of being cancelled or sent; the user resumes or sends.
+        onPauseAudioRecording()
+    }
+
+    fun onPauseAudioRecording() {
+        if (_uiState.value.isRecordingAudio) audioCoordinator.pauseRecording()
+    }
+
+    fun onResumeAudioRecording() {
+        if (_uiState.value.isRecordingAudio) audioCoordinator.resumeRecording()
     }
 
     fun onStopActivity() {
