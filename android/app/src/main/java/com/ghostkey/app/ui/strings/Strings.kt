@@ -66,6 +66,9 @@ class AppStrings(values: Map<String, String>) {
     val clearForBothConfirmBody: String get() = values.getValue("clearForBothConfirmBody")
     val deleteChat: String get() = values.getValue("deleteChat")
     val deleteContactAction: String get() = values.getValue("deleteContactAction")
+    val turnOffSavedMessagesAction: String get() = values.getValue("turnOffSavedMessagesAction")
+    val turnOffSavedMessagesConfirmTitle: String get() = values.getValue("turnOffSavedMessagesConfirmTitle")
+    val turnOffSavedMessagesConfirmBody: String get() = values.getValue("turnOffSavedMessagesConfirmBody")
     val leaveGroupAction: String get() = values.getValue("leaveGroupAction")
     val selectAll: String get() = values.getValue("selectAll")
     val selectedCountSuffix: String get() = values.getValue("selectedCountSuffix")
@@ -676,6 +679,9 @@ val EnStrings = AppStrings(mapOf(
     "clearForBothConfirmBody" to "Clears all messages on your device immediately and sends a signed E2EE request to wipe this chat from your peer's RAM too.",
     "deleteChat" to "Delete",
     "deleteContactAction" to "Delete Contact",
+    "turnOffSavedMessagesAction" to "Turn Off Saved Messages",
+    "turnOffSavedMessagesConfirmTitle" to "Turn Off Saved Messages?",
+    "turnOffSavedMessagesConfirmBody" to "Hides the Saved Messages conversation from your chat list. Your notes stay on this device and reappear if you turn it back on. Nothing is deleted.",
     "leaveGroupAction" to "Leave Group",
     "selectAll" to "Select All",
     "selectedCountSuffix" to "selected",
@@ -1267,6 +1273,9 @@ val ArStrings = AppStrings(mapOf(
     "clearForBothConfirmBody" to "سيتم مسح كل الرسائل من جهازك فوراً، وإرسال أمر مشفر وموقّع للطرف التاني لمسح المحادثة من ذاكرته أيضاً.",
     "deleteChat" to "حذف",
     "deleteContactAction" to "حذف جهة الاتصال",
+    "turnOffSavedMessagesAction" to "إيقاف الرسائل المحفوظة",
+    "turnOffSavedMessagesConfirmTitle" to "إيقاف الرسائل المحفوظة؟",
+    "turnOffSavedMessagesConfirmBody" to "سيتم إخفاء محادثة الرسائل المحفوظة من قائمة المحادثات. ملاحظاتك تبقى على هذا الجهاز وتظهر مرة أخرى عند إعادة التفعيل. لا يتم حذف أي شيء.",
     "leaveGroupAction" to "مغادرة المجموعة",
     "selectAll" to "تحديد الكل",
     "selectedCountSuffix" to "محدد",
