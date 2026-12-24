@@ -100,6 +100,14 @@ const ROWS: CompareRow[] = [
     signal: { state: "yes" },
     telegram: { state: "partial", noteAr: "العميل فقط", noteEn: "Client only" },
   },
+  {
+    labelAr: "سجل الرسائل لا يُكتب على القرص",
+    labelEn: "Message History Never Written to Disk",
+    ghostkey: { state: "yes", noteAr: "في الذاكرة فقط؛ يضيع عند إغلاق التطبيق", noteEn: "RAM only; gone on app close" },
+    briar: { state: "no", noteAr: "قاعدة بيانات مشفّرة على القرص", noteEn: "Encrypted DB on disk" },
+    signal: { state: "no", noteAr: "مشفّر على القرص", noteEn: "Encrypted on disk" },
+    telegram: { state: "no", noteAr: "سحابي + كاش", noteEn: "Cloud + cache" },
+  },
 ];
 
 const BODY_EN = [
