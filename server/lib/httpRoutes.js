@@ -187,6 +187,10 @@ function createHttpHandler(store, wsHub) {
             if (!dropId) return sendJson(res, 400, { error: 'Invalid dropId' });
             const auth = store.authenticate(dropId, mailboxToken(req));
             if (!auth.ok) return replyAuthFailure(res, auth);
+            if (Object.prototype.hasOwnProperty.call(data, 'sendTokenHash')) {
+                const tokenRes = store.setSendTokenHash(auth.drop, data.sendTokenHash);
+                if (!tokenRes.ok) return sendJson(res, 400, { error: tokenRes.error });
+            }
             return sendJson(res, 200, { success: true });
         }
 
@@ -198,7 +202,9 @@ function createHttpHandler(store, wsHub) {
             if (typeof data.ciphertext !== 'string' || data.ciphertext.length === 0) {
                 return sendJson(res, 400, { error: 'Ciphertext is required' });
             }
-            const enq = store.enqueueMessage(dropId, data.ciphertext, data.ttlSeconds);
+            const headerSendToken = typeof req.headers['x-send-token'] === 'string' ? req.headers['x-send-token'].trim() : '';
+            const bodySendToken = typeof data.sendToken === 'string' ? data.sendToken.trim() : '';
+            const enq = store.enqueueMessage(dropId, data.ciphertext, data.ttlSeconds, headerSendToken || bodySendToken);
             if (!enq.ok) return sendJson(res, enq.status, { error: enq.error }, enq.headers);
             wsHub.pushLive(dropId, enq.record);
             return sendJson(res, 200, { success: true, messageId: enq.record.id });

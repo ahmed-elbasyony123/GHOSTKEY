@@ -623,10 +623,13 @@ private fun ZeroLeakTextBody(
     }
 }
 
-private fun parseDocxParagraphs(bytes: ByteArray): List<String> {
+private fun parseDocxParagraphs(bytes: ByteArray, maxEntries: Int = 1024): List<String> {
+    var entryCount = 0
     ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
         var entry = zis.nextEntry
         while (entry != null) {
+            entryCount++
+            if (entryCount > maxEntries) return emptyList()
             if (entry.name.equals("word/document.xml", ignoreCase = true)) {
                 val xmlBytes = GhostKeyUtils.readStreamLimited(zis, 4 * 1024 * 1024) ?: return emptyList()
                 return extractXmlParagraphs(xmlBytes, paraTag = "p", textTag = "t")

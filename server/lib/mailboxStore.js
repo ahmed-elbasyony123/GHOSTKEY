@@ -15,6 +15,7 @@ class MailboxStore {
         this.rendezvous = new Map();
         this.registerWin = { start: Date.now(), count: 0 };
         this.rendezvousWin = { start: Date.now(), count: 0 };
+        this.sendWin = { start: Date.now(), count: 0 };
         this.gcTimer = setInterval(() => this.runGc(), cfg.GC_INTERVAL_MS);
     }
 
@@ -33,6 +34,30 @@ class MailboxStore {
 
     checkRegisterRateLimit() {
         return this._consumeGlobalLimit(this.registerWin, cfg.MAX_REGISTER_PER_MIN);
+    }
+
+    checkSendRateLimit() {
+        return this._consumeGlobalLimit(this.sendWin, cfg.MAX_SENDS_PER_MIN);
+    }
+
+    setSendTokenHash(drop, sendTokenHash) {
+        if (sendTokenHash === null || sendTokenHash === '') {
+            drop.sendTokenHash = null;
+            return { ok: true };
+        }
+        const norm = this.normId(sendTokenHash);
+        if (!norm) return { ok: false, error: 'Invalid sendTokenHash' };
+        drop.sendTokenHash = norm;
+        return { ok: true };
+    }
+
+    _verifySendToken(drop, rawToken) {
+        if (!drop || !drop.sendTokenHash) return true;
+        if (typeof rawToken !== 'string' || rawToken.length === 0) return false;
+        const computed = crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
+        const expectedBuf = Buffer.from(drop.sendTokenHash, 'utf8');
+        const computedBuf = Buffer.from(computed, 'utf8');
+        return expectedBuf.length === computedBuf.length && crypto.timingSafeEqual(expectedBuf, computedBuf);
     }
 
     normId(value) {
@@ -54,7 +79,18 @@ class MailboxStore {
     }
 
     newDrop(now = Date.now(), claimed = false) {
-        return { claimed, queue: [], lastActive: now, winStart: now, winCount: 0 };
+        return {
+            claimed,
+            queue: [],
+            queuedBytes: 0,
+            lastActive: now,
+            winStart: now,
+            winCount: 0,
+            winBytes: 0,
+            hourWinStart: now,
+            hourWinCount: 0,
+            sendTokenHash: null
+        };
     }
 
     parseTtlSeconds(value) {
@@ -81,6 +117,7 @@ class MailboxStore {
         for (const m of drop.queue) {
             if (shouldRemove(m)) {
                 this.totalBytes -= m.bytes;
+                drop.queuedBytes = Math.max(0, (drop.queuedBytes || 0) - m.bytes);
                 if (!drop.claimed) {
                     this.unclaimedBytes = Math.max(0, this.unclaimedBytes - m.bytes);
                 }
@@ -159,12 +196,19 @@ class MailboxStore {
         return { ok: true, drop };
     }
 
-    enqueueMessage(dropId, ciphertext, ttlSeconds) {
+    enqueueMessage(dropId, ciphertext, ttlSeconds, sendToken = '') {
         const bytes = Buffer.byteLength(ciphertext, 'utf8');
         if (bytes > cfg.MAX_BODY_BYTES) return { ok: false, status: 413, error: 'Payload too large' };
 
         const now = Date.now();
         let drop = this.drops.get(dropId);
+        if (drop && drop.sendTokenHash && !this._verifySendToken(drop, sendToken)) {
+            return { ok: false, status: 403, error: 'Send token required' };
+        }
+        const globalRetry = this.checkSendRateLimit();
+        if (globalRetry > 0) {
+            return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(globalRetry) } };
+        }
         if (!drop) {
             if (this.drops.size >= cfg.MAX_ACTIVE_DROPS || this.unclaimedCount >= cfg.MAX_UNCLAIMED_DROPS) {
                 return { ok: false, status: 503, error: 'Relay at capacity' };
@@ -174,12 +218,28 @@ class MailboxStore {
             if ((now - drop.winStart) >= 60000) {
                 drop.winStart = now;
                 drop.winCount = 0;
+                drop.winBytes = 0;
+            }
+            if ((now - drop.hourWinStart) >= 3600000) {
+                drop.hourWinStart = now;
+                drop.hourWinCount = 0;
             }
             if (drop.winCount >= cfg.MAX_MESSAGES_PER_MINUTE) {
                 const retry = Math.max(1, Math.ceil((60000 - (now - drop.winStart)) / 1000));
                 return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(retry) } };
             }
-            if (drop.queue.length >= cfg.MAX_QUEUE_PER_DROP) {
+            if (drop.winBytes + bytes > cfg.MAX_BYTES_PER_MINUTE) {
+                const retry = Math.max(1, Math.ceil((60000 - (now - drop.winStart)) / 1000));
+                return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(retry) } };
+            }
+            if (drop.hourWinCount >= cfg.MAX_MESSAGES_PER_HOUR) {
+                const retry = Math.max(1, Math.ceil((3600000 - (now - drop.hourWinStart)) / 1000));
+                return { ok: false, status: 429, error: 'Hourly rate limit exceeded', headers: { 'Retry-After': String(retry) } };
+            }
+            const queueCap = drop.claimed
+                ? cfg.MAX_QUEUE_PER_DROP
+                : Math.min(cfg.MAX_QUEUE_PER_DROP, cfg.MAX_QUEUE_UNCLAIMED_DROP);
+            if (drop.queue.length >= queueCap || (drop.queuedBytes || 0) + bytes > cfg.MAX_BYTES_PER_DROP) {
                 return { ok: false, status: 429, error: 'Mailbox full' };
             }
         }
@@ -205,7 +265,10 @@ class MailboxStore {
             bytes
         };
         drop.queue.push(record);
+        drop.queuedBytes = (drop.queuedBytes || 0) + bytes;
         drop.winCount++;
+        drop.winBytes = (drop.winBytes || 0) + bytes;
+        drop.hourWinCount = (drop.hourWinCount || 0) + 1;
         this.totalBytes += bytes;
         if (!drop.claimed) this.unclaimedBytes += bytes;
         return { ok: true, record };

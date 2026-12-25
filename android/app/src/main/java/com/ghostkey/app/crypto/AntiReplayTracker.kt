@@ -112,6 +112,12 @@ class AntiReplayTracker(
             )
         }
 
+    fun hasSeen(scope: String, msgId: String?): Boolean = synchronized(lock) {
+        val cleanId = msgId?.trim()?.ifBlank { null } ?: return@synchronized false
+        val normScope = scope.ifBlank { "global" }
+        seenByScope[normScope]?.containsKey(cleanId) == true
+    }
+
     fun seenCount(scope: String): Int = synchronized(lock) {
         seenByScope[scope.ifBlank { "global" }]?.size ?: 0
     }

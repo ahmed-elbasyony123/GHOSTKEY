@@ -7,8 +7,10 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.ghostkey.app.audio.AudioRecordResult
 import com.ghostkey.app.crypto.AntiReplayTracker
-import com.ghostkey.app.crypto.GroupCrypto
+import com.ghostkey.app.crypto.PersistedReplayState
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.crypto.ReplayPersistence
+import com.ghostkey.app.crypto.ReplayStateCodec
 import com.ghostkey.app.crypto.SignatureStatus
 import com.ghostkey.app.crypto.StandalonePgpEngine
 import com.ghostkey.app.crypto.WireFormat
@@ -29,9 +31,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.bouncycastle.openpgp.PGPException
+import java.io.EOFException
+import java.io.File
+import java.security.GeneralSecurityException
 import java.util.Base64
 import java.util.Collections
-import java.io.File
 
 internal sealed class ChatTarget {
     data class Direct(val contact: Contact) : ChatTarget()
@@ -63,20 +68,30 @@ internal class MessagingService(
     private val transport: GhostTransport,
     private val appContext: Context? = null,
     private val nextSeqProvider: ((String) -> Long)? = null,
-    private val e2eeReceiptsEnabledProvider: (() -> Boolean)? = null
+    private val e2eeReceiptsEnabledProvider: (() -> Boolean)? = null,
+    private val replayPersistence: ReplayPersistence? = null,
+    private val nowMsProvider: () -> Long = System::currentTimeMillis
 ) {
     companion object {
         // 15 MB raw media expands to ~28.1 MB after Base64 + OpenPGP armor (under 32 MB relay cap)
         const val MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
         const val MAX_OUTBOX_BYTES = 32 * 1024 * 1024L
         private const val MAX_SEEN_IDS = 2000
+        private const val MAX_PERSISTED_SEEN_HASHES = ReplayStateCodec.DEFAULT_MAX_SEEN_ENTRIES
         private const val MAX_SENT_CIPHERTEXT_HASHES = 1000
         private const val MAX_OUTBOX_SIZE = 128
         private const val MAX_REPLAY_PAST_MS = (86_400L + 900L) * 1000L
         private const val MAX_REPLAY_FUTURE_MS = 900_000L
+        internal const val REPLAY_PERSIST_WINDOW_MS = MAX_REPLAY_PAST_MS + MAX_REPLAY_FUTURE_MS
         private const val MAX_MESSAGES_IN_RAM = 2_000
         private const val MAX_MEDIA_RAM_BYTES = 96L * 1024L * 1024L
         private const val MAX_SAFE_SEQ = WireFormat.MAX_SAFE_SEQ
+
+        internal fun isPermanentDecryptFailure(err: Throwable): Boolean =
+            err is PGPException ||
+                err is GeneralSecurityException ||
+                err is IllegalArgumentException ||
+                err is EOFException
 
         internal fun buildContactPolicyPayload(
             recipientDropId: String,
@@ -181,6 +196,8 @@ internal class MessagingService(
     private val outboxFlushMutex = Mutex()
     @Volatile private var outboxGeneration = 0L
     private val seenNonces = Collections.synchronizedSet(LinkedHashSet<String>())
+    private val persistedSeenHashes = LinkedHashMap<String, Long>()
+    private val persistedSeqHashes = LinkedHashMap<String, Long>()
     private val antiReplayTracker = AntiReplayTracker(maxSeenIdsPerScope = 4096)
     private val contactRequestReplayTracker = AntiReplayTracker(
         maxSeenIdsPerScope = 256,
@@ -190,6 +207,60 @@ internal class MessagingService(
     private val sentCiphertextHashes = Collections.synchronizedSet(LinkedHashSet<String>())
     private val recordSourceUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val fallbackSeqMap = HashMap<String, Long>()
+
+    fun hydrateReplayCache() {
+        val loaded = replayPersistence?.load() ?: return
+        val now = nowMsProvider()
+        synchronized(persistedSeenHashes) {
+            persistedSeenHashes.clear()
+            for ((hash, expiresAt) in loaded.seenHashes) {
+                if (expiresAt > now) persistedSeenHashes[hash] = expiresAt
+            }
+            persistedSeqHashes.clear()
+            persistedSeqHashes.putAll(loaded.highestSeqByHash)
+        }
+    }
+
+    private fun isPersistedSeen(hash: String, nowMs: Long): Boolean {
+        synchronized(persistedSeenHashes) {
+            val expiresAt = persistedSeenHashes[hash] ?: return false
+            if (expiresAt <= nowMs) {
+                persistedSeenHashes.remove(hash)
+                return false
+            }
+            return true
+        }
+    }
+
+    private fun recordPersistedReplay(
+        nonceHash: String?,
+        msgIdHash: String?,
+        seqKeyHash: String? = null,
+        seq: Long? = null,
+        nowMs: Long
+    ) {
+        val expiresAt = nowMs + REPLAY_PERSIST_WINDOW_MS
+        val snapshot = synchronized(persistedSeenHashes) {
+            val it = persistedSeenHashes.entries.iterator()
+            while (it.hasNext()) {
+                if (it.next().value <= nowMs) it.remove()
+            }
+            if (!nonceHash.isNullOrBlank()) persistedSeenHashes[nonceHash] = expiresAt
+            if (!msgIdHash.isNullOrBlank()) persistedSeenHashes[msgIdHash] = expiresAt
+            while (persistedSeenHashes.size > MAX_PERSISTED_SEEN_HASHES) {
+                persistedSeenHashes.remove(persistedSeenHashes.entries.first().key)
+            }
+            if (!seqKeyHash.isNullOrBlank() && seq != null && seq > 0L) {
+                val cur = persistedSeqHashes[seqKeyHash] ?: 0L
+                if (seq > cur) persistedSeqHashes[seqKeyHash] = seq
+            }
+            PersistedReplayState(
+                seenHashes = LinkedHashMap(persistedSeenHashes),
+                highestSeqByHash = LinkedHashMap(persistedSeqHashes)
+            )
+        }
+        replayPersistence?.save(snapshot)
+    }
 
     @Synchronized
     private fun nextSeq(scope: String): Long {
@@ -207,7 +278,7 @@ internal class MessagingService(
         transport.torClient.ack(listOf(msgId), dropId = dropId, sourceRelayUrl = sourceRelay)
     }
 
-    fun clearAllMessages() {
+    fun clearAllMessages(wipePersistedReplay: Boolean = false) {
         outboxGeneration++
         _messages.value.forEach { it.zeroOut() }
         _messages.value = emptyList()
@@ -218,6 +289,13 @@ internal class MessagingService(
         synchronized(seenNonces) { seenNonces.clear() }
         antiReplayTracker.clear()
         contactRequestReplayTracker.clear()
+        if (wipePersistedReplay) {
+            synchronized(persistedSeenHashes) {
+                persistedSeenHashes.clear()
+                persistedSeqHashes.clear()
+            }
+            replayPersistence?.wipe()
+        }
         synchronized(sentCiphertextHashes) { sentCiphertextHashes.clear() }
         recordSourceUrls.clear()
         synchronized(fallbackSeqMap) { fallbackSeqMap.clear() }
@@ -335,31 +413,25 @@ internal class MessagingService(
 
     private data class DecryptedEnvelope(
         val plainBytes: ByteArray,
-        val sigStatus: SignatureStatus?,
-        val signerFp: String?,
-        val group: GroupChat?
+        val sigStatus: SignatureStatus,
+        val signerFp: String?
     )
 
     private fun decryptEnvelope(
         msg: ChatMessage,
-        dropId: String,
         myKeys: PgpKeyPairArmored,
         contacts: List<Contact>,
         contactRequests: List<ContactRequest>,
         allowUnverifiedMessages: Boolean,
         groups: List<GroupChat>
     ): DecryptedEnvelope {
-        val group = groups.find { it.groupDropId == dropId || it.id == dropId }
-        if (group != null) {
-            return DecryptedEnvelope(GroupCrypto.decrypt(msg.ciphertext, group.sharedKeyBase64), null, null, group)
-        }
         val candidateKeys = (contacts.map { it.publicKeyArmored } +
             groups.flatMap { it.members }.map { it.publicKeyArmored } +
             if (allowUnverifiedMessages) contactRequests.map { it.publicKeyArmored } else emptyList())
             .filter(String::isNotBlank)
             .distinct()
         val result = StandalonePgpEngine.decryptMulti(msg.ciphertext, myKeys.privateKeyArmored, candidateKeys)
-        return DecryptedEnvelope(result.bytes, result.signatureStatus, result.signerFingerprint, null)
+        return DecryptedEnvelope(result.bytes, result.signatureStatus, result.signerFingerprint)
     }
 
     suspend fun decryptAndProcess(
@@ -380,15 +452,25 @@ internal class MessagingService(
         onKeyChangedDetected: (contactDropId: String) -> Unit = {},
         onSequenceAnomaly: (scope: String, gapCount: Long, seq: Long?) -> Unit = { _, _, _ -> }
     ): ChatMessage? = withContext(Dispatchers.Default) {
+        val env = try {
+            decryptEnvelope(msg, myKeys, contacts, contactRequests, allowUnverifiedMessages, groups)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _messages.update { list -> list.filterNot { it.id == msg.id } }
+            if (isPermanentDecryptFailure(e)) {
+                ackRecord(msg.id, dropId, fromRelay)
+            }
+            return@withContext null
+        }
+
         try {
-            val env = decryptEnvelope(msg, dropId, myKeys, contacts, contactRequests, allowUnverifiedMessages, groups)
             val wire = WireFormat.parse(env.plainBytes)
             val matchedContact = env.signerFp?.let { fp -> contacts.find { it.fingerprint.equals(fp, ignoreCase = true) } }
             val matchedRequest = env.signerFp?.let { fp -> contactRequests.find { it.fingerprint.equals(fp, ignoreCase = true) } }
-            // New group messages are delivered as individually encrypted, signed PGP envelopes to
-            // each member's own mailbox.  Keep reading the old shared mailbox format for migration,
-            // but never classify an unverified or non-member direct message as a group message.
-            val resolvedGroup = env.group ?: wire?.groupId?.let { id ->
+            // Group messages are delivered exclusively as individually encrypted, signed PGP
+            // envelopes to each member's private mailbox. Never accept unsigned shared-key envelopes.
+            val resolvedGroup = wire?.groupId?.let { id ->
                 groups.find { g ->
                     g.id == id &&
                         env.sigStatus == SignatureStatus.VERIFIED &&
@@ -399,7 +481,7 @@ internal class MessagingService(
             val matchedMember = resolvedGroup?.members?.firstOrNull { m ->
                 env.signerFp != null && m.fingerprint.equals(env.signerFp, ignoreCase = true)
             }
-            if (env.group == null && wire?.groupId != null && !wire.isGroupInvite && resolvedGroup == null) {
+            if (wire?.groupId != null && !wire.isGroupInvite && resolvedGroup == null) {
                 _messages.update { list -> list.filterNot { it.id == msg.id } }
                 ackRecord(msg.id, dropId, fromRelay)
                 return@withContext null
@@ -418,7 +500,7 @@ internal class MessagingService(
             }
 
             // Reject stale/future-dated or undated v2 envelopes outside the relay TTL + clock-skew window
-            val nowMs = System.currentTimeMillis()
+            val nowMs = nowMsProvider()
             val msgTs = wire?.timestamp
             if (wire != null && (msgTs == null || msgTs < nowMs - MAX_REPLAY_PAST_MS || msgTs > nowMs + MAX_REPLAY_FUTURE_MS)) {
                 ackRecord(msg.id, dropId, fromRelay)
@@ -426,7 +508,7 @@ internal class MessagingService(
                 return@withContext null
             }
 
-            if (env.group == null && env.sigStatus == SignatureStatus.INVALID_SIGNATURE) {
+            if (env.sigStatus == SignatureStatus.INVALID_SIGNATURE) {
                 if (wire?.isIntroduction == true && !wire.introDropId.isNullOrBlank()) {
                     val existingIntro = contacts.find { it.dropId == wire.introDropId }
                     val introParsed = wire.introArmoredKey?.let {
@@ -449,14 +531,16 @@ internal class MessagingService(
             }
 
             val wireNonce = wire?.nonce
-            val nonceAlreadySeen = wireNonce != null && synchronized(seenNonces) { seenNonces.contains(wireNonce) }
+            val nonceHash = wireNonce?.let { ReplayStateCodec.hashNonce(it) }
+            val nonceAlreadySeen = (wireNonce != null && synchronized(seenNonces) { seenNonces.contains(wireNonce) }) ||
+                (nonceHash != null && isPersistedSeen(nonceHash, nowMs))
             if (nonceAlreadySeen) {
                 ackRecord(msg.id, dropId, fromRelay)
                 _messages.update { list -> list.filterNot { it.id == msg.id } }
                 return@withContext null
             }
 
-            if (wire != null && wire.isContactRequest && env.group == null) {
+            if (wire != null && wire.isContactRequest) {
                 val rawKey = wire.requestPublicKeyArmored
                 val embedded = rawKey?.let { runCatching { StandalonePgpEngine.parsePeerKey(it) }.getOrNull() }
                 val sigVerified = if (embedded != null &&
@@ -478,26 +562,40 @@ internal class MessagingService(
                 }
                 if (sigVerified && embedded != null) {
                     val embeddedDropId = embedded.dropId
-                    if (embeddedDropId != null && addBoundedUnique(seenNonces, MAX_SEEN_IDS, wireNonce)) {
+                    if (embeddedDropId != null) {
+                        val reqScope = "req:$embeddedDropId"
                         val reqMsgId = wire.msgId ?: wire.nonce
                             ?: "ct:${GhostKeyUtils.sha256Hex(msg.ciphertext).take(32)}"
-                        val reqReplay = contactRequestReplayTracker.record(
-                            scope = "req:$embeddedDropId",
-                            senderId = embeddedDropId,
-                            msgId = reqMsgId,
-                            seq = wire.seq
-                        )
-                        if (reqReplay.accepted) {
-                            onContactRequestReceived(
-                                ContactRequest(
-                                    dropId = embeddedDropId,
-                                    alias = wire.requestAlias ?: "Peer ${embedded.fingerprint.take(6)}",
-                                    fingerprint = embedded.fingerprint,
-                                    publicKeyArmored = embedded.publicKeyArmored,
-                                    avatarBase64 = wire.avatarBase64,
-                                    avatarHash = wire.avatarHash
-                                )
+                        val reqMsgHash = ReplayStateCodec.hashMsgId(reqScope, reqMsgId)
+                        if (!isPersistedSeen(reqMsgHash, nowMs) &&
+                            !contactRequestReplayTracker.hasSeen(reqScope, reqMsgId)
+                        ) {
+                            val reqReplay = contactRequestReplayTracker.record(
+                                scope = reqScope,
+                                senderId = embeddedDropId,
+                                msgId = reqMsgId,
+                                seq = wire.seq
                             )
+                            if (reqReplay.accepted) {
+                                addBoundedUnique(seenNonces, MAX_SEEN_IDS, wireNonce)
+                                recordPersistedReplay(
+                                    nonceHash = nonceHash,
+                                    msgIdHash = reqMsgHash,
+                                    seqKeyHash = ReplayStateCodec.hashSeqKey(reqScope, embeddedDropId),
+                                    seq = wire.seq,
+                                    nowMs = nowMs
+                                )
+                                onContactRequestReceived(
+                                    ContactRequest(
+                                        dropId = embeddedDropId,
+                                        alias = wire.requestAlias ?: "Peer ${embedded.fingerprint.take(6)}",
+                                        fingerprint = embedded.fingerprint,
+                                        publicKeyArmored = embedded.publicKeyArmored,
+                                        avatarBase64 = wire.avatarBase64,
+                                        avatarHash = wire.avatarHash
+                                    )
+                                )
+                            }
                         }
                     }
                 }
@@ -517,17 +615,28 @@ internal class MessagingService(
                 return@withContext null
             }
 
-            if (!addBoundedUnique(seenNonces, MAX_SEEN_IDS, wireNonce)) {
-                ackRecord(msg.id, dropId, fromRelay)
-                _messages.update { list -> list.filterNot { it.id == msg.id } }
-                return@withContext null
-            }
-
             val senderDrop = matchedContact?.dropId ?: matchedMember?.dropId ?: matchedRequest?.dropId ?: dropId
             val targetChatId = resolvedGroup?.id ?: senderDrop
             val replayScope = resolvedGroup?.let { "group:${it.id}" } ?: "direct:$targetChatId"
             val replaySender = matchedContact?.dropId ?: matchedMember?.dropId ?: matchedRequest?.dropId ?: replayScope
             val replayMsgId = wire?.msgId ?: wire?.nonce ?: "ct:${GhostKeyUtils.sha256Hex(msg.ciphertext).take(32)}"
+            val replayMsgHash = ReplayStateCodec.hashMsgId(replayScope, replayMsgId)
+            val replaySeqHash = ReplayStateCodec.hashSeqKey(replayScope, replaySender)
+            if (isPersistedSeen(replayMsgHash, nowMs) || antiReplayTracker.hasSeen(replayScope, replayMsgId)) {
+                ackRecord(msg.id, dropId, fromRelay)
+                _messages.update { list -> list.filterNot { it.id == msg.id } }
+                return@withContext null
+            }
+
+            val rawContent = decodeWireContent(wire, env.plainBytes)
+
+            // Finalize replay state immediately before applying side effects so transient failures
+            // earlier in decrypt/parse never poison the replay cache or drop the message.
+            if (!addBoundedUnique(seenNonces, MAX_SEEN_IDS, wireNonce)) {
+                ackRecord(msg.id, dropId, fromRelay)
+                _messages.update { list -> list.filterNot { it.id == msg.id } }
+                return@withContext null
+            }
             val replayCheck = antiReplayTracker.record(
                 scope = replayScope,
                 senderId = replaySender,
@@ -539,14 +648,14 @@ internal class MessagingService(
                 _messages.update { list -> list.filterNot { it.id == msg.id } }
                 return@withContext null
             }
+            recordPersistedReplay(nonceHash, replayMsgHash, replaySeqHash, wire?.seq, nowMs)
             if (replayCheck.gapCount > 0 || replayCheck.isOutOfOrder) {
                 onSequenceAnomaly(replayScope, replayCheck.gapCount, wire?.seq)
             }
 
             if (wire?.isReceipt == true) {
                 val targetReceiptMsgId = wire.receiptMsgId
-                if (env.group == null &&
-                    env.sigStatus == SignatureStatus.VERIFIED &&
+                if (env.sigStatus == SignatureStatus.VERIFIED &&
                     matchedContact != null &&
                     !matchedContact.keyChangedWarning &&
                     wire.receiptStatus == WireMessage.RECEIPT_STATUS_DELIVERED &&
@@ -570,7 +679,7 @@ internal class MessagingService(
                 return@withContext null
             }
 
-            if (env.group == null && env.sigStatus == SignatureStatus.VERIFIED &&
+            if (env.sigStatus == SignatureStatus.VERIFIED &&
                 matchedContact != null && wire?.contactPolicy != null &&
                 wire.policyForDropId == myKeys.dropId
             ) {
@@ -585,10 +694,8 @@ internal class MessagingService(
                 return@withContext null
             }
 
-            val rawContent = decodeWireContent(wire, env.plainBytes)
-
             if (rawContent is MessageContent.ClearChat) {
-                if (matchedContact != null && env.sigStatus == SignatureStatus.VERIFIED && env.group == null) {
+                if (matchedContact != null && env.sigStatus == SignatureStatus.VERIFIED) {
                     clearChatMessages(matchedContact.dropId)
                     onChatClearedByPeer(matchedContact.dropId, matchedContact.alias)
                 }
@@ -597,7 +704,7 @@ internal class MessagingService(
                 return@withContext null
             }
 
-            if (!isUnverifiedRequest && env.group == null && env.sigStatus == SignatureStatus.VERIFIED) {
+            if (!isUnverifiedRequest && env.sigStatus == SignatureStatus.VERIFIED) {
                 dispatchSpecialContent(
                     content = rawContent,
                     wire = wire,
@@ -619,7 +726,13 @@ internal class MessagingService(
             }
 
             val wireTtl = wire?.ttlSeconds
-            val expiresAt = if (wireTtl != null && wireTtl > 0) System.currentTimeMillis() + (wireTtl * 1000L) else null
+            val expiresAt = if (wireTtl != null && wireTtl > 0) nowMs + (wireTtl * 1000L) else null
+            val resolvedSenderAlias = if (resolvedGroup != null) {
+                matchedMember?.alias ?: matchedContact?.alias
+            } else {
+                matchedContact?.alias
+                    ?: wire?.senderAlias?.let { GhostKeyUtils.sanitizeAlias(it) }?.ifBlank { null }
+            }
             val decrypted = msg.copy(
                 content = content,
                 ciphertext = "",
@@ -629,9 +742,7 @@ internal class MessagingService(
                 groupId = resolvedGroup?.id,
                 isGroup = resolvedGroup != null,
                 isUnverifiedRequest = isUnverifiedRequest,
-                senderAlias = matchedContact?.alias
-                    ?: matchedMember?.alias
-                    ?: wire?.senderAlias?.let { GhostKeyUtils.sanitizeAlias(it) }?.ifBlank { null },
+                senderAlias = resolvedSenderAlias,
                 replyToId = wire?.replyTo,
                 wireMsgId = wire?.msgId,
                 expiresAt = expiresAt,
@@ -692,8 +803,8 @@ internal class MessagingService(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            // Do NOT ACK non-decrypt/transient errors so the relay can redeliver.
             _messages.update { list -> list.filterNot { it.id == msg.id } }
-            ackRecord(msg.id, dropId, fromRelay)
             null
         }
     }
@@ -1134,12 +1245,6 @@ internal class MessagingService(
             for (member in group.members) {
                 runCatching { encryptAndSendDirect(member.dropId, member.publicKeyArmored, payload, myKeys) }
             }
-        } else {
-            runCatching {
-                val ct = GroupCrypto.encrypt(payload, group.sharedKeyBase64)
-                rememberSentCiphertext(ct)
-                transport.sendEncryptedGroup(group.groupDropId, ct)
-            }
         }
     }
 
@@ -1328,20 +1433,8 @@ internal class MessagingService(
         msgId: String
     ): Result<DeliveryState> {
         if (group.members.isEmpty()) {
-            // Fall back to shared AES-256-GCM group mailbox when member keys aren't locally listed
-            // (e.g., invites from legacy/Web clients).
-            val ciphertext = try {
-                GroupCrypto.encrypt(payload, group.sharedKeyBase64).also { rememberSentCiphertext(it) }
-            } catch (e: Exception) {
-                _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
-                return Result.failure(e)
-            }
-            val deliveryResult = transport.sendEncryptedGroup(group.groupDropId, ciphertext)
-            val finalState = deliveryResult.getOrElse {
-                if (enqueueOutbox(OutboxItem(msgId, true, group.groupDropId, ciphertext))) DeliveryState.QUEUED else DeliveryState.FAILED
-            }
-            _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = finalState) else it } }
-            return if (deliveryResult.isSuccess) Result.success(finalState) else deliveryResult
+            _messages.update { list -> list.map { if (it.id == msgId) it.copy(deliveryState = DeliveryState.FAILED) else it } }
+            return Result.failure(IllegalStateException("Cannot send group message without verified member keys"))
         }
 
         var queued = false

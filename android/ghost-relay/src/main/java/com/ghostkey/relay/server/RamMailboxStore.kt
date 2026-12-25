@@ -120,6 +120,11 @@ class RamMailboxStore(
         var lastActive: Long,
         var winStart: Long,
         var winCount: Int = 0,
+        var winBytes: Long = 0L,
+        var hourWinStart: Long = winStart,
+        var hourWinCount: Int = 0,
+        var queuedBytes: Long = 0L,
+        var sendTokenHash: String? = null,
         val queue: MutableList<StoredMessage> = ArrayList()
     )
 
@@ -151,6 +156,7 @@ class RamMailboxStore(
     private val authFailures = LinkedHashMap<String, AuthFailureRecord>()
     private val registerWindow = RateWindow(startMs = startedAtMs)
     private val rendezvousWindow = RateWindow(startMs = startedAtMs)
+    private val sendWindow = RateWindow(startMs = startedAtMs)
 
     private var totalBytes: Long = 0L
     private var rendezvousBytes: Long = 0L
@@ -209,6 +215,31 @@ class RamMailboxStore(
         consumeGlobalLimitLocked(registerWindow, config.maxRegisterPerMinute, nowMs)
     }
 
+    /** Configures or clears an optional per-mailbox SHA-256 send token hash on an authenticated drop. */
+    fun setSendTokenHash(dropId: String, sendTokenHash: String?): Boolean = synchronized(lock) {
+        val normDrop = normId(dropId) ?: return@synchronized false
+        val drop = drops[normDrop] ?: return@synchronized false
+        if (sendTokenHash.isNullOrEmpty()) {
+            drop.sendTokenHash = null
+            return@synchronized true
+        }
+        val normHash = normId(sendTokenHash) ?: return@synchronized false
+        drop.sendTokenHash = normHash
+        true
+    }
+
+    private fun verifySendTokenLocked(drop: DropBucket, rawToken: String?): Boolean {
+        val expectedHash = drop.sendTokenHash ?: return true
+        if (rawToken.isNullOrEmpty()) return false
+        val computed = toLowerHex(
+            MessageDigest.getInstance("SHA-256").digest(rawToken.toByteArray(Charsets.UTF_8))
+        )
+        return MessageDigest.isEqual(
+            expectedHash.toByteArray(Charsets.UTF_8),
+            computed.toByteArray(Charsets.UTF_8)
+        )
+    }
+
     fun authenticate(
         dropId: String,
         tokenHex: String?,
@@ -221,7 +252,8 @@ class RamMailboxStore(
         dropId: String,
         ciphertext: String,
         ttlSeconds: Double? = null,
-        nowMs: Long = clock()
+        nowMs: Long = clock(),
+        sendToken: String? = null
     ): EnqueueResult {
         val normDrop = normId(dropId)
             ?: return EnqueueResult.Error(400, "Invalid dropId")
@@ -236,6 +268,19 @@ class RamMailboxStore(
 
         synchronized(lock) {
             var drop = drops[normDrop]
+            if (drop != null && drop.sendTokenHash != null && !verifySendTokenLocked(drop, sendToken)) {
+                Arrays.fill(payloadBytes, 0.toByte())
+                return EnqueueResult.Error(403, "Send token required")
+            }
+            val globalRetry = consumeGlobalLimitLocked(sendWindow, config.maxSendsPerMinute, nowMs)
+            if (globalRetry > 0) {
+                Arrays.fill(payloadBytes, 0.toByte())
+                return EnqueueResult.Error(
+                    statusCode = 429,
+                    error = "Rate limit exceeded",
+                    headers = mapOf("Retry-After" to globalRetry.toString())
+                )
+            }
             if (drop == null) {
                 if (drops.size >= config.maxActiveDrops ||
                     unclaimedCount >= config.maxUnclaimedDrops
@@ -248,8 +293,15 @@ class RamMailboxStore(
                 if ((nowMs - drop.winStart) >= RATE_WINDOW_MS) {
                     drop.winStart = nowMs
                     drop.winCount = 0
+                    drop.winBytes = 0L
                 }
-                if (drop.winCount >= config.maxMessagesPerMinute) {
+                if ((nowMs - drop.hourWinStart) >= HOUR_WINDOW_MS) {
+                    drop.hourWinStart = nowMs
+                    drop.hourWinCount = 0
+                }
+                if (drop.winCount >= config.maxMessagesPerMinute ||
+                    drop.winBytes + payloadBytes.size > config.maxBytesPerMinute
+                ) {
                     Arrays.fill(payloadBytes, 0.toByte())
                     val retryAfter = retryAfterSeconds(drop.winStart, nowMs)
                     return EnqueueResult.Error(
@@ -258,7 +310,24 @@ class RamMailboxStore(
                         headers = mapOf("Retry-After" to retryAfter.toString())
                     )
                 }
-                if (drop.queue.size >= config.maxQueuePerDrop) {
+                if (drop.hourWinCount >= config.maxMessagesPerHour) {
+                    Arrays.fill(payloadBytes, 0.toByte())
+                    val remMs = (HOUR_WINDOW_MS - (nowMs - drop.hourWinStart)).coerceAtLeast(1L)
+                    val retryAfter = ceil(remMs / 1_000.0).toInt().coerceAtLeast(1)
+                    return EnqueueResult.Error(
+                        statusCode = 429,
+                        error = "Hourly rate limit exceeded",
+                        headers = mapOf("Retry-After" to retryAfter.toString())
+                    )
+                }
+                val queueCap = if (drop.claimed) {
+                    config.maxQueuePerDrop
+                } else {
+                    minOf(config.maxQueuePerDrop, config.maxQueueUnclaimedDrop)
+                }
+                if (drop.queue.size >= queueCap ||
+                    drop.queuedBytes + payloadBytes.size > config.maxBytesPerDrop
+                ) {
                     Arrays.fill(payloadBytes, 0.toByte())
                     return EnqueueResult.Error(429, "Mailbox full")
                 }
@@ -289,7 +358,10 @@ class RamMailboxStore(
                 ttlMs = ttlMs
             )
             drop.queue.add(record)
+            drop.queuedBytes += record.byteSize
             drop.winCount++
+            drop.winBytes += record.byteSize
+            drop.hourWinCount++
             drop.lastActive = nowMs
             totalBytes += record.byteSize
             queuedMessageCount++
@@ -645,6 +717,7 @@ class RamMailboxStore(
         for (m in drop.queue) {
             if (shouldRemove(m)) {
                 totalBytes = (totalBytes - m.byteSize).coerceAtLeast(0L)
+                drop.queuedBytes = (drop.queuedBytes - m.byteSize).coerceAtLeast(0L)
                 queuedMessageCount = (queuedMessageCount - 1).coerceAtLeast(0)
                 if (!drop.claimed) {
                     unclaimedBytes = (unclaimedBytes - m.byteSize).coerceAtLeast(0L)
@@ -698,6 +771,7 @@ class RamMailboxStore(
     companion object {
         private val ID_REGEX = Regex("^[0-9a-fA-F]{64}$")
         private const val RATE_WINDOW_MS = 60_000L
+        private const val HOUR_WINDOW_MS = 3_600_000L
         private const val AUTH_FAILURE_STALE_MS = 300_000L
         private const val MAX_AUTH_FAILURES_BEFORE_LOCKOUT = 15
         private const val MAX_AUTH_FAILURE_ENTRIES = 10_000

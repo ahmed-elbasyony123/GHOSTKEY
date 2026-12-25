@@ -178,7 +178,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     private val appContext = application.applicationContext
     private val identityRepo = IdentityRepository(appContext)
-    private val lockManager = SecurityLockManager(appContext, identityRepo)
+    private val lockManager = SecurityLockManager(
+        context = appContext,
+        identityRepo = identityRepo,
+        lockoutStore = identityRepo.createPinLockoutStore(),
+        isEphemeralMode = { _uiState.value.ephemeralMode }
+    )
     private val vault = IdentityAndContactsVault(appContext.contentResolver, identityRepo)
     private val torClient = TorRelayClient()
     private val audioCoordinator = AudioSessionCoordinator(appContext, viewModelScope)
@@ -196,7 +201,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         transport = transport,
         appContext = appContext,
         nextSeqProvider = { scope -> identityRepo.nextOutgoingSeq(scope, _uiState.value.ephemeralMode) },
-        e2eeReceiptsEnabledProvider = { _uiState.value.e2eeReceiptsEnabled }
+        e2eeReceiptsEnabledProvider = { _uiState.value.e2eeReceiptsEnabled },
+        replayPersistence = identityRepo.createReplayPersistence { _uiState.value.ephemeralMode }
     )
     private val torCoordinator: TorConnectionCoordinator
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -389,14 +395,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             bootstrapIdentity()
         } else if (shouldLock && identityRepo.hasStoredIdentity()) {
             viewModelScope.launch {
-                runCatching { identityRepo.loadIdentity() }.onSuccess { stored ->
-                    lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
-                    migrateLegacyPinsIfNeeded(stored)
-                    _uiState.update {
-                        it.copy(
-                            appPinConfigured = lockManager.hasAppPin,
-                            duressPinConfigured = lockManager.hasDuressPin
-                        )
+                runCatching { identityRepo.loadPinMetadata() }.onSuccess { meta ->
+                    if (meta != null) {
+                        lockManager.mergeFromStoredIdentity(meta.appPinHash, meta.duressPinHash, meta.pinSaltHex)
+                        _uiState.update {
+                            it.copy(
+                                appPinConfigured = lockManager.hasAppPin,
+                                duressPinConfigured = lockManager.hasDuressPin
+                            )
+                        }
                     }
                 }
             }
@@ -444,19 +451,28 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun onStopActivity() {
         val skipLock = MainActivity.isExternalPickerActive
         MainActivity.isExternalPickerActive = false
-        _uiState.update { state ->
-            if (!skipLock && state.lockEnabled && !state.ephemeralMode && !state.isOnboarding) {
-                state.copy(isLocked = true)
-            } else {
-                state
-            }
+        val before = _uiState.value
+        val wasLocked = before.isLocked
+        val shouldLockNow = !skipLock && before.lockEnabled && !before.ephemeralMode && !before.isOnboarding
+        if (shouldLockNow) {
+            _uiState.update { it.copy(isLocked = true) }
         }
         val state = _uiState.value
         if (!state.ephemeralMode && !state.isOnboarding) {
             viewModelScope.launch(Dispatchers.IO) {
-                identityRepo.saveRelayAndAliasPrefs(state.relayServerUrl, state.userAlias, ephemeralMode = false, markOnboarded = true)
-                buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
+                try {
+                    identityRepo.saveRelayAndAliasPrefs(state.relayServerUrl, state.userAlias, ephemeralMode = false, markOnboarded = true)
+                    if (!wasLocked) {
+                        buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
+                    }
+                } finally {
+                    if (shouldLockNow) {
+                        identityRepo.lockVaultSession()
+                    }
+                }
             }
+        } else if (shouldLockNow) {
+            identityRepo.lockVaultSession()
         }
     }
 
@@ -469,6 +485,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onAppUnlocked(method: LastUnlockMethod = LastUnlockMethod.PIN) {
+        if (method == LastUnlockMethod.BIOMETRIC && _uiState.value.lockEnabled) {
+            val unlocked = identityRepo.unlockVaultWithDeviceAuth()
+            if (!unlocked && lockManager.hasAppPin) {
+                toast("Enter your App PIN to unlock your encrypted identity.", Toast.LENGTH_LONG)
+                return
+            }
+        }
         _uiState.update { it.copy(isLocked = false, lastUnlockMethod = method) }
         identityRepo.saveLastUnlockMethod(method, _uiState.value.ephemeralMode)
         if (_uiState.value.myPgpKeys == null) bootstrapIdentity()
@@ -493,7 +516,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean = lockManager.verifyPin(pin, recordFailure)
+    fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean {
+        val ok = lockManager.verifyPin(pin, recordFailure)
+        if (ok && !_uiState.value.ephemeralMode) {
+            val allowDeviceAuth = _uiState.value.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+            identityRepo.unlockVaultWithPin(pin, enableDeviceAuth = allowDeviceAuth)
+        }
+        return ok
+    }
     fun isDuressPin(pin: String): Boolean = lockManager.isDuressPin(pin)
 
     fun completeOnboarding(
@@ -512,6 +542,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             Triple(null, null, null)
         }
         val lockOn = !ephemeralMode && newAppHash != null
+        if (!ephemeralMode) {
+            identityRepo.configureVaultLock(
+                lockEnabled = lockOn,
+                appPin = appPin,
+                enableDeviceAuth = lockOn && _uiState.value.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+            )
+        }
         val existingBackup = _uiState.value.backupRelayUrl.takeIf { it != cleanRelay }.orEmpty()
         identityRepo.saveOnboardingCompletion(cleanAlias, ephemeralMode, lockOn, newAppHash, newDuressHash, newSalt)
         if (!ephemeralMode && cleanRelay.isNotBlank()) {
@@ -775,6 +812,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             persistIdentityAsync()
         }
         identityRepo.scrubLegacyAvatarPrivacyDropIds()
+        messagingService.hydrateReplayCache()
+        syncBlePeerSecrets()
+        syncLanMeshAuth()
         torCoordinator.applyNetworkConfig()
         torCoordinator.ensureTorEngineRunning()
         val st = _uiState.value
@@ -782,6 +822,39 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         processPendingPairUriIfReady()
         processPendingRelayImportIfReady()
         processPendingShareIfReady()
+    }
+
+    private fun syncBlePeerSecrets() {
+        val st = _uiState.value
+        val myKeys = st.myPgpKeys ?: run {
+            transport.bleMesh.updatePeerSecrets(emptyMap())
+            return
+        }
+        val contactsSnapshot = st.contacts.filter { !it.isSelfChat && it.publicKeyArmored.isNotBlank() }
+        viewModelScope.launch(Dispatchers.Default) {
+            val secrets = HashMap<String, ByteArray>(contactsSnapshot.size)
+            for (c in contactsSnapshot) {
+                val secret = StandalonePgpEngine.derivePairwiseSecret(myKeys.privateKeyArmored, c.publicKeyArmored)
+                if (secret != null) secrets[c.dropId.lowercase()] = secret
+            }
+            transport.bleMesh.updatePeerSecrets(secrets)
+            secrets.values.forEach { it.fill(0) }
+        }
+    }
+
+    private fun syncLanMeshAuth() {
+        transport.localLanMesh.setIdentityAuth(
+            signer = { challenge ->
+                val keys = _uiState.value.myPgpKeys ?: return@setIdentityAuth null
+                runCatching { StandalonePgpEngine.signChallenge(challenge, keys.privateKeyArmored) }.getOrNull()
+            },
+            verifier = { claimedDropId, challenge, proof ->
+                val contact = _uiState.value.contacts.firstOrNull {
+                    !it.isSelfChat && it.dropId.equals(claimedDropId, ignoreCase = true)
+                } ?: return@setIdentityAuth false
+                StandalonePgpEngine.verifyChallenge(challenge, proof, contact.publicKeyArmored)
+            }
+        )
     }
 
     private fun withSelfChatContact(keys: PgpKeyPairArmored, contacts: List<Contact>): List<Contact> {
@@ -818,6 +891,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun persistIdentityAsync() {
+        syncBlePeerSecrets()
+        syncLanMeshAuth()
         if (_uiState.value.ephemeralMode) return
         val snapshot = buildIdentitySnapshot() ?: return
         viewModelScope.launch { identityRepo.saveIdentity(snapshot, ephemeralMode = false) }
@@ -908,7 +983,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                                 } else cur
                             }
                             if (added) {
-                                torCoordinator.addSubscription(newGroup.groupDropId, newGroup.groupReadToken)
                                 persistIdentityAsync()
                                 toast("Invited to group: ${newGroup.name} 👥", Toast.LENGTH_LONG)
                             }
@@ -1384,7 +1458,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { st ->
             st.copy(groups = st.groups + group, activeChatGroup = group, activeChatContact = null, navScreen = AppNavScreen.CHAT_VIEW)
         }
-        torCoordinator.addSubscription(group.groupDropId, group.groupReadToken)
         persistIdentityAsync()
         val st = _uiState.value
         st.myPgpKeys?.let { keys -> viewModelScope.launch { messagingService.inviteMembersToGroup(group, keys, st.userAlias) } }
@@ -1555,7 +1628,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
     fun importEncryptedBackup(backupJson: String, passphrase: String): Result<Unit> =
         vault.importBackup(backupJson, passphrase).map { stored ->
-            messagingService.clearAllMessages()
+            messagingService.clearAllMessages(wipePersistedReplay = true)
             StandalonePgpEngine.clearCache()
             lastReadByChat.value = emptyMap()
             applyLoadedIdentity(stored, preferStored = true)
@@ -1576,6 +1649,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                     lockEnabled = lockOn,
                     ephemeralMode = false
                 )
+                // Clear stale lock slots from any previous identity so the imported identity is
+                // not encrypted under the old PIN; next unlock with the imported PIN upgrades to v2.
+                identityRepo.configureVaultLock(lockEnabled = false, clearPinSlot = true)
                 identityRepo.saveIdentitySync(stored, ephemeralMode = false)
             }
         }
@@ -1612,6 +1688,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         runCatching {
             val locked = lockManager.setAppPin(pin, st.ephemeralMode)
+            if (!st.ephemeralMode) {
+                identityRepo.configureVaultLock(
+                    lockEnabled = locked,
+                    appPin = pin,
+                    clearPinSlot = pin == null,
+                    enableDeviceAuth = locked && st.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+                )
+            }
             _uiState.update { it.copy(lockEnabled = locked, appPinConfigured = lockManager.hasAppPin) }
             persistIdentityAsync()
         }.onFailure { err ->
@@ -1672,6 +1756,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             identityRepo.saveSavedMessagesEnabled(false, ephemeralMode = true)
             viewModelScope.launch { identityRepo.wipeStorageOnly() }
         } else if (!newEphemeral) {
+            if (!effectiveLock) {
+                identityRepo.configureVaultLock(lockEnabled = false)
+            }
             persistCurrentStateSync()
         }
 
@@ -1886,6 +1973,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setBiometricUnlockEnabled(enabled: Boolean) {
         _uiState.update { it.copy(biometricUnlockEnabled = enabled) }
         identityRepo.saveBiometricUnlockEnabled(enabled)
+        val st = _uiState.value
+        if (!st.ephemeralMode && st.lockEnabled) {
+            identityRepo.configureVaultLock(
+                lockEnabled = true,
+                enableDeviceAuth = enabled && lockManager.hasDeviceKeyguard()
+            )
+            persistIdentityAsync()
+        }
     }
 
     fun setAllowUnverifiedMessages(allowed: Boolean) {
@@ -2644,9 +2739,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         shredPdfCacheDirectory(appContext)
         MediaExporter.purgeSharedExports(appContext)
         PushNotificationManager.clearMessageNotifications(appContext)
-        messagingService.clearAllMessages()
+        messagingService.clearAllMessages(wipePersistedReplay = true)
         identityRepo.clearOutgoingSeqs()
         identityRepo.wipeScheduledQueue()
+        transport.localLanMesh.setIdentityAuth(null, null)
+        transport.bleMesh.updatePeerSecrets(emptyMap())
         transport.wipeAll()
         audioCoordinator.wipe()
         lockManager.clearClipboardAndSecrets()

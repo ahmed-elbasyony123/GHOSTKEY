@@ -235,4 +235,56 @@ class RamMailboxStoreTest {
         assertEquals(0, snapAfterWipe.activeDrops)
         assertEquals(0, snapAfterWipe.rendezvousSlots)
     }
+
+    @Test
+    fun floodProtection_enforcesByteCapUnclaimedCapHourlyCapGlobalCapAndSendToken() {
+        val now = 7_000_000L
+        val config = RelayConfig(
+            maxQueuePerDrop = 10,
+            maxQueueUnclaimedDrop = 2,
+            maxBytesPerDrop = 100L,
+            maxBytesPerMinute = 100L,
+            maxMessagesPerMinute = 20,
+            maxMessagesPerHour = 4,
+            maxSendsPerMinute = 20
+        )
+        val store = RamMailboxStore(config = config, clock = { now })
+
+        val unclaimed = tokenHex('7')
+        assertTrue(store.enqueueMessage(unclaimed, "u1", nowMs = now) is EnqueueResult.Success)
+        assertTrue(store.enqueueMessage(unclaimed, "u2", nowMs = now) is EnqueueResult.Success)
+        val unclaimedFull = store.enqueueMessage(unclaimed, "u3", nowMs = now) as EnqueueResult.Error
+        assertEquals(429, unclaimedFull.statusCode)
+
+        val tok = tokenHex('8')
+        val drop = store.deriveDropId(tok)!!
+        assertTrue(store.authenticate(drop, tok, now) is AuthResult.Success)
+        val sendToken = "contact-secret-token"
+        val sendTokenHash = sha256Hex(sendToken)
+        assertFalse(store.setSendTokenHash(drop, "invalid"))
+        assertTrue(store.setSendTokenHash(drop, sendTokenHash))
+
+        val missing = store.enqueueMessage(drop, "m1", nowMs = now) as EnqueueResult.Error
+        assertEquals(403, missing.statusCode)
+        val wrong = store.enqueueMessage(drop, "m1", nowMs = now, sendToken = "wrong") as EnqueueResult.Error
+        assertEquals(403, wrong.statusCode)
+        assertTrue(store.enqueueMessage(drop, "a".repeat(60), nowMs = now, sendToken = sendToken) is EnqueueResult.Success)
+        val byteFull = store.enqueueMessage(drop, "b".repeat(50), nowMs = now, sendToken = sendToken) as EnqueueResult.Error
+        assertEquals(429, byteFull.statusCode)
+
+        // Clear sendTokenHash and verify hourly cap
+        assertTrue(store.setSendTokenHash(drop, null))
+        assertTrue(store.enqueueMessage(drop, "c", nowMs = now) is EnqueueResult.Success)
+        assertTrue(store.enqueueMessage(drop, "d", nowMs = now) is EnqueueResult.Success)
+        assertTrue(store.enqueueMessage(drop, "e", nowMs = now) is EnqueueResult.Success)
+        val hourly = store.enqueueMessage(drop, "f", nowMs = now) as EnqueueResult.Error
+        assertEquals(429, hourly.statusCode)
+
+        // Global send cap
+        val globalStore = RamMailboxStore(config = RelayConfig(maxSendsPerMinute = 2), clock = { now })
+        assertTrue(globalStore.enqueueMessage(tokenHex('a'), "1", nowMs = now) is EnqueueResult.Success)
+        assertTrue(globalStore.enqueueMessage(tokenHex('b'), "2", nowMs = now) is EnqueueResult.Success)
+        val globalLimited = globalStore.enqueueMessage(tokenHex('c'), "3", nowMs = now) as EnqueueResult.Error
+        assertEquals(429, globalLimited.statusCode)
+    }
 }

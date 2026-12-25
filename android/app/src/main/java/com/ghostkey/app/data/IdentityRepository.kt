@@ -4,13 +4,20 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.ghostkey.app.audio.AudioRecorderManager
+import com.ghostkey.app.crypto.PersistedReplayState
 import com.ghostkey.app.crypto.PgpKeyPairArmored
+import com.ghostkey.app.crypto.PinMetadata
+import com.ghostkey.app.crypto.ReplayPersistence
+import com.ghostkey.app.crypto.ReplayStateCodec
 import com.ghostkey.app.crypto.StandalonePgpEngine
+import com.ghostkey.app.security.PinLockoutState
+import com.ghostkey.app.security.PinLockoutStore
 import com.ghostkey.app.ui.screens.chats.shredPdfCacheDirectory
 import com.ghostkey.app.util.GhostKeyUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
@@ -116,6 +123,77 @@ internal class IdentityRepository(context: Context) {
         secureStore.load()
     }
 
+    suspend fun loadPinMetadata(): PinMetadata? = withContext(persistDispatcher) {
+        secureStore.loadPinMetadata()
+    }
+
+    fun unlockVaultWithPin(pin: String, enableDeviceAuth: Boolean = false): Boolean =
+        secureStore.unlockWithPin(pin, enableDeviceAuth)
+
+    fun unlockVaultWithDeviceAuth(): Boolean =
+        secureStore.unlockWithDeviceAuth()
+
+    fun configureVaultLock(
+        lockEnabled: Boolean,
+        appPin: String? = null,
+        clearPinSlot: Boolean = false,
+        enableDeviceAuth: Boolean = false
+    ) {
+        secureStore.configureLockSlots(lockEnabled, appPin, clearPinSlot, enableDeviceAuth)
+    }
+
+    fun lockVaultSession() {
+        secureStore.lockSession()
+    }
+
+    fun createReplayPersistence(isEphemeralMode: () -> Boolean): ReplayPersistence =
+        object : ReplayPersistence {
+            override fun load(): PersistedReplayState {
+                if (isEphemeralMode()) return PersistedReplayState()
+                val raw = secureStore.loadReplayState() ?: return PersistedReplayState()
+                return ReplayStateCodec.decode(raw, System.currentTimeMillis())
+            }
+
+            override fun save(state: PersistedReplayState) {
+                if (isEphemeralMode()) return
+                val json = ReplayStateCodec.encode(state, System.currentTimeMillis())
+                runCatching { secureStore.saveReplayState(json) }
+            }
+
+            override fun wipe() {
+                secureStore.wipeReplayState()
+            }
+        }
+
+    fun createPinLockoutStore(): PinLockoutStore = object : PinLockoutStore {
+        override fun load(): PinLockoutState {
+            val raw = secureStore.loadPinLockout() ?: return PinLockoutState()
+            return runCatching {
+                val obj = JSONObject(raw)
+                PinLockoutState(
+                    failedPinAttempts = obj.optInt("failed", 0),
+                    silentPeekAttempts = obj.optInt("silent", 0),
+                    lockedOutUntilMs = obj.optLong("until", 0L),
+                    lastAttemptWallMs = obj.optLong("last", 0L)
+                )
+            }.getOrDefault(PinLockoutState())
+        }
+
+        override fun save(state: PinLockoutState) {
+            val json = JSONObject()
+                .put("failed", state.failedPinAttempts)
+                .put("silent", state.silentPeekAttempts)
+                .put("until", state.lockedOutUntilMs)
+                .put("last", state.lastAttemptWallMs)
+                .toString()
+            runCatching { secureStore.savePinLockout(json) }
+        }
+
+        override fun clear() {
+            secureStore.wipePinLockout()
+        }
+    }
+
     suspend fun saveIdentity(identity: StoredIdentity, ephemeralMode: Boolean) {
         if (ephemeralMode) return
         withContext(persistDispatcher) {
@@ -175,6 +253,8 @@ internal class IdentityRepository(context: Context) {
                 .remove("avatar_privacy_mode")
                 .remove("avatar_privacy_drop_ids")
             clearOutgoingSeqs()
+            secureStore.wipeReplayState()
+            secureStore.wipePinLockout()
         } else {
             editor.putString("relay_url", relayUrl)
                 .putString("user_alias", alias)
@@ -405,6 +485,8 @@ internal class IdentityRepository(context: Context) {
         if (ephemeralMode) {
             // Zero disk footprint in ephemeral mode: never write alias, PINs, or seqs to disk
             clearOutgoingSeqs()
+            secureStore.wipeReplayState()
+            secureStore.wipePinLockout()
             editor.remove("user_alias")
                 .remove("relay_url")
                 .remove("backup_relay_url")
@@ -475,6 +557,8 @@ internal class IdentityRepository(context: Context) {
     suspend fun wipeStorageOnly() {
         clearOutgoingSeqs()
         secureStore.wipeScheduledMessages()
+        secureStore.wipeReplayState()
+        secureStore.wipePinLockout()
         prefs.edit()
             .remove("persist_scheduled_messages")
             .remove("avatar_privacy_mode")

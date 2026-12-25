@@ -555,6 +555,13 @@ class LoopbackRelayServer(
                 replyAuthFailure(output, auth, keepAlive = allowKeepAlive)
                 return allowKeepAlive
             }
+            if (body.has("sendTokenHash")) {
+                val rawHash = if (body.isNull("sendTokenHash")) "" else body.optStringOrNull("sendTokenHash")
+                if (rawHash == null || !store.setSendTokenHash(dropId, rawHash)) {
+                    writeJsonResponse(output, 400, JSONObject().put("error", "Invalid sendTokenHash"), keepAlive = allowKeepAlive)
+                    return allowKeepAlive
+                }
+            }
             writeJsonResponse(output, 200, JSONObject().put("success", true), keepAlive = allowKeepAlive)
             return allowKeepAlive
         }
@@ -572,7 +579,9 @@ class LoopbackRelayServer(
                 return allowKeepAlive
             }
             val ttlSeconds = body.optFiniteDoubleOrNull("ttlSeconds")
-            when (val enq = store.enqueueMessage(dropId, ciphertext, ttlSeconds, nowMs)) {
+            val sendToken = request.headers["x-send-token"]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: body.optStringOrNull("sendToken")?.trim()
+            when (val enq = store.enqueueMessage(dropId, ciphertext, ttlSeconds, nowMs, sendToken)) {
                 is EnqueueResult.Error -> {
                     writeJsonResponse(output, enq.statusCode, JSONObject().put("error", enq.error), enq.headers, keepAlive = allowKeepAlive)
                 }

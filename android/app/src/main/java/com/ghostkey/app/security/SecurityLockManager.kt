@@ -12,34 +12,114 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal data class PinLockoutState(
+    val failedPinAttempts: Int = 0,
+    val silentPeekAttempts: Int = 0,
+    val lockedOutUntilMs: Long = 0L,
+    val lastAttemptWallMs: Long = 0L
+)
+
+internal interface PinLockoutStore {
+    fun load(): PinLockoutState
+    fun save(state: PinLockoutState)
+    fun clear()
+}
+
 /**
- * Coordinates App Lock, PIN / Duress PIN verification, Clipboard auto-clear, and Panic Wipe.
+ * Coordinates App Lock, PIN / Duress PIN verification, persistent lockout backoff,
+ * Clipboard auto-clear, and Panic Wipe.
  */
 internal class SecurityLockManager(
-    private val context: Context,
-    private val identityRepo: IdentityRepository,
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val context: Context?,
+    private val pinVerifier: (pin: String, expectedHash: String?, saltHex: String?) -> Boolean,
+    private val pinHasher: (pin: String, saltHex: String?) -> String,
+    private val pinSaltProvider: (existingSaltHex: String?) -> String,
+    private val savePinsCallback: (String?, String?, String?, Boolean, Boolean) -> Unit,
+    private val wipeAllCallback: () -> Unit,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val lockoutStore: PinLockoutStore? = null,
+    private val isEphemeralMode: () -> Boolean = { false }
 ) {
+    constructor(
+        context: Context,
+        identityRepo: IdentityRepository,
+        nowMs: () -> Long = System::currentTimeMillis,
+        lockoutStore: PinLockoutStore? = null,
+        isEphemeralMode: () -> Boolean = { false }
+    ) : this(
+        context = context,
+        pinVerifier = identityRepo::verifyPinConstantTime,
+        pinHasher = identityRepo::hashPin,
+        pinSaltProvider = identityRepo::ensurePinSalt,
+        savePinsCallback = identityRepo::savePinsToPrefs,
+        wipeAllCallback = identityRepo::wipeAllSync,
+        nowMs = nowMs,
+        lockoutStore = lockoutStore,
+        isEphemeralMode = isEphemeralMode
+    )
+
     var appPinHash: String? = null
     var duressPinHash: String? = null
     var pinSaltHex: String? = null
 
     companion object {
         private const val MAX_SILENT_PEEK_ATTEMPTS = 12
+        private const val MAX_LOCKOUT_MS = 300_000L
     }
 
     var failedPinAttempts: Int = 0
         private set
-    private var silentPeekAttempts: Int = 0
+    var silentPeekAttempts: Int = 0
+        private set
     var lockedOutUntilMs: Long = 0L
         private set
+    private var lastAttemptWallMs: Long = 0L
+
+    init {
+        reloadLockoutState()
+    }
 
     val hasAppPin: Boolean get() = !appPinHash.isNullOrBlank()
     val hasDuressPin: Boolean get() = !duressPinHash.isNullOrBlank()
-    val isLockedOut: Boolean get() = nowMs() < lockedOutUntilMs
+    val isLockedOut: Boolean get() {
+        enforceClockRollbackGuard(nowMs())
+        return nowMs() < lockedOutUntilMs
+    }
+
+    fun reloadLockoutState() {
+        val loaded = lockoutStore?.load() ?: return
+        failedPinAttempts = loaded.failedPinAttempts.coerceAtLeast(0)
+        silentPeekAttempts = loaded.silentPeekAttempts.coerceAtLeast(0)
+        lockedOutUntilMs = loaded.lockedOutUntilMs.coerceAtLeast(0L)
+        lastAttemptWallMs = loaded.lastAttemptWallMs.coerceAtLeast(0L)
+        enforceClockRollbackGuard(nowMs())
+    }
+
+    private fun persistLockoutState() {
+        if (isEphemeralMode()) return
+        lockoutStore?.save(
+            PinLockoutState(
+                failedPinAttempts = failedPinAttempts,
+                silentPeekAttempts = silentPeekAttempts,
+                lockedOutUntilMs = lockedOutUntilMs,
+                lastAttemptWallMs = lastAttemptWallMs
+            )
+        )
+    }
+
+    private fun enforceClockRollbackGuard(now: Long) {
+        if (lockedOutUntilMs > 0L && lastAttemptWallMs > 0L && now < lastAttemptWallMs) {
+            val remaining = (lockedOutUntilMs - lastAttemptWallMs).coerceIn(0L, MAX_LOCKOUT_MS)
+            lockedOutUntilMs = now + remaining
+            lastAttemptWallMs = now
+            persistLockoutState()
+        }
+    }
 
     fun remainingLockoutSeconds(): Long {
-        val rem = lockedOutUntilMs - nowMs()
+        val now = nowMs()
+        enforceClockRollbackGuard(now)
+        val rem = lockedOutUntilMs - now
         return if (rem <= 0L) 0L else (rem + 999L) / 1000L
     }
 
@@ -61,10 +141,10 @@ internal class SecurityLockManager(
         ephemeralMode: Boolean
     ): Triple<String?, String?, String?> {
         val newSalt = if (!ephemeralMode && (!appPin.isNullOrBlank() || !duressPin.isNullOrBlank())) {
-            identityRepo.ensurePinSalt(pinSaltHex)
+            pinSaltProvider(pinSaltHex)
         } else null
-        val newAppHash = if (!appPin.isNullOrBlank()) identityRepo.hashPin(appPin, newSalt) else null
-        val newDuressHash = if (!duressPin.isNullOrBlank()) identityRepo.hashPin(duressPin, newSalt) else null
+        val newAppHash = if (!appPin.isNullOrBlank()) pinHasher(appPin, newSalt) else null
+        val newDuressHash = if (!duressPin.isNullOrBlank()) pinHasher(duressPin, newSalt) else null
         pinSaltHex = newSalt
         appPinHash = newAppHash
         duressPinHash = newDuressHash
@@ -73,34 +153,42 @@ internal class SecurityLockManager(
 
     fun setAppPin(pin: String?, ephemeralMode: Boolean): Boolean {
         if (pin != null && !duressPinHash.isNullOrBlank() &&
-            identityRepo.verifyPinConstantTime(pin, duressPinHash, pinSaltHex)
+            pinVerifier(pin, duressPinHash, pinSaltHex)
         ) {
             throw IllegalArgumentException("App PIN cannot match Duress PIN")
         }
-        val salt = if (pin != null) identityRepo.ensurePinSalt(pinSaltHex) else pinSaltHex
-        val hash = if (pin != null) identityRepo.hashPin(pin, salt) else null
+        val salt = if (pin != null) pinSaltProvider(pinSaltHex) else pinSaltHex
+        val hash = if (pin != null) pinHasher(pin, salt) else null
         pinSaltHex = salt
         appPinHash = hash
         val newLockEnabled = hash != null
-        identityRepo.savePinsToPrefs(hash, duressPinHash, salt, newLockEnabled, ephemeralMode)
+        if (hash == null) {
+            failedPinAttempts = 0
+            silentPeekAttempts = 0
+            lockedOutUntilMs = 0L
+            lastAttemptWallMs = 0L
+            lockoutStore?.clear()
+        }
+        savePinsCallback(hash, duressPinHash, salt, newLockEnabled, ephemeralMode)
         return newLockEnabled
     }
 
     fun setDuressPin(pin: String?, lockEnabled: Boolean, ephemeralMode: Boolean) {
         if (pin != null && !appPinHash.isNullOrBlank() &&
-            identityRepo.verifyPinConstantTime(pin, appPinHash, pinSaltHex)
+            pinVerifier(pin, appPinHash, pinSaltHex)
         ) {
             throw IllegalArgumentException("Duress PIN cannot match App PIN")
         }
-        val salt = if (pin != null) identityRepo.ensurePinSalt(pinSaltHex) else pinSaltHex
-        val hash = if (pin != null) identityRepo.hashPin(pin, salt) else null
+        val salt = if (pin != null) pinSaltProvider(pinSaltHex) else pinSaltHex
+        val hash = if (pin != null) pinHasher(pin, salt) else null
         pinSaltHex = salt
         duressPinHash = hash
-        identityRepo.savePinsToPrefs(appPinHash, hash, salt, lockEnabled, ephemeralMode)
+        savePinsCallback(appPinHash, hash, salt, lockEnabled, ephemeralMode)
     }
 
     fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean {
         val now = nowMs()
+        enforceClockRollbackGuard(now)
         if (now < lockedOutUntilMs) {
             return false
         }
@@ -110,33 +198,37 @@ internal class SecurityLockManager(
         if (!recordFailure && silentPeekAttempts >= MAX_SILENT_PEEK_ATTEMPTS) {
             return false
         }
-        if (identityRepo.verifyPinConstantTime(pin, appPinHash, pinSaltHex)) {
+        if (pinVerifier(pin, appPinHash, pinSaltHex)) {
             failedPinAttempts = 0
             silentPeekAttempts = 0
             lockedOutUntilMs = 0L
+            lastAttemptWallMs = 0L
+            lockoutStore?.clear()
             return true
         }
+        lastAttemptWallMs = now
         if (recordFailure) {
             failedPinAttempts++
             if (failedPinAttempts >= 5) {
                 val exponent = (failedPinAttempts - 5).coerceAtMost(6)
-                val delayMs = (5_000L shl exponent).coerceAtMost(300_000L)
+                val delayMs = (5_000L shl exponent).coerceAtMost(MAX_LOCKOUT_MS)
                 lockedOutUntilMs = now + delayMs
             }
         } else {
             silentPeekAttempts++
         }
+        persistLockoutState()
         return false
     }
 
     fun isDuressPin(pin: String): Boolean =
-        !duressPinHash.isNullOrBlank() && identityRepo.verifyPinConstantTime(pin, duressPinHash, pinSaltHex)
+        !duressPinHash.isNullOrBlank() && pinVerifier(pin, duressPinHash, pinSaltHex)
 
     fun hasDeviceKeyguard(): Boolean =
-        (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
+        (context?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
 
     fun copySensitiveWithAutoClear(label: String, value: String, scope: CoroutineScope) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clipboard = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val clip = ClipData.newPlainText(label, value).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 description.extras = PersistableBundle().apply {
@@ -157,7 +249,7 @@ internal class SecurityLockManager(
 
     fun clearClipboardAndSecrets() {
         runCatching {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipboard = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("", ""))
         }
         appPinHash = null
@@ -166,6 +258,8 @@ internal class SecurityLockManager(
         failedPinAttempts = 0
         silentPeekAttempts = 0
         lockedOutUntilMs = 0L
-        identityRepo.wipeAllSync()
+        lastAttemptWallMs = 0L
+        lockoutStore?.clear()
+        wipeAllCallback()
     }
 }

@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlin.math.roundToInt
@@ -1114,26 +1115,59 @@ private fun parseSlidePart(
     return ParsedPart(bgFill, bgImagePath, showMasterSp, placeholders, elements)
 }
 
-private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
+internal fun extractSafePptxEntries(
+    bytes: ByteArray,
+    maxEntries: Int = 512,
+    maxEntryBytes: Int = 4 * 1024 * 1024,
+    maxTotalBytes: Int = 24 * 1024 * 1024,
+    maxCompressionRatio: Int = 100
+): Map<String, ByteArray>? {
+    if (bytes.isEmpty()) return null
     val entries = mutableMapOf<String, ByteArray>()
-    ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-        var entry = zis.nextEntry
-        while (entry != null) {
-            if (!entry.isDirectory) {
+    val maxRatioBytes = maxOf(maxEntryBytes.toLong(), bytes.size.toLong() * maxCompressionRatio.toLong())
+    var entryCount = 0
+    var totalDecompressedBytes = 0L
+    val buffer = ByteArray(8192)
+
+    return runCatching {
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                entryCount++
+                if (entryCount > maxEntries) return@runCatching null
                 val name = entry.name.replace('\\', '/')
-                if (name.endsWith(".xml", true) || name.endsWith(".rels", true) ||
-                    name.startsWith("ppt/media/", true)
+                val isTraversal = name.startsWith("/") || name.split('/').any { it == ".." }
+                if (!entry.isDirectory && !isTraversal &&
+                    (name.endsWith(".xml", true) || name.endsWith(".rels", true) ||
+                        name.startsWith("ppt/media/", true))
                 ) {
-                    val data = zis.readBytes()
-                    if (data.size <= 4 * 1024 * 1024) {
-                        entries[name] = data
+                    val out = ByteArrayOutputStream()
+                    var entryBytes = 0
+                    while (true) {
+                        val n = zis.read(buffer)
+                        if (n == -1) break
+                        entryBytes += n
+                        totalDecompressedBytes += n
+                        if (entryBytes > maxEntryBytes ||
+                            totalDecompressedBytes > maxTotalBytes ||
+                            totalDecompressedBytes > maxRatioBytes
+                        ) {
+                            return@runCatching null
+                        }
+                        out.write(buffer, 0, n)
                     }
+                    entries[name] = out.toByteArray()
                 }
+                zis.closeEntry()
+                entry = zis.nextEntry
             }
-            zis.closeEntry()
-            entry = zis.nextEntry
         }
-    }
+        entries
+    }.getOrNull()
+}
+
+private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
+    val entries = extractSafePptxEntries(bytes) ?: return null
 
     val presBytes = entries["ppt/presentation.xml"] ?: return null
     val presRels = parseRelsMap(entries[relsPathForPart("ppt/presentation.xml")], "ppt/presentation.xml")
@@ -1177,6 +1211,11 @@ private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
         )
     }
     if (orderedSlidePaths.isEmpty()) return null
+    val cappedSlidePaths = orderedSlidePaths.take(200)
+    if (cappedSlidePaths.size < orderedSlidePaths.size) {
+        orderedSlidePaths.clear()
+        orderedSlidePaths.addAll(cappedSlidePaths)
+    }
 
     val themePath = presRels.values.firstOrNull { it.first.contains("/theme", ignoreCase = true) }?.second
         ?: "ppt/theme/theme1.xml"

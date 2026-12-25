@@ -88,7 +88,24 @@ class TorRelayClient(
     var torSocksPort: Int = OrbotPortWatcher.DEFAULT_SOCKS_PORT
 ) {
     companion object {
+        const val MAX_CONTROL_RESPONSE_BYTES = 64 * 1024
+        const val MAX_RENDEZVOUS_RESPONSE_BYTES = 256 * 1024
+        const val MAX_INBOX_RESPONSE_BYTES = 40 * 1024 * 1024
+        const val MAX_WS_TEXT_CHARS = 38 * 1024 * 1024
+
         private val socksAuthInstalled = AtomicBoolean(false)
+
+        internal fun readBoundedResponseBody(body: okhttp3.ResponseBody?, maxBytes: Int): String {
+            if (body == null) return ""
+            val declaredLength = body.contentLength()
+            if (declaredLength > maxBytes.toLong()) {
+                throw IOException("Relay response exceeded maximum allowed size ($maxBytes bytes)")
+            }
+            val bytes = body.byteStream().use { stream ->
+                GhostKeyUtils.readStreamLimited(stream, maxBytes)
+            } ?: throw IOException("Relay response exceeded maximum allowed size ($maxBytes bytes)")
+            return String(bytes, Charsets.UTF_8)
+        }
 
         private fun ensureSocksAuthenticatorInstalled() {
             if (socksAuthInstalled.compareAndSet(false, true)) {
@@ -369,7 +386,7 @@ class TorRelayClient(
                     val infoReq = Request.Builder().url("$cleanUrl/api/v2/relay-info").get().build()
                     client.newCall(infoReq).execute().use { resp ->
                         if (!resp.isSuccessful) throw RelayHttpException(resp.code)
-                        val json = JSONObject(resp.body?.string() ?: "{}")
+                        val json = JSONObject(readBoundedResponseBody(resp.body, MAX_CONTROL_RESPONSE_BYTES).ifBlank { "{}" })
                         RelayInfo(
                             protocol = json.optInt("protocol", 2),
                             ramOnly = json.optBoolean("ramOnly", false),
@@ -440,7 +457,7 @@ class TorRelayClient(
                     .post(body.toRequestBody(jsonType))
                     .build()
                 client.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
+                    val raw = readBoundedResponseBody(resp.body, MAX_RENDEZVOUS_RESPONSE_BYTES)
                     if (!resp.isSuccessful) throw RelayHttpException(resp.code)
                     val expiresAt = runCatching { JSONObject(raw).optLong("expiresAt", System.currentTimeMillis() + ttlSeconds * 1000L) }
                         .getOrDefault(System.currentTimeMillis() + ttlSeconds * 1000L)
@@ -471,7 +488,7 @@ class TorRelayClient(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw RelayHttpException(resp.code)
-                    val raw = resp.body?.string().orEmpty()
+                    val raw = readBoundedResponseBody(resp.body, MAX_RENDEZVOUS_RESPONSE_BYTES)
                     val sealedBlob = JSONObject(raw).optString("sealedBlob", "")
                     if (sealedBlob.isBlank()) throw IOException("Empty rendezvous payload")
                     Result.success(sealedBlob)
@@ -498,7 +515,7 @@ class TorRelayClient(
                     val req = Request.Builder().url("$target/api/v2/relay-info").get().build()
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) throw RelayHttpException(resp.code)
-                        val json = JSONObject(resp.body?.string() ?: "{}")
+                        val json = JSONObject(readBoundedResponseBody(resp.body, MAX_CONTROL_RESPONSE_BYTES).ifBlank { "{}" })
                         val info = RelayInfo(
                             protocol = json.optInt("protocol", 2),
                             ramOnly = json.optBoolean("ramOnly", false),
@@ -538,7 +555,7 @@ class TorRelayClient(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw RelayHttpException(resp.code)
-                    val json = JSONObject(resp.body?.string() ?: "{}")
+                    val json = JSONObject(readBoundedResponseBody(resp.body, MAX_INBOX_RESPONSE_BYTES).ifBlank { "{}" })
                     val arr = json.optJSONArray("messages") ?: JSONArray()
                     val records = List(arr.length()) { idx ->
                         parseMessage(dropId, arr.getJSONObject(idx), sourceRelayUrl = target)
@@ -567,7 +584,7 @@ class TorRelayClient(
             val request = Request.Builder().url("$baseUrl/api/v2/send").post(body).build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw RelayHttpException(response.code)
-                val json = JSONObject(response.body?.string() ?: "{}")
+                val json = JSONObject(readBoundedResponseBody(response.body, MAX_CONTROL_RESPONSE_BYTES).ifBlank { "{}" })
                 Result.success(json.optString("messageId", ""))
             }
         } catch (e: Exception) {
@@ -645,7 +662,7 @@ class TorRelayClient(
                         .build()
                     client.newCall(request).execute().use { response: Response ->
                         if (!response.isSuccessful) throw RelayHttpException(response.code)
-                        val json = JSONObject(response.body?.string() ?: "{}")
+                        val json = JSONObject(readBoundedResponseBody(response.body, MAX_CONTROL_RESPONSE_BYTES).ifBlank { "{}" })
                         totalRemoved += json.optInt("removed", 0)
                     }
                 }
@@ -927,6 +944,7 @@ class TorRelayClient(
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (!isCurrent(generation)) return
+                if (text.length > MAX_WS_TEXT_CHARS) return
                 probeWatchdogJob?.cancel()
                 probeWatchdogJob = null
                 try {

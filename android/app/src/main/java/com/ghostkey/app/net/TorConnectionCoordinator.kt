@@ -249,9 +249,8 @@ internal class TorConnectionCoordinator(
                 if (status == RelayStatus.CONNECTED) onRelayConnected()
             }
         )
-        for (g in groups) {
-            transport.torClient.addSubscription(g.groupDropId, g.groupReadToken)
-        }
+        // Group messages are delivered via signed per-member PGP fanout to each member's private
+        // mailbox; do not subscribe to legacy shared unsigned group mailboxes.
     }
 
     fun addSubscription(groupDropId: String, groupReadToken: String) {

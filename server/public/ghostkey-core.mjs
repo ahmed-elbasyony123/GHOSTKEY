@@ -145,7 +145,12 @@ export function createCore(openpgp, options = {}) {
     const LARGE_THRESHOLD = 64 * 1024;
     const MIN_PAD_CHARS = 12;
     const MAX_AVATAR_DECODED_BYTES = 64 * 1024;
-    const BACKUP_PBKDF2_ITERATIONS = 100_000;
+    const BACKUP_PBKDF2_ITERATIONS_V1 = 100_000;
+    const BACKUP_PBKDF2_ITERATIONS_V2 = 600_000;
+    const RENDEZVOUS_PBKDF2_ITERATIONS = 100_000;
+    const BACKUP_MAX_ALLOWED_ITERATIONS = 5_000_000;
+    const BACKUP_MIN_PASSPHRASE_LEN = 12;
+    const BACKUP_KDF_PBKDF2_SHA256 = 'pbkdf2-sha256';
     const HEX64 = /^[0-9a-f]{64}$/;
     const HEX32 = /^[0-9a-f]{32}$/i;
     const DROP_ID_USER_ID = /drop:([0-9a-f]{64})/;
@@ -155,6 +160,7 @@ export function createCore(openpgp, options = {}) {
     const utf8 = new TextEncoder();
     const utf8d = new TextDecoder('utf-8');
     const AAD_BACKUP = utf8.encode('ghostkey-backup-v1');
+    const AAD_BACKUP_V2 = utf8.encode('ghostkey-backup-v2');
     const AAD_RENDEZVOUS = utf8.encode('ghostkey-rendezvous-v1');
     const RENDEZVOUS_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     const RENDEZVOUS_CODE_LEN = 10;
@@ -328,7 +334,7 @@ export function createCore(openpgp, options = {}) {
         return sha256Fallback(opad);
     }
 
-    function pbkdf2HmacSha256Fallback(passwordBytes, saltBytes, iterations = BACKUP_PBKDF2_ITERATIONS, dkLen = 32) {
+    function pbkdf2HmacSha256Fallback(passwordBytes, saltBytes, iterations = BACKUP_PBKDF2_ITERATIONS_V2, dkLen = 32) {
         const hLen = 32;
         const blocks = Math.ceil(dkLen / hLen);
         const out = new Uint8Array(blocks * hLen);
@@ -350,7 +356,7 @@ export function createCore(openpgp, options = {}) {
         return out.slice(0, dkLen);
     }
 
-    async function pbkdf2HmacSha256(passwordBytes, saltBytes, iterations = BACKUP_PBKDF2_ITERATIONS, dkLen = 32) {
+    async function pbkdf2HmacSha256(passwordBytes, saltBytes, iterations = BACKUP_PBKDF2_ITERATIONS_V2, dkLen = 32) {
         if (cryptoObj.subtle && typeof cryptoObj.subtle.importKey === 'function') {
             try {
                 const key = await cryptoObj.subtle.importKey('raw', passwordBytes, { name: 'PBKDF2' }, false, ['deriveBits']);
@@ -752,7 +758,7 @@ export function createCore(openpgp, options = {}) {
         const derived = await pbkdf2HmacSha256(
             utf8.encode(`gk-rv-id-v2:${canonical}`),
             utf8.encode('gk-rv-slot'),
-            BACKUP_PBKDF2_ITERATIONS,
+            RENDEZVOUS_PBKDF2_ITERATIONS,
             32
         );
         return bytesToHex(derived);
@@ -763,7 +769,7 @@ export function createCore(openpgp, options = {}) {
         const slotId = await deriveRendezvousSlotIdV2(canonical);
         const salt = randomBytes(16);
         const iv = randomBytes(12);
-        const keyBytes = await pbkdf2HmacSha256(utf8.encode(`gk-rv-enc-v1:${canonical}`), salt, BACKUP_PBKDF2_ITERATIONS, 32);
+        const keyBytes = await pbkdf2HmacSha256(utf8.encode(`gk-rv-enc-v1:${canonical}`), salt, RENDEZVOUS_PBKDF2_ITERATIONS, 32);
         const plainStr = typeof cardInput === 'string' ? cardInput : encodeContactCard(cardInput);
         const ctPlusTag = await aes256GcmEncryptRaw(keyBytes, iv, utf8.encode(plainStr), AAD_RENDEZVOUS);
         return {
@@ -789,7 +795,7 @@ export function createCore(openpgp, options = {}) {
         const salt = base64ToBytes(wrapper.salt);
         const iv = base64ToBytes(wrapper.iv);
         const ct = base64ToBytes(wrapper.ct);
-        const keyBytes = await pbkdf2HmacSha256(utf8.encode(`gk-rv-enc-v1:${canonical}`), salt, BACKUP_PBKDF2_ITERATIONS, 32);
+        const keyBytes = await pbkdf2HmacSha256(utf8.encode(`gk-rv-enc-v1:${canonical}`), salt, RENDEZVOUS_PBKDF2_ITERATIONS, 32);
         const plainBytes = await aes256GcmDecryptRaw(keyBytes, iv, ct, AAD_RENDEZVOUS);
         return parsePeerInput(utf8d.decode(plainBytes));
     }
@@ -844,13 +850,22 @@ export function createCore(openpgp, options = {}) {
         return buildEnvelope('media', opts, extra);
     }
 
-    function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, senderAlias, ttlSeconds, msgId, to, seq }) {
-        return buildEnvelope('group_invite', { groupId, senderAlias, ttlSeconds, msgId, to, seq }, {
+    function buildGroupInvite({ groupId, groupName, groupDropId, groupReadToken, sharedKey, members = [], senderAlias, ttlSeconds, msgId, to, seq }) {
+        const extra = {
             groupName: String(groupName || 'Encrypted Group').trim(),
             groupDropId: String(groupDropId || '').trim().toLowerCase(),
             groupReadToken: String(groupReadToken || '').trim().toLowerCase(),
             sharedKey: String(sharedKey || '').trim()
-        });
+        };
+        if (Array.isArray(members) && members.length > 0) {
+            extra.members = members.slice(0, 64).map((m) => ({
+                dropId: String(m.dropId || '').trim().toLowerCase(),
+                alias: sanitizeAlias(m.alias) || 'Member',
+                fp: String(m.fingerprint || m.fp || '').trim().toUpperCase(),
+                key: String(m.publicKeyArmored || m.key || '').trim()
+            }));
+        }
+        return buildEnvelope('group_invite', { groupId, senderAlias, ttlSeconds, msgId, to, seq }, extra);
     }
 
     function buildIntroduction({ introAlias, introDropId, introArmoredKey, introSafetyCode, senderAlias, ttlSeconds, msgId, to, seq }) {
@@ -1092,12 +1107,26 @@ export function createCore(openpgp, options = {}) {
                     !isValidAes256Key(sharedKey)) {
                     return null;
                 }
+                const members = [];
+                if (Array.isArray(obj.members)) {
+                    for (const raw of obj.members.slice(0, 64)) {
+                        if (!raw || typeof raw !== 'object') continue;
+                        const dropId = typeof raw.dropId === 'string' ? raw.dropId.trim().toLowerCase() : '';
+                        const fp = typeof raw.fp === 'string' ? raw.fp.trim().toUpperCase() : '';
+                        const key = typeof raw.key === 'string' ? raw.key.trim() : '';
+                        const alias = sanitizeAlias(typeof raw.alias === 'string' ? raw.alias : '') || 'Member';
+                        if (isValidHex32(dropId) && fp && key && key.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----')) {
+                            members.push({ dropId, alias, fingerprint: fp, publicKeyArmored: key });
+                        }
+                    }
+                }
                 return {
                     type: 'group_invite',
                     groupName: optSafeString(obj, 'groupName') || 'Encrypted Group',
                     groupDropId,
                     groupReadToken,
                     sharedKey,
+                    members,
                     ...common
                 };
             }
@@ -1270,8 +1299,8 @@ export function createCore(openpgp, options = {}) {
     // ---------------------------------------------------------------- encrypted .gkbackup (Android SecureStore parity)
 
     async function exportEncryptedBackup(stateSnapshot, passphrase) {
-        if (!passphrase || String(passphrase).length < 6) {
-            throw new Error('Backup passphrase must be at least 6 characters');
+        if (!passphrase || String(passphrase).length < BACKUP_MIN_PASSPHRASE_LEN) {
+            throw new Error(`Backup passphrase must be at least ${BACKUP_MIN_PASSPHRASE_LEN} characters`);
         }
         const id = stateSnapshot.identity;
         if (!id) throw new Error('No identity to back up');
@@ -1334,10 +1363,12 @@ export function createCore(openpgp, options = {}) {
 
         const salt = randomBytes(16);
         const iv = randomBytes(12);
-        const keyBytes = await pbkdf2HmacSha256(utf8.encode(String(passphrase)), salt, BACKUP_PBKDF2_ITERATIONS, 32);
-        const ctPlusTag = await aes256GcmEncryptRaw(keyBytes, iv, utf8.encode(JSON.stringify(payloadObj)), AAD_BACKUP);
+        const keyBytes = await pbkdf2HmacSha256(utf8.encode(String(passphrase)), salt, BACKUP_PBKDF2_ITERATIONS_V2, 32);
+        const ctPlusTag = await aes256GcmEncryptRaw(keyBytes, iv, utf8.encode(JSON.stringify(payloadObj)), AAD_BACKUP_V2);
         return JSON.stringify({
-            v: 1,
+            v: 2,
+            kdf: BACKUP_KDF_PBKDF2_SHA256,
+            iter: BACKUP_PBKDF2_ITERATIONS_V2,
             salt: bytesToBase64(salt),
             iv: bytesToBase64(iv),
             ct: bytesToBase64(ctPlusTag)
@@ -1350,14 +1381,32 @@ export function createCore(openpgp, options = {}) {
         try { wrapper = JSON.parse(String(backupJsonStr || '').trim()); } catch (_) {
             throw new Error('Invalid backup file format');
         }
-        if (!wrapper || wrapper.v !== 1 || !wrapper.salt || !wrapper.iv || !wrapper.ct) {
+        if (!wrapper || !wrapper.salt || !wrapper.iv || !wrapper.ct) {
+            throw new Error('Unsupported backup format version');
+        }
+        let iterations;
+        let aad;
+        if (wrapper.v === 1) {
+            iterations = BACKUP_PBKDF2_ITERATIONS_V1;
+            aad = AAD_BACKUP;
+        } else if (wrapper.v === 2) {
+            if (wrapper.kdf !== BACKUP_KDF_PBKDF2_SHA256) {
+                throw new Error('Unsupported backup KDF');
+            }
+            const rawIter = Number(wrapper.iter);
+            if (!Number.isInteger(rawIter) || rawIter < BACKUP_PBKDF2_ITERATIONS_V2 || rawIter > BACKUP_MAX_ALLOWED_ITERATIONS) {
+                throw new Error('Unsupported backup KDF iteration count');
+            }
+            iterations = rawIter;
+            aad = AAD_BACKUP_V2;
+        } else {
             throw new Error('Unsupported backup format version');
         }
         const salt = base64ToBytes(wrapper.salt);
         const iv = base64ToBytes(wrapper.iv);
         const ct = base64ToBytes(wrapper.ct);
-        const keyBytes = await pbkdf2HmacSha256(utf8.encode(String(passphrase)), salt, BACKUP_PBKDF2_ITERATIONS, 32);
-        const plainBytes = await aes256GcmDecryptRaw(keyBytes, iv, ct, AAD_BACKUP);
+        const keyBytes = await pbkdf2HmacSha256(utf8.encode(String(passphrase)), salt, iterations, 32);
+        const plainBytes = await aes256GcmDecryptRaw(keyBytes, iv, ct, aad);
         const parsed = JSON.parse(utf8d.decode(plainBytes));
         if (!parsed.publicKeyArmored || !parsed.privateKeyArmored || !parsed.dropId || !parsed.readToken) {
             throw new Error('Backup is missing identity keys');

@@ -207,7 +207,8 @@ internal object GhostKeyUtils {
                 u = mac.doFinal(blockInput)
                 System.arraycopy(u, 0, t, 0, hLen)
                 for (iter in 1 until iterations) {
-                    u = mac.doFinal(u)
+                    mac.update(u)
+                    mac.doFinal(u, 0)
                     for (j in 0 until hLen) {
                         t[j] = (t[j].toInt() xor u[j].toInt()).toByte()
                     }

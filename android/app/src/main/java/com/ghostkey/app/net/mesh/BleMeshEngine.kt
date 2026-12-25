@@ -89,8 +89,12 @@ class BleMeshEngine(
 
     private val router = MeshRouter()
     private val outgoingFragmenter = BleFragmenter()
-    private val peerFragmenters = ConcurrentHashMap<String, BleFragmenter>()
+    private val incomingFragmenter = BleFragmenter()
     private val writeMutex = Mutex()
+
+    fun updatePeerSecrets(secrets: Map<String, ByteArray>) {
+        router.updatePeerSecrets(secrets)
+    }
 
     private val serverCentrals = ConcurrentHashMap<String, BluetoothDevice>()
     private val serverLinkIDs = ConcurrentHashMap<String, String>()
@@ -228,7 +232,7 @@ class BleMeshEngine(
         serverCentrals.clear()
         serverLinkIDs.clear()
         discoveredOriginTags.clear()
-        peerFragmenters.clear()
+        incomingFragmenter.clear()
         gattServer = null
         serverCharacteristic = null
         advertiser = null
@@ -308,7 +312,7 @@ class BleMeshEngine(
                     val addr = device.address ?: return
                     serverLinkIDs.remove(addr)
                     serverCentrals.remove(addr)
-                    peerFragmenters.remove(addr)
+                    incomingFragmenter.removePeer(addr)
                     updatePeerCount()
                 }
             }
@@ -511,7 +515,7 @@ class BleMeshEngine(
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     clientGatts.remove(addr)
                     clientCharacteristics.remove(addr)
-                    peerFragmenters.remove(addr)
+                    incomingFragmenter.removePeer(addr)
                     runCatching { gatt.close() }
                     updatePeerCount()
                 }
@@ -556,8 +560,7 @@ class BleMeshEngine(
     }
 
     private fun handleIncomingFragment(peerAddr: String, chunkBytes: ByteArray) {
-        val peerFrag = peerFragmenters.computeIfAbsent(peerAddr) { BleFragmenter() }
-        val fullPacketBytes = peerFrag.onChunkReceived(chunkBytes) ?: return
+        val fullPacketBytes = incomingFragmenter.onChunkReceived(chunkBytes, sourceKey = peerAddr) ?: return
         val decision = router.onIncomingBytes(
             rawBytes = fullPacketBytes,
             myDropId = myDropId,

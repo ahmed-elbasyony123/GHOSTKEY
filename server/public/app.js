@@ -1239,29 +1239,21 @@ export function startApp(env) {
         state.seen.set(record.id, 'pending');
 
         try {
-            const group = state.groups.find((g) => g.groupDropId === mailboxDropId);
-            let plainBytes;
-            let signatureStatus = null;
-            let signerFingerprint = null;
-
-            if (group) {
-                plainBytes = await core.decryptGroup(record.ciphertext, group.sharedKeyBase64);
-            } else {
-                const requestKeys = state.allowUnverifiedMessages
-                    ? state.contactRequests.map((request) => request.publicKeyArmored)
-                    : [];
-                const candidateKeys = [...state.contacts.map((c) => c.publicKeyArmored), ...requestKeys].filter(Boolean);
-                const result = await core.decryptVerified(record.ciphertext, identity.privateKeyArmored, candidateKeys);
-                if (state.identity !== identity) return;
-                plainBytes = result.bytes;
-                signatureStatus = result.signatureStatus;
-                signerFingerprint = result.signerFingerprint;
-            }
+            const requestKeys = state.allowUnverifiedMessages
+                ? state.contactRequests.map((request) => request.publicKeyArmored)
+                : [];
+            const groupMemberKeys = state.groups.flatMap((g) => (g.members || []).map((m) => m.publicKeyArmored));
+            const candidateKeys = [...state.contacts.map((c) => c.publicKeyArmored), ...groupMemberKeys, ...requestKeys].filter(Boolean);
+            const result = await core.decryptVerified(record.ciphertext, identity.privateKeyArmored, candidateKeys);
+            if (state.identity !== identity) return;
+            const plainBytes = result.bytes;
+            const signatureStatus = result.signatureStatus;
+            const signerFingerprint = result.signerFingerprint;
 
             const payload = await core.parseWireAsync(plainBytes);
             if (state.identity !== identity) return;
 
-            if (!group && payload && payload.type === 'contact_request') {
+            if (payload && payload.type === 'contact_request') {
                 if (payload.to && payload.to !== identity.dropId) {
                     state.seen.set(record.id, 'done');
                     ackMessages([record.id], mailboxDropId, sourceOrigin);
@@ -1365,7 +1357,7 @@ export function startApp(env) {
                 }
             }
 
-            if (!group && signatureStatus === 'INVALID_SIGNATURE') {
+            if (signatureStatus === 'INVALID_SIGNATURE') {
                 if (payload?.type === 'introduction' && payload.introDropId) {
                     try {
                         const parsedIntro = await core.parsePeerInput(payload.introArmoredKey, payload.introAlias);
@@ -1388,14 +1380,19 @@ export function startApp(env) {
             const matchedContact = signatureStatus === 'VERIFIED' && signerFingerprint
                 ? state.contacts.find((c) => c.fingerprint === signerFingerprint)
                 : null;
-            const resolvedGroup = group || (matchedContact && payload?.groupId
+            const resolvedGroup = (signatureStatus === 'VERIFIED' && signerFingerprint && payload?.groupId)
                 ? state.groups.find((g) =>
-                    g.id === payload.groupId && g.members.some((m) => m.dropId === matchedContact.dropId))
-                : null);
+                    g.id === payload.groupId && (g.members || []).some((m) => m.fingerprint === signerFingerprint))
+                : null;
+            if (payload?.groupId && payload.type !== 'group_invite' && !resolvedGroup) {
+                state.seen.set(record.id, 'done');
+                ackMessages([record.id], mailboxDropId, sourceOrigin);
+                log('[SECURITY] Rejected unsigned or non-member group message.', 'warn');
+                return;
+            }
             if (payload?.to) {
-                const recipientValid = group
-                    ? payload.to === group.groupDropId
-                    : (payload.to === identity.dropId || (resolvedGroup != null && payload.to === resolvedGroup.groupDropId));
+                const recipientValid = payload.to === identity.dropId ||
+                    (resolvedGroup != null && payload.to === resolvedGroup.groupDropId);
                 if (!recipientValid) {
                     state.seen.set(record.id, 'done');
                     ackMessages([record.id], mailboxDropId, sourceOrigin);
@@ -1489,7 +1486,7 @@ export function startApp(env) {
             }
 
             if (payload && signatureStatus === 'VERIFIED' && matchedContact) {
-                if (payload.type === 'clear_chat' && !group) {
+                if (payload.type === 'clear_chat' && !resolvedGroup) {
                     state.messagesByChat.set(matchedContact.dropId, []);
                     state.unreadByChat.set(matchedContact.dropId, 0);
                     state.seen.set(record.id, 'done');
@@ -1534,12 +1531,19 @@ export function startApp(env) {
                 }
             }
 
+            const verifiedGroupMember = resolvedGroup && signerFingerprint
+                ? (resolvedGroup.members || []).find((m) => m.fingerprint === signerFingerprint)
+                : null;
+            const safePayload = (resolvedGroup && payload)
+                ? { ...payload, senderAlias: verifiedGroupMember?.alias || matchedContact?.alias || payload.senderAlias }
+                : payload;
+
             upsertMessage(targetChatId, {
                 id: record.id,
                 isOutgoing: false,
                 isGroup: Boolean(resolvedGroup),
                 timestamp: record.createdAt || Date.now(),
-                payload,
+                payload: safePayload,
                 fallbackText,
                 unsupportedWire,
                 signatureStatus,
@@ -1581,11 +1585,11 @@ export function startApp(env) {
             if (state.identity !== identity) return;
             state.seen.set(record.id, 'failed');
             log(`[RECV] Could not decrypt message: ${e.message}`, 'error');
-            const fallbackChatId = state.groups.find((g) => g.groupDropId === mailboxDropId)?.id || activeChatId();
+            const fallbackChatId = activeChatId();
             upsertMessage(fallbackChatId, {
                 id: record.id,
                 isOutgoing: false,
-                isGroup: mailboxDropId !== identity.dropId,
+                isGroup: false,
                 timestamp: record.createdAt || Date.now(),
                 payload: null,
                 failed: true,
@@ -1767,9 +1771,15 @@ export function startApp(env) {
     }
 
     async function encryptAndPostGroup(group, payloadBytes, relayTtl = DEFAULT_TTL_SECONDS) {
-        const ciphertext = await core.encryptGroup(payloadBytes, group.sharedKeyBase64);
-        const r = await postCiphertextWithRouting(group.groupDropId, ciphertext, relayTtl);
-        return { ciphertext, messageId: r.json?.messageId };
+        const members = Array.isArray(group.members) ? group.members.filter((m) => m && m.dropId && m.publicKeyArmored) : [];
+        if (members.length === 0) {
+            throw new Error('Cannot send group message without verified member keys');
+        }
+        let lastResult = null;
+        for (const member of members) {
+            lastResult = await encryptAndPostDirect(member, payloadBytes, relayTtl);
+        }
+        return lastResult || { ciphertext: '', messageId: null };
     }
 
     async function sendToActiveChat(payloadBytes, destination = null) {
@@ -2048,21 +2058,34 @@ export function startApp(env) {
 
     async function joinGroupFromInvite(payload) {
         if (state.groups.some((g) => g.groupDropId === payload.groupDropId)) return;
+        const myDrop = state.identity?.dropId;
+        const invitedMembers = Array.isArray(payload.members)
+            ? payload.members.filter((m) => m && m.dropId && m.dropId !== myDrop && m.publicKeyArmored)
+            : [];
+        const dedupedMembers = [];
+        const seenDrops = new Set();
+        for (const m of invitedMembers) {
+            if (!seenDrops.has(m.dropId)) {
+                seenDrops.add(m.dropId);
+                dedupedMembers.push({
+                    dropId: m.dropId,
+                    alias: m.alias || 'Member',
+                    publicKeyArmored: m.publicKeyArmored,
+                    fingerprint: m.fingerprint || ''
+                });
+            }
+        }
         const group = {
             id: payload.groupId || core.randomHex16(),
             name: payload.groupName || 'Encrypted Group',
             groupDropId: payload.groupDropId,
             groupReadToken: payload.groupReadToken,
             sharedKeyBase64: payload.sharedKey,
-            members: [],
+            members: dedupedMembers,
             createdAt: Date.now(),
             isAdmin: false
         };
         state.groups.push(group);
-        if (state.ws && state.confirmed) {
-            subscribeDropOnSocket(state.ws, group.groupDropId, group.groupReadToken);
-            pollPending(state.gen, group.groupDropId, group.groupReadToken);
-        }
         log(`[GROUP] Joined "${group.name}".`, 'success');
         selectChat('group', group.id);
     }
@@ -2153,9 +2176,13 @@ export function startApp(env) {
             isAdmin: true
         };
         state.groups.push(group);
-        if (state.ws && state.confirmed) {
-            subscribeDropOnSocket(state.ws, group.groupDropId, group.groupReadToken);
-        }
+        const selfMember = state.identity ? [{
+            dropId: state.identity.dropId,
+            alias: state.userAlias || `Peer ${(state.identity.fingerprint || '').slice(0, 6)}`,
+            publicKeyArmored: state.identity.publicKeyArmored,
+            fingerprint: state.identity.fingerprint
+        }] : [];
+        const fullRoster = [...selfMember, ...group.members];
         for (const m of members) {
             const inviteBytes = core.buildGroupInvite({
                 groupId: group.id,
@@ -2163,6 +2190,7 @@ export function startApp(env) {
                 groupDropId: group.groupDropId,
                 groupReadToken: group.groupReadToken,
                 sharedKey: group.sharedKeyBase64,
+                members: fullRoster.filter((entry) => entry.dropId !== m.dropId),
                 senderAlias: state.userAlias,
                 to: m.dropId,
                 seq: nextOutgoingSeq(m.dropId)

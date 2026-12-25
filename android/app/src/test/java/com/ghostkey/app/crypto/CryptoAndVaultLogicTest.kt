@@ -104,4 +104,34 @@ class CryptoAndVaultLogicTest {
             // expected AEAD tag verification failure
         }
     }
+
+    @Test
+    fun pgpEngine_derivePairwiseSecretIsSymmetricAndNonTrivial() {
+        val alice = StandalonePgpEngine.generateKeyPair("Alice")
+        val bob = StandalonePgpEngine.generateKeyPair("Bob")
+        val carol = StandalonePgpEngine.generateKeyPair("Carol")
+
+        val ab = StandalonePgpEngine.derivePairwiseSecret(alice.privateKeyArmored, bob.publicKeyArmored)
+        val ba = StandalonePgpEngine.derivePairwiseSecret(bob.privateKeyArmored, alice.publicKeyArmored)
+        val ac = StandalonePgpEngine.derivePairwiseSecret(alice.privateKeyArmored, carol.publicKeyArmored)
+
+        assertNotNull(ab)
+        assertNotNull(ba)
+        assertNotNull(ac)
+        assertEquals(32, ab!!.size)
+        assertFalse(ab.all { it == 0.toByte() })
+        assertArrayEquals("Pairwise ECDH secret must match on both sides", ab, ba)
+        assertFalse("Distinct peers must yield distinct secrets", ab.contentEquals(ac))
+    }
+
+    @Test
+    fun pgpEngine_challengeSignAndVerifyMatchesExpectedPeer() {
+        val alice = StandalonePgpEngine.generateKeyPair("Alice")
+        val bob = StandalonePgpEngine.generateKeyPair("Bob")
+
+        val proof = StandalonePgpEngine.signChallenge("lan-challenge-42", alice.privateKeyArmored)
+        assertTrue(StandalonePgpEngine.verifyChallenge("lan-challenge-42", proof, alice.publicKeyArmored))
+        assertFalse(StandalonePgpEngine.verifyChallenge("wrong-challenge", proof, alice.publicKeyArmored))
+        assertFalse(StandalonePgpEngine.verifyChallenge("lan-challenge-42", proof, bob.publicKeyArmored))
+    }
 }

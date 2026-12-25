@@ -214,6 +214,41 @@ test('PBKDF2 fallback matches Node crypto and .gkbackup round-trips', async () =
         groups: [{ id: 'g1', name: 'Ops', groupDropId: gDrop, groupReadToken: gToken, sharedKeyBase64: grpKey, members: [] }]
     }, 'strong-pass-123');
 
+    // Export produces v2 format with 600,000 PBKDF2 iterations and requires >= 12 characters
+    await assert.rejects(core.exportEncryptedBackup({ identity: id }, 'short123456'));
+    const wrapper = JSON.parse(backupStr);
+    assert.equal(wrapper.v, 2);
+    assert.equal(wrapper.kdf, 'pbkdf2-sha256');
+    assert.equal(wrapper.iter, 600000);
+
+    // Downgraded v2 iteration count must be rejected
+    await assert.rejects(
+        core.importEncryptedBackup(JSON.stringify({ ...wrapper, iter: 100000 }), 'strong-pass-123')
+    );
+
+    // Legacy v1 backups (100,000 iterations, ghostkey-backup-v1 AAD) still open cleanly
+    const v1Salt = new Uint8Array(randomBytes(16));
+    const v1Iv = new Uint8Array(randomBytes(12));
+    const v1Key = new Uint8Array(pbkdf2Sync(Buffer.from('legacy-pw'), v1Salt, 100000, 32, 'sha256'));
+    const v1Payload = utf8.encode(JSON.stringify({
+        publicKeyArmored: id.publicKeyArmored,
+        privateKeyArmored: id.privateKeyArmored,
+        fingerprint: id.fingerprint,
+        dropId: id.dropId,
+        readToken: id.readToken,
+        contacts: [],
+        groups: []
+    }));
+    const v1Ct = core.aes256GcmEncryptFallback(v1Key, v1Iv, v1Payload, utf8.encode('ghostkey-backup-v1'));
+    const v1Backup = JSON.stringify({
+        v: 1,
+        salt: Buffer.from(v1Salt).toString('base64'),
+        iv: Buffer.from(v1Iv).toString('base64'),
+        ct: Buffer.from(v1Ct).toString('base64')
+    });
+    const v1Restored = await core.importEncryptedBackup(v1Backup, 'legacy-pw');
+    assert.equal(v1Restored.identity.dropId, id.dropId);
+
     const restored = await core.importEncryptedBackup(backupStr, 'strong-pass-123');
     assert.equal(restored.identity.dropId, id.dropId);
     assert.equal(restored.identity.readToken, id.readToken);
@@ -246,11 +281,19 @@ test('group AES-256-GCM messages, invites, Contact Card JSON, replyTo & intro ro
         groupDropId: gDrop,
         groupReadToken: gToken,
         sharedKey: grpKey,
+        members: [{
+            dropId: alice.dropId,
+            alias: 'Alice',
+            fingerprint: alice.fingerprint,
+            publicKeyArmored: alice.publicKeyArmored
+        }],
         senderAlias: 'Alice'
     });
     const parsedInvite = await core.parseWireAsync(inviteBytes);
     assert.equal(parsedInvite.type, 'group_invite');
     assert.equal(parsedInvite.groupName, 'Alpha');
+    assert.equal(parsedInvite.members.length, 1);
+    assert.equal(parsedInvite.members[0].dropId, alice.dropId);
 
     const badInvite = core.buildGroupInvite({
         groupId: 'grp-1',

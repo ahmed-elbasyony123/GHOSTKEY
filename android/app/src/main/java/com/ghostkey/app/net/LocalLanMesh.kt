@@ -25,19 +25,31 @@ import java.util.concurrent.ConcurrentHashMap
  * Zero cloud dependency, zero internet required.
  */
 class LocalLanMesh(
-    private val context: Context,
+    private val context: Context?,
     private val onDirectMessageReceived: (senderDropId: String, ciphertext: String) -> Unit,
-    private val proofVerifier: ((claimedDropId: String, challenge: String, proof: String) -> Boolean)? = null,
-    private val proofSigner: ((challenge: String) -> String?)? = null
+    @Volatile private var proofVerifier: ((claimedDropId: String, challenge: String, proof: String) -> Boolean)? = null,
+    @Volatile private var proofSigner: ((challenge: String) -> String?)? = null,
+    private val listenPort: Int = DEFAULT_MESH_PORT
 ) {
     companion object {
         private const val TAG = "LocalLanMesh"
         const val DEFAULT_MESH_PORT = 8766
         private const val BEACON_INTERVAL_MS = 10_000L
         private const val PEER_EXPIRY_MS = 60_000L
+        private const val MAX_DIRECT_MSGS_PER_MIN = 60
         // 4 MB line limit to allow encrypted attachments while strictly preventing DoS / OOM
         private const val MAX_LINE_LENGTH = 4 * 1024 * 1024
     }
+
+    fun setIdentityAuth(
+        signer: ((challenge: String) -> String?)?,
+        verifier: ((claimedDropId: String, challenge: String, proof: String) -> Boolean)?
+    ) {
+        proofSigner = signer
+        proofVerifier = verifier
+    }
+
+    private data class RateCounter(var winStartMs: Long, var count: Int)
 
     data class LanPeer(
         val dropId: String,
@@ -62,7 +74,29 @@ class LocalLanMesh(
     private val discoveredPeers = ConcurrentHashMap<String, LanPeer>()
     // Rate-limit mutual identity exchange to once every 30s per host
     private val lastExchangeAttempt = ConcurrentHashMap<String, Long>()
+    private val directMsgRates = ConcurrentHashMap<String, RateCounter>()
     private val connectionPermits = Semaphore(8)
+
+    internal fun boundTcpPort(): Int = tcpServerSocket?.localPort ?: 0
+
+    internal fun isDirectMsgAllowed(ipHost: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (directMsgRates.size > 256) {
+            directMsgRates.entries.removeIf { nowMs - it.value.winStartMs > 120_000L }
+        }
+        val counter = directMsgRates.compute(ipHost) { _, existing ->
+            if (existing == null || nowMs - existing.winStartMs >= 60_000L) {
+                RateCounter(nowMs, 1)
+            } else {
+                existing.count++
+                existing
+            }
+        }
+        return (counter?.count ?: Int.MAX_VALUE) <= MAX_DIRECT_MSGS_PER_MIN
+    }
+
+    internal fun registerVerifiedPeerForTest(peer: LanPeer) {
+        discoveredPeers[peer.dropId] = peer
+    }
 
     val activePeersCount: Int
         get() {
@@ -122,6 +156,7 @@ class LocalLanMesh(
         releaseMulticastLock()
         discoveredPeers.clear()
         lastExchangeAttempt.clear()
+        directMsgRates.clear()
 
         // Cancel job and clear scope references so start() can initialize fresh
         meshJob?.cancel()
@@ -166,7 +201,7 @@ class LocalLanMesh(
         return@withContext try {
             requestTcpLine(peer.ipAddress, peer.port, envelope.toString(), maxReplyChars = 1024) == "ACK"
         } catch (e: Exception) {
-            Log.w(TAG, "Failed direct delivery to ${peer.ipAddress}: ${e.message}")
+            runCatching { Log.w(TAG, "Failed direct delivery to ${peer.ipAddress}: ${e.message}") }
             false
         }
     }
@@ -185,10 +220,10 @@ class LocalLanMesh(
     private fun startTcpServer(serviceScope: CoroutineScope) {
         serviceScope.launch {
             try {
-                tcpServerSocket = ServerSocket(DEFAULT_MESH_PORT).apply {
+                tcpServerSocket = ServerSocket(listenPort).apply {
                     reuseAddress = true
                 }
-                Log.i(TAG, "LAN Direct TCP listener started on port $DEFAULT_MESH_PORT")
+                runCatching { Log.i(TAG, "LAN Direct TCP listener started on port ${tcpServerSocket?.localPort ?: listenPort}") }
 
                 while (isRunning && tcpServerSocket != null && !tcpServerSocket!!.isClosed) {
                     try {
@@ -199,7 +234,7 @@ class LocalLanMesh(
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error starting TCP mesh server: ${e.message}")
+                runCatching { Log.e(TAG, "Error starting TCP mesh server: ${e.message}") }
             }
         }
     }
@@ -221,13 +256,16 @@ class LocalLanMesh(
                         val json = JSONObject(line)
                         when (json.optString("type")) {
                             "direct_mesh" -> {
-                                val senderDrop = json.optString("senderDropId", "")
                                 val ciphertext = json.optString("ciphertext")
-
-                                if (ciphertext.isNotBlank()) {
+                                pruneExpiredPeers()
+                                val verifiedPeer = discoveredPeers.values.firstOrNull {
+                                    it.verified && it.ipAddress == s.inetAddress
+                                }
+                                val hostKey = s.inetAddress?.hostAddress.orEmpty()
+                                if (verifiedPeer != null && ciphertext.isNotBlank() && isDirectMsgAllowed(hostKey)) {
                                     writer.println("ACK")
-                                    withContext(Dispatchers.Main) {
-                                        onDirectMessageReceived(senderDrop, ciphertext)
+                                    runCatching {
+                                        onDirectMessageReceived(verifiedPeer.dropId, ciphertext)
                                     }
                                     return@launch
                                 }
@@ -270,7 +308,7 @@ class LocalLanMesh(
                     writer.println("REJECT")
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Error handling direct LAN connection: ${e.message}")
+                runCatching { Log.w(TAG, "Error handling direct LAN connection: ${e.message}") }
             } finally {
                 connectionPermits.release()
             }
@@ -312,7 +350,7 @@ class LocalLanMesh(
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error in UDP LAN listener: ${e.message}")
+                runCatching { Log.e(TAG, "Error in UDP LAN listener: ${e.message}") }
             }
         }
     }
@@ -363,12 +401,12 @@ class LocalLanMesh(
                                 lastSeen = System.currentTimeMillis(),
                                 verified = true
                             )
-                            Log.d(TAG, "Discovered verified LAN peer at $address:$peerPort")
+                            runCatching { Log.d(TAG, "Discovered verified LAN peer at $address:$peerPort") }
                         }
                     }
                 }
             } catch (e: Exception) {
-                Log.d(TAG, "Identity exchange with $address:$port failed: ${e.message}")
+                runCatching { Log.d(TAG, "Identity exchange with $address:$port failed: ${e.message}") }
             }
         }
     }
@@ -394,7 +432,7 @@ class LocalLanMesh(
                         }
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Error sending LAN beacon: ${e.message}")
+                    runCatching { Log.w(TAG, "Error sending LAN beacon: ${e.message}") }
                 }
                 delay(BEACON_INTERVAL_MS)
             }
@@ -430,9 +468,10 @@ class LocalLanMesh(
     }
 
     private fun acquireMulticastLock() {
+        val ctx = context ?: return
         try {
             if (multicastLock == null) {
-                val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
                 multicastLock = wifi?.createMulticastLock("ghostkey_lan_mesh")?.apply {
                     setReferenceCounted(false)
                 }

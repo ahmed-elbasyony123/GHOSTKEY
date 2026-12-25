@@ -1,11 +1,11 @@
 {
   "protocol": 2,
-  "buildSha256": "f95a0822b8c35063380cc0171923c250a63dbaff7c8a0ee66d91d92c8a3f8d44",
+  "buildSha256": "2dbe4c1bb44f2d1dc26d546795ef5c6902c010eb44197f8f414a52c062e8c43a",
   "serverFiles": {
     "lib/buildInfo.js": "64e55b28fe7e7b271168d6c4b4b09599d908ec9cc90f6d84de27651b1142fe35",
-    "lib/config.js": "4acef088b5101bfc590ca4f8c74bd9ccdb49e4834862d81e592d0cc66d3e42aa",
-    "lib/httpRoutes.js": "91ea68767f6b0fff3921ba3dd05e4a7dc20b6e5cc06cf56d1b4f33a8b3e63807",
-    "lib/mailboxStore.js": "42625d6800b311862d2768f2fc81af2a377c53972454bed91a4bf66045658a79",
+    "lib/config.js": "8898b21a83a2a9b2cdf93dab96ed5ea64fa6bb98a3a2311816b1dde4f1be4e53",
+    "lib/httpRoutes.js": "47bbbcc329c0b2a5d3292747627bdea4cf07a65a8cf465d2557a45182b386c55",
+    "lib/mailboxStore.js": "0812cca2523bc9c595b540b2f2e1ffd447e6e4a172a04c460dc9f90c8f03de81",
     "lib/terminalQr.js": "646bc1488fdd57e1b91f1550d8bd84d4ca62aee6558c4677ef551385787d3472",
     "lib/wsHub.js": "4cca97fb44a83c4a25030121d91c9a1cbd16305443cc2dbffdfaf39cd3576a8b",
     "package.json": "5d82ae20030599b2401bcf54624036ce25854f0cad5c72f73cad8365571d13b8",
@@ -13,9 +13,9 @@
   },
   "webFiles": {
     "app.css": "86f6639f02369b59996d02959bcce429621ca432ac237694b409f30ebe070aee",
-    "app.js": "f81310d580155eb6cff5d34234a8b7f58e5721f6e1912eb043d09de71a2e3d7b",
-    "ghostkey-core.mjs": "55be0b9d004422ed93d46267b4c848d803d6992152240fe3eb7b24b85efd7cb7",
-    "ghostkey-i18n.mjs": "10486a3a7a06fbb437fc3aa062e4c4d1a6c146fbe2826096f8c4cb99250fa4fc",
+    "app.js": "555d7439912e99b1114a54cecd83f10feb4374aced8b03b21c55d70dbf6490e6",
+    "ghostkey-core.mjs": "7f1528246ccfab417fde08edccc9a9c15db14e3e89e7dd458163c2d7067e1e5a",
+    "ghostkey-i18n.mjs": "1fd72efd47d29e6dd07dce2c30d1af82d6469a22ce98429415b6b604f2704adc",
     "ghostkey-ui.mjs": "32105bc2386f112f69ce23870fef2f9a2d6c3b7915a5bd1c69946aa499220fab",
     "index.html": "3b455bb36fb4c5dd64a8b606066b27736c2c24a89e0d13eaaeb8ed24b195f0fb",
     "openpgp.min.js": "e19bf4f04f34f24caded3ff3f3643099538b2674a0a94221e2faca75ac3e4aa1"
