@@ -4,7 +4,7 @@ import React from "react";
 import { Check, Minus, ShieldCheck, X } from "lucide-react";
 import { useSite } from "@/components/providers/SiteProvider";
 
-type CellState = "yes" | "partial" | "no";
+type CellState = "yes" | "partial" | "no" | "na";
 
 interface CompareRow {
   labelAr: string;
@@ -20,7 +20,7 @@ const ROWS: CompareRow[] = [
     labelAr: "ما زال مُطوَّرًا",
     labelEn: "Still Maintained",
     ghostkey: { state: "yes" },
-    briar: { state: "no", noteAr: "وضع صيانة", noteEn: "Maint. mode" },
+    briar: { state: "no", noteAr: "وضع صيانة منذ يوليو 2026؛ إصدار 1.5.24 في أكتوبر 2026", noteEn: "Maintenance since Jul 2026; 1.5.24 Oct 2026" },
     signal: { state: "yes" },
     telegram: { state: "yes" },
   },
@@ -41,10 +41,10 @@ const ROWS: CompareRow[] = [
     telegram: { state: "no", noteAr: "رقم مطلوب", noteEn: "Phone req." },
   },
   {
-    labelAr: "مرفقات مع إزالة البيانات الوصفية",
-    labelEn: "Attachments, Metadata Stripped",
-    ghostkey: { state: "yes", noteAr: "حتى 15 MB", noteEn: "Up to 15 MB" },
-    briar: { state: "no", noteAr: "لا يوجد", noteEn: "None" },
+    labelAr: "إرسال مرفقات (حتى 15 MB)",
+    labelEn: "Send Attachments (Up to 15 MB)",
+    ghostkey: { state: "yes", noteAr: "حتى 15 MB مع إزالة البيانات الوصفية", noteEn: "Up to 15 MB, metadata stripped" },
+    briar: { state: "partial", noteAr: "صور فقط (مضغوطة)", noteEn: "Images only (compressed)" },
     signal: { state: "yes" },
     telegram: { state: "yes" },
   },
@@ -64,7 +64,7 @@ const ROWS: CompareRow[] = [
       noteAr: "لا محتوى ولا هوية ولا IP",
       noteEn: "No content, ID or IP",
     },
-    briar: { state: "partial", noteAr: "نفس الفئة عبر Tor", noteEn: "Same class, Tor" },
+    briar: { state: "na", noteAr: "لا يوجد ريلاي", noteEn: "No relay" },
     signal: { state: "no", noteAr: "رقم الهاتف والشبكة", noteEn: "Phone + graph" },
     telegram: { state: "no", noteAr: "سحابي كامل", noteEn: "Full cloud" },
   },
@@ -96,7 +96,7 @@ const ROWS: CompareRow[] = [
     labelAr: "المصدر مفتوح للعميل والخادم",
     labelEn: "Open Source Client and Server",
     ghostkey: { state: "yes", noteAr: "MIT", noteEn: "MIT" },
-    briar: { state: "yes", noteAr: "GPLv3", noteEn: "GPLv3" },
+    briar: { state: "na", noteAr: "لا خادم؛ العميل GPLv3", noteEn: "No server; client GPLv3" },
     signal: { state: "yes" },
     telegram: { state: "partial", noteAr: "العميل فقط", noteEn: "Client only" },
   },
@@ -154,6 +154,14 @@ function StatusBadge({
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-warn/15 text-warn">
         <Minus className="w-3 h-3 shrink-0" />
+        {note && <span>{note}</span>}
+      </span>
+    );
+  }
+  if (cell.state === "na") {
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] text-muted/70 bg-muted/10">
+        <Minus className="w-3 h-3 shrink-0 opacity-60" />
         {note && <span>{note}</span>}
       </span>
     );
