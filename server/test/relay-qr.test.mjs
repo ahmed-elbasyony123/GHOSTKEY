@@ -365,8 +365,10 @@ async function runServerWithEnv(env) {
     for (let i = 0; i < 100 && !out.includes('listening'); i++) {
         await new Promise((r) => setTimeout(r, 50));
     }
-    // Give stdout a brief moment to flush remaining startup lines
-    await new Promise((r) => setTimeout(r, 50));
+    // Wait briefly for optional QR startup output to finish flushing
+    for (let i = 0; i < 40 && !/[▀▄█]{10,}/.test(out); i++) {
+        await new Promise((r) => setTimeout(r, 50));
+    }
     await new Promise((r) => {
         proc.on('exit', r);
         proc.kill();

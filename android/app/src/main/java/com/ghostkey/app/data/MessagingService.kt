@@ -77,6 +77,7 @@ internal class MessagingService(
         const val MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
         const val MAX_OUTBOX_BYTES = 32 * 1024 * 1024L
         private const val MAX_SEEN_IDS = 2000
+        private const val MAX_CONTACT_REQUEST_NONCES = 512
         private const val MAX_PERSISTED_SEEN_HASHES = ReplayStateCodec.DEFAULT_MAX_SEEN_ENTRIES
         private const val MAX_SENT_CIPHERTEXT_HASHES = 1000
         private const val MAX_OUTBOX_SIZE = 128
@@ -196,6 +197,7 @@ internal class MessagingService(
     private val outboxFlushMutex = Mutex()
     @Volatile private var outboxGeneration = 0L
     private val seenNonces = Collections.synchronizedSet(LinkedHashSet<String>())
+    private val seenContactRequestNonces = Collections.synchronizedSet(LinkedHashSet<String>())
     private val persistedSeenHashes = LinkedHashMap<String, Long>()
     private val persistedSeqHashes = LinkedHashMap<String, Long>()
     private val antiReplayTracker = AntiReplayTracker(maxSeenIdsPerScope = 4096)
@@ -443,6 +445,7 @@ internal class MessagingService(
         groups: List<GroupChat>,
         allowUnverifiedMessages: Boolean,
         fromRelay: Boolean,
+        allowContactRequests: Boolean = true,
         onGroupInviteReceived: (GroupChat) -> Unit = {},
         onProfileUpdated: (senderDropId: String, alias: String?, avatarBase64: String?, avatarHash: String?) -> Unit = { _, _, _, _ -> },
         onGroupControlReceived: (MessageContent.GroupControl, senderDropId: String?) -> Unit = { _, _ -> },
@@ -508,39 +511,22 @@ internal class MessagingService(
                 return@withContext null
             }
 
-            if (env.sigStatus == SignatureStatus.INVALID_SIGNATURE) {
-                if (wire?.isIntroduction == true && !wire.introDropId.isNullOrBlank()) {
-                    val existingIntro = contacts.find { it.dropId == wire.introDropId }
-                    val introParsed = wire.introArmoredKey?.let {
-                        runCatching { StandalonePgpEngine.parsePeerKey(it) }.getOrNull()
-                    }
-                    if (existingIntro != null && introParsed != null &&
-                        !existingIntro.fingerprint.equals(introParsed.fingerprint, ignoreCase = true)
-                    ) {
-                        onKeyChangedDetected(existingIntro.dropId)
-                    }
-                } else if (!wire?.replyTo.isNullOrBlank()) {
-                    val refTarget = _messages.value.firstOrNull {
-                        it.wireMsgId != null && it.wireMsgId == wire?.replyTo
-                    }
-                    val pinned = refTarget?.let { target ->
-                        contacts.find { !it.isSelfChat && !target.isGroup && it.dropId == target.chatId }
-                    }
-                    if (pinned != null) onKeyChangedDetected(pinned.dropId)
-                }
-            }
-
             val wireNonce = wire?.nonce
             val nonceHash = wireNonce?.let { ReplayStateCodec.hashNonce(it) }
-            val nonceAlreadySeen = (wireNonce != null && synchronized(seenNonces) { seenNonces.contains(wireNonce) }) ||
-                (nonceHash != null && isPersistedSeen(nonceHash, nowMs))
-            if (nonceAlreadySeen) {
-                ackRecord(msg.id, dropId, fromRelay)
-                _messages.update { list -> list.filterNot { it.id == msg.id } }
-                return@withContext null
-            }
 
             if (wire != null && wire.isContactRequest) {
+                if (!allowContactRequests) {
+                    _messages.update { list -> list.filterNot { it.id == msg.id } }
+                    ackRecord(msg.id, dropId, fromRelay)
+                    return@withContext null
+                }
+                val reqNonceAlreadySeen = wireNonce != null &&
+                    synchronized(seenContactRequestNonces) { seenContactRequestNonces.contains(wireNonce) }
+                if (reqNonceAlreadySeen) {
+                    _messages.update { list -> list.filterNot { it.id == msg.id } }
+                    ackRecord(msg.id, dropId, fromRelay)
+                    return@withContext null
+                }
                 val rawKey = wire.requestPublicKeyArmored
                 val embedded = rawKey?.let { runCatching { StandalonePgpEngine.parsePeerKey(it) }.getOrNull() }
                 val sigVerified = if (embedded != null &&
@@ -566,10 +552,7 @@ internal class MessagingService(
                         val reqScope = "req:$embeddedDropId"
                         val reqMsgId = wire.msgId ?: wire.nonce
                             ?: "ct:${GhostKeyUtils.sha256Hex(msg.ciphertext).take(32)}"
-                        val reqMsgHash = ReplayStateCodec.hashMsgId(reqScope, reqMsgId)
-                        if (!isPersistedSeen(reqMsgHash, nowMs) &&
-                            !contactRequestReplayTracker.hasSeen(reqScope, reqMsgId)
-                        ) {
+                        if (!contactRequestReplayTracker.hasSeen(reqScope, reqMsgId)) {
                             val reqReplay = contactRequestReplayTracker.record(
                                 scope = reqScope,
                                 senderId = embeddedDropId,
@@ -577,14 +560,7 @@ internal class MessagingService(
                                 seq = wire.seq
                             )
                             if (reqReplay.accepted) {
-                                addBoundedUnique(seenNonces, MAX_SEEN_IDS, wireNonce)
-                                recordPersistedReplay(
-                                    nonceHash = nonceHash,
-                                    msgIdHash = reqMsgHash,
-                                    seqKeyHash = ReplayStateCodec.hashSeqKey(reqScope, embeddedDropId),
-                                    seq = wire.seq,
-                                    nowMs = nowMs
-                                )
+                                addBoundedUnique(seenContactRequestNonces, MAX_CONTACT_REQUEST_NONCES, wireNonce)
                                 onContactRequestReceived(
                                     ContactRequest(
                                         dropId = embeddedDropId,
@@ -601,6 +577,14 @@ internal class MessagingService(
                 }
                 _messages.update { list -> list.filterNot { it.id == msg.id } }
                 ackRecord(msg.id, dropId, fromRelay)
+                return@withContext null
+            }
+
+            val nonceAlreadySeen = (wireNonce != null && synchronized(seenNonces) { seenNonces.contains(wireNonce) }) ||
+                (nonceHash != null && isPersistedSeen(nonceHash, nowMs))
+            if (nonceAlreadySeen) {
+                ackRecord(msg.id, dropId, fromRelay)
+                _messages.update { list -> list.filterNot { it.id == msg.id } }
                 return@withContext null
             }
 

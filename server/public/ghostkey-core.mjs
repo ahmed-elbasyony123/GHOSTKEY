@@ -1102,7 +1102,8 @@ export function createCore(openpgp, options = {}) {
                 const groupDropId = optSafeString(obj, 'groupDropId')?.toLowerCase();
                 const groupReadToken = optSafeString(obj, 'groupReadToken')?.toLowerCase();
                 const sharedKey = optSafeString(obj, 'sharedKey');
-                if (!groupDropId || !groupReadToken || !sharedKey ||
+                if (!groupId || groupId.length > 128 || isValidHex32(groupId) ||
+                    !groupDropId || !groupReadToken || !sharedKey ||
                     !isValidHex32(groupDropId) || !isValidHex32(groupReadToken) ||
                     !isValidAes256Key(sharedKey)) {
                     return null;

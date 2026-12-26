@@ -138,9 +138,7 @@ internal class IdentityRepository(context: Context) {
         appPin: String? = null,
         clearPinSlot: Boolean = false,
         enableDeviceAuth: Boolean = false
-    ) {
-        secureStore.configureLockSlots(lockEnabled, appPin, clearPinSlot, enableDeviceAuth)
-    }
+    ): Boolean = secureStore.configureLockSlots(lockEnabled, appPin, clearPinSlot, enableDeviceAuth)
 
     fun lockVaultSession() {
         secureStore.lockSession()

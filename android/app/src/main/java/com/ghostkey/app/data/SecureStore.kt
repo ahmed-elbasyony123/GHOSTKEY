@@ -263,7 +263,7 @@ class SecureStore(private val context: Context) {
                 }
                 FORMAT_VERSION -> {
                     val legacy = loadLegacyV1(data)
-                    val dek = activeDek ?: IdentityVaultCodec.generateDek()
+                    val dek = IdentityVaultCodec.generateDek()
                     activeDek?.fill(0)
                     activeDek = dek
                     activeLockEnabled = true
@@ -342,20 +342,20 @@ class SecureStore(private val context: Context) {
         appPin: String? = null,
         clearPinSlot: Boolean = false,
         enableDeviceAuth: Boolean = false
-    ) {
+    ): Boolean {
         if (!lockEnabled) {
             if (activeDek == null) activeDek = IdentityVaultCodec.generateDek()
             activeLockEnabled = false
             cachedPinSlot = null
             cachedAuthSlot = null
-            return
+            return true
         }
         val dek = activeDek ?: run {
             if (clearPinSlot || !appPin.isNullOrBlank()) {
                 IdentityVaultCodec.generateDek().also { activeDek = it }
             } else {
                 // Locked without active DEK: do not replace DEK and desynchronize existing slots.
-                return
+                return cachedPinSlot != null || cachedAuthSlot != null
             }
         }
         if (clearPinSlot) {
@@ -375,6 +375,7 @@ class SecureStore(private val context: Context) {
             cachedAuthSlot = null
         }
         activeLockEnabled = cachedPinSlot != null || cachedAuthSlot != null
+        return activeLockEnabled
     }
 
     @Synchronized

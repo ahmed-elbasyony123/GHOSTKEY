@@ -7,7 +7,7 @@ function createWsHub(server, store) {
     const wss = new WebSocketServer({
         server,
         path: '/api/v2/live',
-        maxPayload: cfg.WS_MAX_PAYLOAD,
+        maxPayload: Math.min(cfg.WS_MAX_PAYLOAD, 256 * 1024),
         verifyClient: (info, callback) => {
             if (wss.clients.size >= cfg.MAX_WS_CLIENTS) {
                 return callback(false, 503, 'Relay at capacity');

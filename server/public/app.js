@@ -2057,26 +2057,51 @@ export function startApp(env) {
     // ------------------------------------------------------------------ groups & introductions
 
     async function joinGroupFromInvite(payload) {
-        if (state.groups.some((g) => g.groupDropId === payload.groupDropId)) return;
-        const myDrop = state.identity?.dropId;
+        const myDrop = state.identity?.dropId?.toLowerCase();
+        const candidateId = payload.groupId || core.randomHex16();
+        if (!candidateId || candidateId.length > 128 || core.isValidHex32(candidateId)) {
+            log('[GROUP] Rejected group invite with invalid groupId.', 'warn');
+            return;
+        }
+        if (candidateId.toLowerCase() === myDrop ||
+            state.contacts.some((c) => c.dropId.toLowerCase() === candidateId.toLowerCase())) {
+            log('[GROUP] Rejected group invite colliding with direct contact ID.', 'warn');
+            return;
+        }
+        if (state.groups.some((g) => g.id === candidateId || g.groupDropId === payload.groupDropId)) return;
         const invitedMembers = Array.isArray(payload.members)
-            ? payload.members.filter((m) => m && m.dropId && m.dropId !== myDrop && m.publicKeyArmored)
+            ? payload.members.slice(0, 64).filter((m) => m && m.dropId && m.dropId.toLowerCase() !== myDrop && m.publicKeyArmored)
             : [];
         const dedupedMembers = [];
         const seenDrops = new Set();
         for (const m of invitedMembers) {
-            if (!seenDrops.has(m.dropId)) {
-                seenDrops.add(m.dropId);
-                dedupedMembers.push({
-                    dropId: m.dropId,
-                    alias: m.alias || 'Member',
-                    publicKeyArmored: m.publicKeyArmored,
-                    fingerprint: m.fingerprint || ''
-                });
+            const normDrop = String(m.dropId).trim().toLowerCase();
+            if (seenDrops.has(normDrop)) continue;
+            let parsed;
+            try {
+                parsed = await core.parsePeerKey(m.publicKeyArmored);
+            } catch (_) {
+                continue;
             }
+            if (!parsed || !parsed.dropId || parsed.dropId.toLowerCase() !== normDrop) continue;
+            const claimedFp = String(m.fingerprint || '').replace(/\s+/g, '').toUpperCase();
+            const parsedFp = String(parsed.fingerprint || '').replace(/\s+/g, '').toUpperCase();
+            if (claimedFp && claimedFp !== parsedFp) continue;
+            const existingContact = state.contacts.find((c) => c.dropId.toLowerCase() === normDrop);
+            if (existingContact && existingContact.fingerprint.replace(/\s+/g, '').toUpperCase() !== parsedFp) {
+                log(`[GROUP] Skipped member ${normDrop.slice(0, 8)} due to contact fingerprint mismatch.`, 'warn');
+                continue;
+            }
+            seenDrops.add(normDrop);
+            dedupedMembers.push({
+                dropId: parsed.dropId,
+                alias: m.alias || parsed.alias || 'Member',
+                publicKeyArmored: parsed.publicKeyArmored,
+                fingerprint: parsed.fingerprint
+            });
         }
         const group = {
-            id: payload.groupId || core.randomHex16(),
+            id: candidateId,
             name: payload.groupName || 'Encrypted Group',
             groupDropId: payload.groupDropId,
             groupReadToken: payload.groupReadToken,

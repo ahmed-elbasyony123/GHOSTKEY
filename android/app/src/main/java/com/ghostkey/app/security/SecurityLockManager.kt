@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
+import android.os.SystemClock
 import com.ghostkey.app.data.IdentityRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -43,7 +44,7 @@ internal class SecurityLockManager(
     constructor(
         context: Context,
         identityRepo: IdentityRepository,
-        nowMs: () -> Long = System::currentTimeMillis,
+        nowMs: () -> Long = { SystemClock.elapsedRealtime() },
         lockoutStore: PinLockoutStore? = null,
         isEphemeralMode: () -> Boolean = { false }
     ) : this(
@@ -63,7 +64,7 @@ internal class SecurityLockManager(
     var pinSaltHex: String? = null
 
     companion object {
-        private const val MAX_SILENT_PEEK_ATTEMPTS = 12
+        private const val MAX_SILENT_PEEK_ATTEMPTS = 4
         private const val MAX_LOCKOUT_MS = 300_000L
     }
 
@@ -81,11 +82,12 @@ internal class SecurityLockManager(
 
     val hasAppPin: Boolean get() = !appPinHash.isNullOrBlank()
     val hasDuressPin: Boolean get() = !duressPinHash.isNullOrBlank()
-    val isLockedOut: Boolean get() {
+    val isLockedOut: Boolean @Synchronized get() {
         enforceClockRollbackGuard(nowMs())
         return nowMs() < lockedOutUntilMs
     }
 
+    @Synchronized
     fun reloadLockoutState() {
         val loaded = lockoutStore?.load() ?: return
         failedPinAttempts = loaded.failedPinAttempts.coerceAtLeast(0)
@@ -116,6 +118,7 @@ internal class SecurityLockManager(
         }
     }
 
+    @Synchronized
     fun remainingLockoutSeconds(): Long {
         val now = nowMs()
         enforceClockRollbackGuard(now)
@@ -123,16 +126,25 @@ internal class SecurityLockManager(
         return if (rem <= 0L) 0L else (rem + 999L) / 1000L
     }
 
+    @Synchronized
     fun loadFromPrefs(prefsAppPin: String?, prefsDuressPin: String?, prefsSalt: String?) {
         appPinHash = prefsAppPin
         duressPinHash = prefsDuressPin
         pinSaltHex = prefsSalt
     }
 
+    @Synchronized
     fun mergeFromStoredIdentity(storedAppPin: String?, storedDuressPin: String?, storedSalt: String?) {
         if (!storedSalt.isNullOrBlank()) pinSaltHex = storedSalt
         if (!storedAppPin.isNullOrBlank()) appPinHash = storedAppPin
         if (!storedDuressPin.isNullOrBlank()) duressPinHash = storedDuressPin
+    }
+
+    @Synchronized
+    fun replaceFromStoredIdentity(storedAppPin: String?, storedDuressPin: String?, storedSalt: String?) {
+        pinSaltHex = storedSalt?.takeIf { it.isNotBlank() }
+        appPinHash = storedAppPin?.takeIf { it.isNotBlank() }
+        duressPinHash = storedDuressPin?.takeIf { it.isNotBlank() }
     }
 
     fun configureOnboardingPins(
@@ -186,6 +198,7 @@ internal class SecurityLockManager(
         savePinsCallback(appPinHash, hash, salt, lockEnabled, ephemeralMode)
     }
 
+    @Synchronized
     fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean {
         val now = nowMs()
         enforceClockRollbackGuard(now)
