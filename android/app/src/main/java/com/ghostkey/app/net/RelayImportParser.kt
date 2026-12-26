@@ -303,9 +303,18 @@ object RelayImportParser {
 
     private fun isValidClearnetHost(host: String): Boolean {
         if (host.length > 253) return false
+        if (host.contains(':')) return false
         if (isValidIpv4(host)) {
-            val firstOctet = host.substringBefore('.').toIntOrNull() ?: return false
-            if (host == "0.0.0.0" || host == "255.255.255.255" || firstOctet == 0) return false
+            val octets = host.split('.').mapNotNull { it.toIntOrNull() }
+            if (octets.size != 4) return false
+            val (a, b, _, _) = octets
+            if (a == 0 || a == 10 || a == 127 ||
+                (a == 100 && b in 64..127) ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                a >= 224
+            ) return false
             return true
         }
         val labels = host.split('.')

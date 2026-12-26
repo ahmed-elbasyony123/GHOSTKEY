@@ -1002,7 +1002,7 @@ class TorRelayClient(
                 val httpDetail = response?.let { " HTTP ${it.code}" }.orEmpty()
                 lastConnectionError = "${t.javaClass.simpleName}$httpDetail: ${t.message ?: "unknown error"}"
                 lastFailureCategory = NetworkDiagnostics.classifyFailure(t, response?.code, lastConnectionError)
-                android.util.Log.w("GhostKey-Relay", "WebSocket failure: $lastConnectionError")
+                android.util.Log.w("GhostKey-Relay", "WebSocket failure [$lastFailureCategory]$httpDetail")
                 NetworkDiagnostics.record("Relay", "WS failed [$lastFailureCategory]: $lastConnectionError")
                 rotateActiveRelayOnFailure(targetBaseUrl)
                 emit(classifyFailure(t))

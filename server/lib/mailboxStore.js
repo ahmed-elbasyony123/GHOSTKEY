@@ -201,13 +201,13 @@ class MailboxStore {
         if (bytes > cfg.MAX_BODY_BYTES) return { ok: false, status: 413, error: 'Payload too large' };
 
         const now = Date.now();
-        let drop = this.drops.get(dropId);
-        if (drop && drop.sendTokenHash && !this._verifySendToken(drop, sendToken)) {
-            return { ok: false, status: 403, error: 'Send token required' };
-        }
         const globalRetry = this.checkSendRateLimit();
         if (globalRetry > 0) {
             return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(globalRetry) } };
+        }
+        let drop = this.drops.get(dropId);
+        if (drop && drop.sendTokenHash && !this._verifySendToken(drop, sendToken)) {
+            return { ok: false, status: 403, error: 'Send token required' };
         }
         if (!drop) {
             if (this.drops.size >= cfg.MAX_ACTIVE_DROPS || this.unclaimedCount >= cfg.MAX_UNCLAIMED_DROPS) {

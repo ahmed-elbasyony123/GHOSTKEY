@@ -94,14 +94,13 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn generate_socks_secret() -> String {
+fn generate_socks_secret() -> Result<String, std::io::Error> {
     let mut bytes = [0u8; 32];
     #[cfg(unix)]
     {
         use std::io::Read;
-        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-            let _ = f.read_exact(&mut bytes);
-        }
+        let mut f = std::fs::File::open("/dev/urandom")?;
+        f.read_exact(&mut bytes)?;
     }
     #[cfg(not(unix))]
     {
@@ -118,7 +117,7 @@ fn generate_socks_secret() -> String {
         use std::fmt::Write;
         let _ = write!(&mut hex, "{:02x}", b);
     }
-    hex
+    Ok(hex)
 }
 
 #[cfg(target_os = "android")]
@@ -516,7 +515,15 @@ pub extern "system" fn Java_com_ghostkey_app_net_ArtiTorManager_startNative(
             }
         };
 
-        let secret = generate_socks_secret();
+        let secret = match generate_socks_secret() {
+            Ok(s) => s,
+            Err(e) => {
+                let msg = format!("Failed to generate SOCKS5 secret from CSPRNG: {}", e);
+                set_last_error(msg);
+                IS_STARTING.store(false, Ordering::Relaxed);
+                return -1;
+            }
+        };
         set_socks_secret(secret.clone());
         let secret_arc = Arc::new(secret);
 

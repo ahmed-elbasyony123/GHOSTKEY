@@ -51,8 +51,13 @@ function createWsHub(server, store) {
         const snapshot = drop.queue.slice();
         for (const m of snapshot) {
             if (ws.readyState !== 1 || !ws.subs.has(dropId)) return;
+            const waitStart = Date.now();
             while (ws.bufferedAmount >= cfg.WS_BACKPRESSURE_BYTES) {
                 if (ws.readyState !== 1 || !ws.subs.has(dropId)) return;
+                if (Date.now() - waitStart > 30_000) {
+                    try { ws.close(1008, 'Slow consumer'); } catch (_) {}
+                    return;
+                }
                 await new Promise((r) => setTimeout(r, 25));
             }
             if (store.isExpired(m, Date.now())) continue;
@@ -133,7 +138,8 @@ function createWsHub(server, store) {
                         error: auth.reason === 'capacity' ? 'Relay at capacity' : auth.reason === 'rate_limited' ? 'Too many auth failures' : 'Unauthorized'
                     });
                 }
-                if (!ws.subs.has(dropId)) {
+                const alreadySubscribed = ws.subs.has(dropId);
+                if (!alreadySubscribed) {
                     ws.subs.add(dropId);
                     if (!store.activeSubscriptions.has(dropId)) store.activeSubscriptions.set(dropId, new Set());
                     store.activeSubscriptions.get(dropId).add(ws);
@@ -143,8 +149,10 @@ function createWsHub(server, store) {
                     authTimer = null;
                 }
                 wsSend(ws, { type: 'SUBSCRIBED', dropId });
-                store.purgeExpired(auth.drop, Date.now());
-                pushBacklog(ws, dropId, auth.drop).catch(() => {});
+                if (!alreadySubscribed) {
+                    store.purgeExpired(auth.drop, Date.now());
+                    pushBacklog(ws, dropId, auth.drop).catch(() => {});
+                }
                 return;
             }
 

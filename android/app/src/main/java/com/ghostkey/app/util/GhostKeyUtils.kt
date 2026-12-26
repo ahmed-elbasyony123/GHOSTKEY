@@ -58,9 +58,20 @@ internal object GhostKeyUtils {
 
     private fun isDisallowedClearnetIp(host: String): Boolean {
         if (isStrictIpv4Address(host)) {
-            val firstOctet = host.substringBefore('.').toIntOrNull() ?: return true
-            return host == "0.0.0.0" || host == "255.255.255.255" || firstOctet == 0
+            val octets = host.split('.').mapNotNull { it.toIntOrNull() }
+            if (octets.size != 4) return true
+            val (a, b, _, _) = octets
+            return a == 0 ||
+                a == 10 ||
+                a == 127 ||
+                (a == 100 && b in 64..127) ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                a >= 224
         }
+        // Reject bracketed/raw IPv6 literals for clearnet relays (loopback [::1] is handled separately)
+        if (host.contains(':')) return true
         // Reject obfuscated/non-canonical IPv4 literals (e.g., octal 0177.0.0.1 or decimal 2130706433)
         val lastLabel = host.substringAfterLast('.')
         return lastLabel.isNotEmpty() && lastLabel.all(Char::isDigit)
@@ -115,7 +126,7 @@ internal object GhostKeyUtils {
         val rawPath = parsed.rawPath.orEmpty()
         if (rawPath.split('/').any { it == ".." || it == "." }) return ""
 
-        if (isDisallowedClearnetIp(host) || host == "[::]" || host == "[0:0:0:0:0:0:0:0]") return ""
+        if (!isOnionOrLoopbackHost(host) && (isDisallowedClearnetIp(host) || host == "[::]" || host == "[0:0:0:0:0:0:0:0]")) return ""
         if (scheme != "http" && scheme != "https") return ""
         if (scheme == "http" && !isOnionOrLoopbackHost(host)) return ""
         val normalizedPath = rawPath.trimEnd('/')

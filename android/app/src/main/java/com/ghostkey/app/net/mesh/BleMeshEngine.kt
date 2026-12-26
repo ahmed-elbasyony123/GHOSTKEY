@@ -582,23 +582,25 @@ class BleMeshEngine(
             scope?.launch {
                 // Bitchat jitter before rebroadcasting to avoid BLE collisions
                 delay(Random.nextLong(8L, 26L))
-                sendPacketToAllConnected(relay)
+                sendPacketToAllConnected(relay, excludeAddr = peerAddr)
             }
         }
     }
 
-    private suspend fun sendPacketToAllConnected(packet: MeshPacket) {
+    private suspend fun sendPacketToAllConnected(packet: MeshPacket, excludeAddr: String? = null) {
         val raw = packet.encode()
         if (!outgoingFragmenter.canFragment(raw.size)) return
         val chunks = outgoingFragmenter.fragment(raw)
         writeMutex.withLock {
             for ((addr, gatt) in clientGatts) {
+                if (excludeAddr != null && addr.equals(excludeAddr, ignoreCase = true)) continue
                 val char = clientCharacteristics[addr] ?: continue
                 sendChunksWithDelay(chunks) { writeClientChunk(gatt, char, it) }
             }
             val sChar = serverCharacteristic
             if (sChar != null) {
                 for (device in serverCentrals.values) {
+                    if (excludeAddr != null && device.address?.equals(excludeAddr, ignoreCase = true) == true) continue
                     sendChunksWithDelay(chunks) { notifyServerChunk(device, sChar, it) }
                 }
             }

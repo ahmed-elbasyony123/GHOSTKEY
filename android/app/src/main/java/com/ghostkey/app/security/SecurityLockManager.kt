@@ -254,7 +254,11 @@ internal class SecurityLockManager(
             delay(45_000L)
             runCatching {
                 if (clipboard.hasPrimaryClip() && clipboard.primaryClip?.getItemAt(0)?.text?.toString() == value) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        clipboard.clearPrimaryClip()
+                    } else {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
                 }
             }
         }
@@ -263,7 +267,11 @@ internal class SecurityLockManager(
     fun clearClipboardAndSecrets() {
         runCatching {
             val clipboard = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("", ""))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                clipboard?.clearPrimaryClip()
+            } else {
+                clipboard?.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
         }
         appPinHash = null
         duressPinHash = null

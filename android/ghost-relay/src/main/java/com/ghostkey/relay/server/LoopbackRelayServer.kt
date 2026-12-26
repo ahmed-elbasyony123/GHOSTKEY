@@ -1105,6 +1105,7 @@ class LoopbackRelayServer(
 
     private fun runWebSocketFrameLoop(session: WsClientSession, input: BufferedInputStream) {
         var fragmentedOpcode = -1
+        var fragmentCount = 0
         var fragmentBuffer: ByteArrayOutputStream? = null
 
         while (running.get() && !session.isClosed()) {
@@ -1112,6 +1113,17 @@ class LoopbackRelayServer(
             if (b0 == -1) break
             val b1 = input.read()
             if (b1 == -1) break
+
+            val frameNowMs = clock()
+            if ((frameNowMs - session.msgWinStartMs) >= 60_000L) {
+                session.msgWinStartMs = frameNowMs
+                session.msgWinCount = 0
+            }
+            session.msgWinCount++
+            if (session.msgWinCount > config.wsMaxMsgsPerMin * 2) {
+                session.closeGracefully(1008, "Rate limit exceeded")
+                return
+            }
 
             val fin = (b0 and 0x80) != 0
             val rsv = b0 and 0x70
@@ -1194,6 +1206,7 @@ class LoopbackRelayServer(
                             handleWsTextMessage(session, String(payload, Charsets.UTF_8))
                         } else {
                             fragmentedOpcode = opcode
+                            fragmentCount = 1
                             fragmentBuffer = ByteArrayOutputStream(payload.size.coerceAtLeast(256)).apply {
                                 write(payload)
                             }
@@ -1203,6 +1216,10 @@ class LoopbackRelayServer(
                         val activeBuf = fragmentBuffer
                         if (fragmentedOpcode == -1 || activeBuf == null) {
                             session.closeGracefully(1002, "Unexpected continuation frame")
+                            return
+                        }
+                        if (++fragmentCount > 32) {
+                            session.closeGracefully(1009, "Too many fragments")
                             return
                         }
                         if (activeBuf.size().toLong() + payload.size > effectiveMaxPayload) {
@@ -1303,7 +1320,8 @@ class LoopbackRelayServer(
                 val token = json.optStringOrNull("readToken") ?: json.optStringOrNull("token")
                 when (val auth = store.authenticate(dropId, token, nowMs)) {
                     is AuthResult.Success -> {
-                        if (session.subs.add(dropId)) {
+                        val newlySubscribed = session.subs.add(dropId)
+                        if (newlySubscribed) {
                             activeSubscriptions
                                 .computeIfAbsent(dropId) { ConcurrentHashMap.newKeySet() }
                                 .add(session)
@@ -1314,15 +1332,17 @@ class LoopbackRelayServer(
                                 .put("type", "SUBSCRIBED")
                                 .put("dropId", dropId)
                         )
-                        val backlog = store.snapshotBacklog(dropId, nowMs)
-                        for (msg in backlog) {
-                            if (session.isClosed() || !session.subs.contains(dropId)) break
-                            session.sendJson(
-                                JSONObject()
-                                    .put("type", "MESSAGE")
-                                    .put("dropId", dropId)
-                                    .put("message", wireMessageToJson(msg))
-                            )
+                        if (newlySubscribed) {
+                            val backlog = store.snapshotBacklog(dropId, nowMs)
+                            for (msg in backlog) {
+                                if (session.isClosed() || !session.subs.contains(dropId)) break
+                                session.sendJson(
+                                    JSONObject()
+                                        .put("type", "MESSAGE")
+                                        .put("dropId", dropId)
+                                        .put("message", wireMessageToJson(msg))
+                                )
+                            }
                         }
                     }
                     is AuthResult.Capacity -> {

@@ -79,10 +79,35 @@ impl Drop for ActiveStreamGuard {
     }
 }
 
+fn shred_dir_recursive(dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                shred_dir_recursive(&path);
+            } else if path.is_file() {
+                if let Ok(meta) = std::fs::metadata(&path) {
+                    let len = meta.len().min(1024 * 1024) as usize;
+                    if len > 0 {
+                        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&path) {
+                            use std::io::Write;
+                            let zeros = vec![0u8; len];
+                            let _ = f.write_all(&zeros);
+                            let _ = f.sync_all();
+                        }
+                    }
+                }
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn wipe_ephemeral_keystore(state_dir: &str) {
     let keystore_dir = Path::new(state_dir).join("keystore");
     if keystore_dir.exists() {
-        let _ = std::fs::remove_dir_all(keystore_dir);
+        shred_dir_recursive(&keystore_dir);
     }
 }
 

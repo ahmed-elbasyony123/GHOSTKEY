@@ -92,7 +92,10 @@ internal object MediaExporter {
 
         val exportDir = File(context.cacheDir, SHARED_EXPORT_DIR)
         if (exportDir.exists()) {
-            exportDir.listFiles()?.forEach { runCatching { it.delete() } }
+            exportDir.listFiles()?.forEach { file ->
+                if (file.isFile) runCatching { shredAndDeleteFile(file) }
+                else runCatching { file.deleteRecursively() }
+            }
         } else {
             exportDir.mkdirs()
         }
@@ -120,7 +123,11 @@ internal object MediaExporter {
         runCatching {
             val exportDir = File(context.cacheDir, SHARED_EXPORT_DIR)
             if (exportDir.exists()) {
-                exportDir.deleteRecursively()
+                exportDir.listFiles()?.forEach { file ->
+                    if (file.isFile) shredAndDeleteFile(file)
+                    else file.deleteRecursively()
+                }
+                exportDir.delete()
             }
         }
     }

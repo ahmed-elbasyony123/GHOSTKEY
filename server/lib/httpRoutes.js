@@ -47,7 +47,9 @@ function rejectTooLarge(req, res) {
     });
     const killer = setTimeout(() => req.destroy(), 10000);
     req.once('close', () => clearTimeout(killer));
-    sendJson(res, 413, { error: 'Payload too large' });
+    sendJson(res, 413, { error: 'Payload too large' }, { Connection: 'close' }, () => {
+        try { req.destroy(); } catch (_) {}
+    });
 }
 
 function mailboxToken(req) {

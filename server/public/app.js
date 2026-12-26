@@ -2400,13 +2400,18 @@ export function startApp(env) {
                 if (!file) throw new Error('Select a .gkbackup file first');
                 const jsonStr = await file.text();
                 const restored = await core.importEncryptedBackup(jsonStr, pass);
+                const derivedDrop = await core.deriveDropId(restored.identity.readToken);
+                if (!restored.identity?.dropId || derivedDrop !== restored.identity.dropId.toLowerCase()) {
+                    throw new Error('Backup identity Drop-ID does not match Read-Token');
+                }
                 state.identity = restored.identity;
                 state.userAlias = restored.userAlias || '';
                 state.myAvatarBase64 = restored.myAvatarBase64 || null;
                 state.myAvatarHash = restored.myAvatarHash || null;
                 state.contacts = restored.contacts || [];
                 state.groups = restored.groups || [];
-                const backupRelay = normalizeRelayUrl(restored.relayUrl);
+                const parsedBackupRelay = restored.relayUrl ? ui.parseRelayImportInput(restored.relayUrl) : null;
+                const backupRelay = parsedBackupRelay?.primaryUrl ? normalizeRelayUrl(parsedBackupRelay.primaryUrl) : '';
                 if (!state.relayApiUrl && backupRelay) {
                     state.relayApiUrl = backupRelay;
                     state.activeRelayUrl = backupRelay;

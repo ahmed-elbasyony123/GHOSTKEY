@@ -224,17 +224,21 @@ class WifiDirectEngine(
             mgr.requestGroupInfo(ch) { group: WifiP2pGroup? ->
                 val valid = group != null && group.networkName?.startsWith("DIRECT-") == true && !group.passphrase.isNullOrBlank()
                 if (valid && group != null) {
+                    val isOwner = group.isGroupOwner
                     val ssid = group.networkName
-                    val pass = group.passphrase
+                    val pass = if (isOwner) group.passphrase else null
                     val ownerIp = _state.value.groupOwnerIp ?: "192.168.49.1"
+                    val qrString = if (isOwner && pass != null) {
+                        "WIFI:T:WPA;S:${escapeWifiQrField(ssid)};P:${escapeWifiQrField(pass)};;"
+                    } else null
                     _state.value = _state.value.copy(
-                        isGroupOwner = true,
+                        isGroupOwner = isOwner,
                         groupOwnerIp = ownerIp,
                         groupSsid = ssid,
                         groupPassphrase = pass,
-                        wifiQrString = "WIFI:T:WPA;S:$ssid;P:$pass;;"
+                        wifiQrString = qrString
                     )
-                    onConnectionIpReady(ownerIp, true)
+                    onConnectionIpReady(ownerIp, isOwner)
                     onComplete(true)
                 } else if (attempt < MAX_GROUP_INFO_ATTEMPTS) {
                     handler.postDelayed({ requestGroupInfoWithRetry(attempt + 1, onComplete) }, RETRY_DELAY_MS)
@@ -244,6 +248,16 @@ class WifiDirectEngine(
             }
         }.onFailure { onComplete(false) }
     }
+
+    private fun escapeWifiQrField(value: String): String =
+        buildString(value.length) {
+            for (ch in value) {
+                if (ch == '\\' || ch == ';' || ch == ',' || ch == ':' || ch == '"') {
+                    append('\\')
+                }
+                append(ch)
+            }
+        }
 
     fun stop() {
         handler.removeCallbacksAndMessages(null)

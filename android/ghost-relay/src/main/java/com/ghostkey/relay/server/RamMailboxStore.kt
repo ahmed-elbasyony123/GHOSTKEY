@@ -267,11 +267,6 @@ class RamMailboxStore(
         }
 
         synchronized(lock) {
-            var drop = drops[normDrop]
-            if (drop != null && drop.sendTokenHash != null && !verifySendTokenLocked(drop, sendToken)) {
-                Arrays.fill(payloadBytes, 0.toByte())
-                return EnqueueResult.Error(403, "Send token required")
-            }
             val globalRetry = consumeGlobalLimitLocked(sendWindow, config.maxSendsPerMinute, nowMs)
             if (globalRetry > 0) {
                 Arrays.fill(payloadBytes, 0.toByte())
@@ -280,6 +275,11 @@ class RamMailboxStore(
                     error = "Rate limit exceeded",
                     headers = mapOf("Retry-After" to globalRetry.toString())
                 )
+            }
+            var drop = drops[normDrop]
+            if (drop != null && drop.sendTokenHash != null && !verifySendTokenLocked(drop, sendToken)) {
+                Arrays.fill(payloadBytes, 0.toByte())
+                return EnqueueResult.Error(403, "Send token required")
             }
             if (drop == null) {
                 if (drops.size >= config.maxActiveDrops ||
@@ -362,7 +362,6 @@ class RamMailboxStore(
             drop.winCount++
             drop.winBytes += record.byteSize
             drop.hourWinCount++
-            drop.lastActive = nowMs
             totalBytes += record.byteSize
             queuedMessageCount++
             if (!drop.claimed) {
