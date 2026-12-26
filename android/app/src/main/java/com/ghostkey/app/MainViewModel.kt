@@ -347,6 +347,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch(Dispatchers.IO) {
             shredCameraCacheDirectory(appContext)
             shredPdfCacheDirectory(appContext)
+            com.ghostkey.app.ui.components.shredAvatarCacheDirectory(appContext)
             MediaExporter.purgeSharedExports(appContext)
             AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         }
@@ -2813,6 +2814,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun executePanicWipe() {
         shredCameraCacheDirectory(appContext)
         shredPdfCacheDirectory(appContext)
+        com.ghostkey.app.ui.components.shredAvatarCacheDirectory(appContext)
         MediaExporter.purgeSharedExports(appContext)
         PushNotificationManager.clearMessageNotifications(appContext)
         messagingService.clearAllMessages(wipePersistedReplay = true)

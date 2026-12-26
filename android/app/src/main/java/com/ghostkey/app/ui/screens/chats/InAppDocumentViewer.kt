@@ -623,8 +623,15 @@ private fun ZeroLeakTextBody(
     }
 }
 
-private fun parseDocxParagraphs(bytes: ByteArray, maxEntries: Int = 1024): List<String> {
+private fun parseDocxParagraphs(
+    bytes: ByteArray,
+    maxEntries: Int = 1024,
+    maxTotalBytes: Long = 24L * 1024L * 1024L
+): List<String> {
     var entryCount = 0
+    var totalDecompressed = 0L
+    val maxRatioBytes = maxOf(4L * 1024L * 1024L, bytes.size.toLong() * 100L)
+    val drainBuf = ByteArray(8192)
     ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
         var entry = zis.nextEntry
         while (entry != null) {
@@ -633,6 +640,17 @@ private fun parseDocxParagraphs(bytes: ByteArray, maxEntries: Int = 1024): List<
             if (entry.name.equals("word/document.xml", ignoreCase = true)) {
                 val xmlBytes = GhostKeyUtils.readStreamLimited(zis, 4 * 1024 * 1024) ?: return emptyList()
                 return extractXmlParagraphs(xmlBytes, paraTag = "p", textTag = "t")
+            }
+            // Drain skipped entries with bounded byte/ratio accounting so closeEntry() cannot be abused as a zip bomb
+            if (!entry.isDirectory) {
+                while (true) {
+                    val n = zis.read(drainBuf)
+                    if (n == -1) break
+                    totalDecompressed += n
+                    if (totalDecompressed > maxTotalBytes || totalDecompressed > maxRatioBytes) {
+                        return emptyList()
+                    }
+                }
             }
             zis.closeEntry()
             entry = zis.nextEntry

@@ -56,18 +56,44 @@ class LocalLanMeshSecurityTest {
             assertEquals("REJECT", sendTcpLine(port, spoofEnvelope))
             assertTrue(received.isEmpty())
 
-            // Mutual PGP challenge exchange authenticates Alice
-            val challenge = "nonce-12345"
-            val exchange = JSONObject()
-                .put("type", "mesh_id_exchange")
-                .put("dropId", alice.dropId)
-                .put("port", port)
-                .put("challenge", challenge)
-                .put("proof", StandalonePgpEngine.signChallenge(challenge, alice.privateKeyArmored))
+            // 3-way mutual PGP challenge-response authenticates Alice
+            val nonceA = "0123456789abcdef0123456789abcdef"
+            Socket(InetAddress.getLoopbackAddress(), port).use { sock ->
+                sock.soTimeout = 3000
+                val writer = PrintWriter(sock.getOutputStream(), true)
+                val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+                writer.println(
+                    JSONObject()
+                        .put("type", "mesh_id_hello")
+                        .put("nonceA", nonceA)
+                        .toString()
+                )
+                val chalJson = JSONObject(reader.readLine()!!)
+                assertEquals("mesh_id_challenge", chalJson.getString("type"))
+                assertEquals(bob.dropId, chalJson.getString("dropId"))
+                val nonceB = chalJson.getString("nonceB")
+                val respPort = chalJson.getInt("port")
+                val respTranscript = LocalLanMesh.buildResponderTranscript(bob.dropId, nonceA, nonceB, respPort)
+                assertTrue(StandalonePgpEngine.verifyChallenge(respTranscript, chalJson.getString("proof"), bob.publicKeyArmored))
+
+                val initTranscript = LocalLanMesh.buildInitiatorTranscript(alice.dropId, bob.dropId, nonceA, nonceB, port)
+                writer.println(
+                    JSONObject()
+                        .put("type", "mesh_id_finish")
+                        .put("dropId", alice.dropId)
+                        .put("port", port)
+                        .put("proof", StandalonePgpEngine.signChallenge(initTranscript, alice.privateKeyArmored))
+                        .toString()
+                )
+                assertEquals("OK", reader.readLine())
+            }
+
+            // Replaying the same nonceA MUST be rejected
+            val replayHello = JSONObject()
+                .put("type", "mesh_id_hello")
+                .put("nonceA", nonceA)
                 .toString()
-            val ackJson = JSONObject(sendTcpLine(port, exchange)!!)
-            assertEquals("mesh_id_exchange_ack", ackJson.getString("type"))
-            assertTrue(StandalonePgpEngine.verifyChallenge(challenge, ackJson.getString("proof"), bob.publicKeyArmored))
+            assertEquals("REJECT", sendTcpLine(port, replayHello))
 
             // Verified peer can send; server binds senderDropId to authenticated peer (ignores spoofed field)
             val msgEnvelope = JSONObject()

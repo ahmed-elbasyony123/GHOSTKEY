@@ -572,15 +572,21 @@ internal class IdentityRepository(context: Context) {
     }
 
     fun wipeAllSync() {
+        try {
+            persistExecutor.shutdownNow()
+            persistExecutor.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Exception) {}
         try { persistDispatcher.close() } catch (_: Exception) {}
         clearOutgoingSeqs()
         StandalonePgpEngine.clearCache()
         AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         shredPdfCacheDirectory(appContext)
+        com.ghostkey.app.ui.components.shredAvatarCacheDirectory(appContext)
         secureStore.wipe()
         prefs.edit().clear().commit()
         runCatching { appContext.deleteSharedPreferences("ghostkey_prefs") }
         runCatching { appContext.deleteSharedPreferences("ghostkey_seq_prefs") }
+        runCatching { appContext.deleteSharedPreferences("ghostkey_ui_hints") }
     }
 
     suspend fun generateFreshIdentity(alias: String?): PgpKeyPairArmored =

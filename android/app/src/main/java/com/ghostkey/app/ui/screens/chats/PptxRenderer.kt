@@ -410,7 +410,40 @@ private fun placeholderKey(type: String?, idx: String?): String? {
     }
 }
 
-private fun decodeImage(entries: Map<String, ByteArray>, path: String?, maxSample: Int = 1): Bitmap? {
+private class PptxBitmapCache(private val maxBudgetBytes: Long = 32L * 1024L * 1024L) {
+    private val cache = LinkedHashMap<String, Bitmap>()
+    private var usedBytes: Long = 0L
+
+    fun getOrDecode(entries: Map<String, ByteArray>, path: String?, maxSample: Int = 1): Bitmap? {
+        if (path == null) return null
+        val normKey = path.lowercase()
+        cache[normKey]?.let { return it }
+        if (usedBytes >= maxBudgetBytes) return null
+        val bytes = entries[path] ?: entries.entries.firstOrNull { it.key.equals(path, ignoreCase = true) }?.value ?: return null
+        val bmp = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = maxSample.coerceAtLeast(1)
+            while ((bounds.outWidth / sample) > 1400 || (bounds.outHeight / sample) > 1400) {
+                sample *= 2
+            }
+            val estBytes = (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) * 4L
+            if (estBytes <= 0L || usedBytes + estBytes > maxBudgetBytes) return null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        }.getOrNull() ?: return null
+        usedBytes += bmp.allocationByteCount.toLong().coerceAtLeast(0L)
+        cache[normKey] = bmp
+        return bmp
+    }
+}
+
+private fun decodeImage(
+    entries: Map<String, ByteArray>,
+    path: String?,
+    maxSample: Int = 1,
+    bitmapCache: PptxBitmapCache? = null
+): Bitmap? {
+    if (bitmapCache != null) return bitmapCache.getOrDecode(entries, path, maxSample)
     if (path == null) return null
     val bytes = entries[path] ?: entries.entries.firstOrNull { it.key.equals(path, ignoreCase = true) }?.value ?: return null
     return runCatching {
@@ -440,7 +473,8 @@ private fun parseSlidePart(
     slideWidthEmu: Long,
     slideHeightEmu: Long,
     inheritedPlaceholders: Map<String, PlaceholderSpec>,
-    includeNonPlaceholders: Boolean
+    includeNonPlaceholders: Boolean,
+    bitmapCache: PptxBitmapCache? = null
 ): ParsedPart {
     val elements = mutableListOf<PptxElement>()
     val placeholders = mutableMapOf<String, PlaceholderSpec>()
@@ -877,10 +911,10 @@ private fun parseSlidePart(
                 }
             }
         }
-        if (!includeNonPlaceholders) return
+        if (!includeNonPlaceholders || elements.size >= 200) return
         val box = rawXfrm?.let { toBox(it, tx) } ?: return
         val targetPath = rId?.let { rels[it]?.second } ?: return
-        val bmp = decodeImage(entries, targetPath) ?: return
+        val bmp = decodeImage(entries, targetPath, bitmapCache = bitmapCache) ?: return
         elements.add(PptxElement.Picture(box, bmp))
     }
 
@@ -1157,6 +1191,18 @@ internal fun extractSafePptxEntries(
                         out.write(buffer, 0, n)
                     }
                     entries[name] = out.toByteArray()
+                } else if (!entry.isDirectory) {
+                    // Drain skipped entries with bounded accounting so closeEntry() cannot be abused as a zip bomb
+                    while (true) {
+                        val n = zis.read(buffer)
+                        if (n == -1) break
+                        totalDecompressedBytes += n
+                        if (totalDecompressedBytes > maxTotalBytes ||
+                            totalDecompressedBytes > maxRatioBytes
+                        ) {
+                            return@runCatching null
+                        }
+                    }
                 }
                 zis.closeEntry()
                 entry = zis.nextEntry
@@ -1252,7 +1298,8 @@ private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
         return pair
     }
 
-    val slidePages = orderedSlidePaths.mapIndexedNotNull { idx, slidePath ->
+    val bitmapCache = PptxBitmapCache()
+    val slidePages = orderedSlidePaths.take(200).mapIndexedNotNull { idx, slidePath ->
         val slideBytes = entries[slidePath] ?: return@mapIndexedNotNull null
         val slideRels = parseRelsMap(entries[relsPathForPart(slidePath)], slidePath)
         val layoutPath = slideRels.values.firstOrNull { it.first.contains("/slideLayout", ignoreCase = true) }?.second
@@ -1267,13 +1314,14 @@ private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
         val parsedSlide = parseSlidePart(
             slideBytes, slideRels, entries, theme, slideW, slideH,
             inheritedPlaceholders = inheritedPh,
-            includeNonPlaceholders = true
+            includeNonPlaceholders = true,
+            bitmapCache = bitmapCache
         )
 
         val bgFill = parsedSlide.bgFill ?: layout?.bgFill ?: master?.bgFill
             ?: PptxFill.Solid(theme["bg1"] ?: Color.White)
         val bgBmpPath = parsedSlide.bgImagePath ?: layout?.bgImagePath ?: master?.bgImagePath
-        val bgBmp = decodeImage(entries, bgBmpPath)
+        val bgBmp = decodeImage(entries, bgBmpPath, bitmapCache = bitmapCache)
 
         // Include non-placeholder decorative art/logos from master/layout if enabled
         val bgDecorElements = mutableListOf<PptxElement>()
@@ -1287,7 +1335,8 @@ private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
                             parseSlidePart(
                                 mBytes,
                                 parseRelsMap(entries[relsPathForPart(mPath)], mPath),
-                                entries, theme, slideW, slideH, emptyMap(), includeNonPlaceholders = true
+                                entries, theme, slideW, slideH, emptyMap(), includeNonPlaceholders = true,
+                                bitmapCache = bitmapCache
                             ).elements.filter { el -> el !is PptxElement.ShapeText || el.paragraphs.isEmpty() }
                         )
                     }
@@ -1298,7 +1347,8 @@ private fun parsePptxDeck(bytes: ByteArray): PptxDeck? {
                     parseSlidePart(
                         lBytes,
                         parseRelsMap(entries[relsPathForPart(layoutPath)], layoutPath),
-                        entries, theme, slideW, slideH, master?.placeholders ?: emptyMap(), includeNonPlaceholders = true
+                        entries, theme, slideW, slideH, master?.placeholders ?: emptyMap(), includeNonPlaceholders = true,
+                        bitmapCache = bitmapCache
                     ).elements.filter { el -> el !is PptxElement.ShapeText || el.paragraphs.isEmpty() }
                 )
             }

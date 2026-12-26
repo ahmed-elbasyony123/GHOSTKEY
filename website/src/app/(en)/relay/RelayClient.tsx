@@ -50,6 +50,9 @@ export default function RelayPage() {
       setBackupInput(parsed.backupUrl || "");
       setLabelInput(parsed.label || "");
       setOwlyMood("CURIOUS");
+      try {
+        window.history.replaceState(null, "", window.location.pathname);
+      } catch { /* ignore */ }
     };
     syncFromLocation();
     window.addEventListener("hashchange", syncFromLocation);

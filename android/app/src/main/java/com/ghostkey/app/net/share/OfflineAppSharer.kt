@@ -138,9 +138,16 @@ class OfflineAppSharer(private val context: Context) {
         return File(path)
     }
 
-    private fun readBoundedLine(reader: BufferedReader, maxChars: Int = MAX_HEADER_LINE_CHARS): String? {
+    private fun readBoundedLine(
+        reader: BufferedReader,
+        maxChars: Int = MAX_HEADER_LINE_CHARS,
+        deadlineNanos: Long = System.nanoTime() + 15_000L * 1_000_000L
+    ): String? {
         val sb = StringBuilder()
         while (true) {
+            if (System.nanoTime() > deadlineNanos) {
+                throw IOException("HTTP header read exceeded total deadline")
+            }
             val c = reader.read()
             if (c == -1) {
                 return if (sb.isEmpty()) null else sb.toString()
@@ -165,12 +172,13 @@ class OfflineAppSharer(private val context: Context) {
             try {
                 client.use { s ->
                     s.soTimeout = 15_000
+                    val deadlineNanos = System.nanoTime() + 15_000L * 1_000_000L
                     val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-                    val requestLine = readBoundedLine(reader)?.trim() ?: return@use
-                    // Consume remaining headers up to blank line (bounded per-line and total lines)
+                    val requestLine = readBoundedLine(reader, deadlineNanos = deadlineNanos)?.trim() ?: return@use
+                    // Consume remaining headers up to blank line (bounded per-line, total lines, and total time)
                     var lines = 0
                     while (lines++ < 64) {
-                        val hdr = readBoundedLine(reader) ?: break
+                        val hdr = readBoundedLine(reader, deadlineNanos = deadlineNanos) ?: break
                         if (hdr.isEmpty()) break
                     }
 

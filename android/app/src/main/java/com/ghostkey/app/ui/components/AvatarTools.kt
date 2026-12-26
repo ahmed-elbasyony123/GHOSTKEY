@@ -539,3 +539,18 @@ private fun renderCroppedAvatar(
     output.recycle()
     Uri.fromFile(outFile)
 }.getOrNull()
+
+fun shredAvatarCacheDirectory(context: Context) {
+    runCatching {
+        val dir = File(context.cacheDir, "avatars")
+        if (!dir.exists()) return
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile) {
+                com.ghostkey.app.util.shredAndDeleteFile(file)
+            } else {
+                file.deleteRecursively()
+            }
+        }
+        dir.delete()
+    }
+}

@@ -104,16 +104,16 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           mkdir -p ../../android/ghost-relay/src/main/jniLibs
-          LOCK_FLAG=""
-          if [ -f Cargo.lock ]; then
-            LOCK_FLAG="--locked"
-          fi
-          cargo ndk -t arm64-v8a --platform 26 -o ../../android/ghost-relay/src/main/jniLibs build --release $LOCK_FLAG
+          cargo ndk -t arm64-v8a --platform 26 -o ../../android/ghost-relay/src/main/jniLibs build --release --locked
 
       - name: Decode Release Keystore
+        if: github.event_name != 'pull_request' && secrets.RELEASE_KEYSTORE_B64 != ''
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
           mkdir -p android/keystore
-          echo "${{ secrets.RELEASE_KEYSTORE_B64 }}" | base64 --decode > android/keystore/ghostkey-release.jks
+          printf '%s' "$RELEASE_KEYSTORE_B64" | base64 --decode > android/keystore/ghostkey-release.jks
+          chmod 600 android/keystore/ghostkey-release.jks
 
       - name: Compute Release Version
         if: github.ref == 'refs/heads/main'
@@ -251,16 +251,16 @@ jobs:
         run: |
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           mkdir -p ../../android/ghost-relay/src/main/jniLibs
-          LOCK_FLAG=""
-          if [ -f Cargo.lock ]; then
-            LOCK_FLAG="--locked"
-          fi
-          cargo ndk -t ${{ matrix.abi }} --platform 26 -o ../../android/ghost-relay/src/main/jniLibs build --release $LOCK_FLAG
+          cargo ndk -t ${{ matrix.abi }} --platform 26 -o ../../android/ghost-relay/src/main/jniLibs build --release --locked
 
       - name: Decode Release Keystore
+        if: github.event_name != 'pull_request' && secrets.RELEASE_KEYSTORE_B64 != ''
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
           mkdir -p android/keystore
-          echo "${{ secrets.RELEASE_KEYSTORE_B64 }}" | base64 --decode > android/keystore/ghostkey-release.jks
+          printf '%s' "$RELEASE_KEYSTORE_B64" | base64 --decode > android/keystore/ghostkey-release.jks
+          chmod 600 android/keystore/ghostkey-release.jks
 
       - name: Compute Release Version
         if: github.ref == 'refs/heads/main'
