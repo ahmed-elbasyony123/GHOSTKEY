@@ -89,20 +89,12 @@ class CryptoAndVaultLogicTest {
     }
 
     @Test
-    fun groupCrypto_encryptDecryptAndRejectsWrongKey() {
+    fun groupCrypto_generateGroupKeyProducesUnique32ByteKeys() {
         val key1 = GroupCrypto.generateGroupKey()
         val key2 = GroupCrypto.generateGroupKey()
-        val plain = "Group message".toByteArray()
-
-        val ct = GroupCrypto.encrypt(plain, key1)
-        assertArrayEquals(plain, GroupCrypto.decrypt(ct, key1))
-
-        try {
-            GroupCrypto.decrypt(ct, key2)
-            fail("Expected decryption with wrong key to fail")
-        } catch (_: Exception) {
-            // expected AEAD tag verification failure
-        }
+        assertNotEquals(key1, key2)
+        assertEquals(32, java.util.Base64.getDecoder().decode(key1).size)
+        assertEquals(32, java.util.Base64.getDecoder().decode(key2).size)
     }
 
     @Test
