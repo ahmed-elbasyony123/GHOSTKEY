@@ -2,7 +2,7 @@ name: Build GhostKey APK
 
 on:
   push:
-    branches: [ "main", "master", "feat/**" ]
+    branches: [ "main", "master", "feat/**", "security/**" ]
     paths-ignore:
       - 'README.md'
       - 'docs/**'
