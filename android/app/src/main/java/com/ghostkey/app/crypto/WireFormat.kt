@@ -510,7 +510,9 @@ object WireFormat {
                     val gDrop = optSafeString(obj, "groupDropId")?.lowercase()
                     val gToken = optSafeString(obj, "groupReadToken")?.lowercase()
                     val sKey = optSafeString(obj, "sharedKey")
-                    if (gDrop == null || gToken == null || sKey == null ||
+                    if (groupId.isNullOrBlank() || groupId.length > 128 ||
+                        StandalonePgpEngine.isValidHex32(groupId) ||
+                        gDrop == null || gToken == null || sKey == null ||
                         !StandalonePgpEngine.isValidHex32(gDrop) ||
                         !StandalonePgpEngine.isValidHex32(gToken) ||
                         StandalonePgpEngine.deriveDropId(gToken) != gDrop ||
@@ -519,8 +521,9 @@ object WireFormat {
                         return null
                     }
                     val parsedMembers = obj.optJSONArray("members")?.let { arr ->
-                        val list = ArrayList<GroupMember>(arr.length())
-                        for (i in 0 until arr.length()) {
+                        val maxMembers = minOf(arr.length(), 64)
+                        val list = ArrayList<GroupMember>(maxMembers)
+                        for (i in 0 until maxMembers) {
                             val item = arr.optJSONObject(i) ?: continue
                             val mDrop = optSafeString(item, "dropId")?.lowercase() ?: continue
                             val mFp = optSafeString(item, "fp")?.uppercase() ?: continue

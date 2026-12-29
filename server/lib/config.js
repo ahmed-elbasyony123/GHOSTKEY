@@ -29,7 +29,12 @@ module.exports = {
     MIN_TTL_S: 60,
     MAX_TTL_S: 86400,
     MAX_MESSAGES_PER_MINUTE: envInt('GK_MAX_MSG_PER_MIN', 30),
+    MAX_MESSAGES_PER_HOUR: envInt('GK_MAX_MSG_PER_HOUR', 300),
+    MAX_BYTES_PER_MINUTE: envInt('GK_MAX_BYTES_PER_MIN', 48 * 1024 * 1024),
+    MAX_BYTES_PER_DROP: envInt('GK_MAX_BYTES_PER_DROP', 64 * 1024 * 1024),
     MAX_QUEUE_PER_DROP: envInt('GK_MAX_QUEUE', 100),
+    MAX_QUEUE_UNCLAIMED_DROP: envInt('GK_MAX_QUEUE_UNCLAIMED', 20),
+    MAX_SENDS_PER_MIN: envInt('GK_MAX_SENDS_PER_MIN', 600),
     MAX_ACTIVE_DROPS,
     // Cap unclaimed drops & bytes so unauthenticated spam cannot starve claimed mailboxes
     MAX_UNCLAIMED_DROPS: envInt('GK_MAX_UNCLAIMED_DROPS', Math.min(MAX_ACTIVE_DROPS, 5000)),

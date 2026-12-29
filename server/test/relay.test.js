@@ -148,7 +148,8 @@ test('input handling: bad JSON, bad ids, oversize body, odd Host, static path tr
 test('per-dropId rate limit (30/min), queue cap, active-dropId cap, global RAM cap', async () => {
     let s = await start();
     try {
-        const drop = hex32();
+        const tok = hex32(), drop = deriveDrop(tok);
+        assert.equal((await s.req('POST', '/api/v2/register', { token: tok, body: { dropId: drop } })).status, 200);
         for (let i = 0; i < 30; i++) assert.equal((await send(s, drop)).status, 200, 'msg ' + i);
         const r = await send(s, drop);
         assert.equal(r.status, 429);
@@ -477,5 +478,74 @@ test('security hardening: binary WS frames rejected (1003), invalid Origin/schem
         assert.equal((await s.req('POST', '/api/v2/rendezvous', { body: { slotId: s2, sealedBlob: 'z'.repeat(50) } })).status, 503);
         assert.equal((await s.req('GET', `/api/v2/rendezvous/${s1}`)).status, 200);
         assert.equal((await send(s, hex32(), 'y'.repeat(50))).status, 200);
+    } finally { await s.stop(); }
+});
+
+test('mailbox flood protection: per-drop byte cap, unclaimed queue cap, global send cap, optional sendTokenHash', async () => {
+    const s = await start({
+        GK_MAX_BYTES_PER_DROP: '100',
+        GK_MAX_QUEUE: '10',
+        GK_MAX_QUEUE_UNCLAIMED: '2',
+        GK_MAX_MSG_PER_HOUR: '5',
+        GK_MAX_SENDS_PER_MIN: '50'
+    });
+    try {
+        // Unclaimed drop queue cap of 2
+        const unclaimed = hex32();
+        assert.equal((await send(s, unclaimed, 'm1')).status, 200);
+        assert.equal((await send(s, unclaimed, 'm2')).status, 200);
+        assert.equal((await send(s, unclaimed, 'm3')).status, 429);
+
+        // Per-drop queued byte cap
+        const byteTok = hex32();
+        const byteDrop = deriveDrop(byteTok);
+        assert.equal((await s.req('POST', '/api/v2/register', { token: byteTok, body: { dropId: byteDrop } })).status, 200);
+        assert.equal((await send(s, byteDrop, 'a'.repeat(60))).status, 200);
+        assert.equal((await send(s, byteDrop, 'b'.repeat(50))).status, 429);
+
+        // Optional sendTokenHash enforcement + clearing
+        const tok = hex32();
+        const drop = deriveDrop(tok);
+        const rawSendToken = 'secret-contact-send-token-123';
+        const sendTokenHash = crypto.createHash('sha256').update(rawSendToken, 'utf8').digest('hex');
+
+        // Reject invalid sendTokenHash format
+        assert.equal((await s.req('POST', '/api/v2/register', {
+            token: tok,
+            body: { dropId: drop, sendTokenHash: 'not-hex' }
+        })).status, 400);
+
+        // Configure valid sendTokenHash
+        assert.equal((await s.req('POST', '/api/v2/register', {
+            token: tok,
+            body: { dropId: drop, sendTokenHash }
+        })).status, 200);
+
+        // Missing or wrong sendToken rejected with 403
+        assert.equal((await send(s, drop, 'blocked-no-token')).status, 403);
+        assert.equal((await s.req('POST', '/api/v2/send', {
+            body: { dropId: drop, ciphertext: 'blocked-bad-token', sendToken: 'wrong' }
+        })).status, 403);
+
+        // Valid sendToken via body or header succeeds
+        assert.equal((await s.req('POST', '/api/v2/send', {
+            body: { dropId: drop, ciphertext: 'allowed-body', sendToken: rawSendToken }
+        })).status, 200);
+        assert.equal((await s.req('POST', '/api/v2/send', {
+            headers: { 'X-Send-Token': rawSendToken },
+            body: { dropId: drop, ciphertext: 'allowed-header' }
+        })).status, 200);
+
+        // Clear sendTokenHash -> open again
+        assert.equal((await s.req('POST', '/api/v2/register', {
+            token: tok,
+            body: { dropId: drop, sendTokenHash: null }
+        })).status, 200);
+        assert.equal((await send(s, drop, 'allowed-cleared')).status, 200);
+
+        // Hourly sustained cap (5/hour) blocks 6th message on this drop
+        assert.equal((await send(s, drop, 'm4')).status, 200);
+        assert.equal((await send(s, drop, 'm5')).status, 200);
+        assert.equal((await send(s, drop, 'm6')).status, 429);
     } finally { await s.stop(); }
 });

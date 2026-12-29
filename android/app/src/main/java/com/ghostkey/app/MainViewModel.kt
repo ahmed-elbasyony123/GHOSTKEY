@@ -177,8 +177,15 @@ internal data class MainUiState(
 internal class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
     private val identityRepo = IdentityRepository(appContext)
-    private val lockManager = SecurityLockManager(appContext, identityRepo)
+    private val lockManager = SecurityLockManager(
+        context = appContext,
+        identityRepo = identityRepo,
+        lockoutStore = identityRepo.createPinLockoutStore(),
+        isEphemeralMode = { _uiState.value.ephemeralMode }
+    )
     private val vault = IdentityAndContactsVault(appContext.contentResolver, identityRepo)
     private val torClient = TorRelayClient()
     private val audioCoordinator = AudioSessionCoordinator(appContext, viewModelScope)
@@ -196,20 +203,20 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         transport = transport,
         appContext = appContext,
         nextSeqProvider = { scope -> identityRepo.nextOutgoingSeq(scope, _uiState.value.ephemeralMode) },
-        e2eeReceiptsEnabledProvider = { _uiState.value.e2eeReceiptsEnabled }
+        e2eeReceiptsEnabledProvider = { _uiState.value.e2eeReceiptsEnabled },
+        replayPersistence = identityRepo.createReplayPersistence { _uiState.value.ephemeralMode }
     )
     private val torCoordinator: TorConnectionCoordinator
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var isForeground = false
+    @Volatile private var vaultLockEpoch = 0L
     private var pendingPairUri: String? = null
     private var pendingRelayUri: String? = null
     private var deferredShare: IncomingSharePayload? = null
     private var relayProbeJob: Job? = null
     private var settingsReconnectJob: Job? = null
     private var backupReconnectJob: Job? = null
-    private val _uiState = MutableStateFlow(MainUiState())
-    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private val _easterEggAchievement = MutableStateFlow<com.ghostkey.app.ui.components.EasterEggAchievementEvent?>(null)
     val easterEggAchievement: StateFlow<com.ghostkey.app.ui.components.EasterEggAchievementEvent?> =
@@ -252,6 +259,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
 
         val shouldOnboard = !prefs.hasCompletedOnboarding && !identityRepo.hasStoredIdentity()
         val shouldLock = !shouldOnboard && prefs.lockEnabled && !prefs.ephemeralMode
+        if (shouldLock && identityRepo.hasStoredIdentity()) {
+            runCatching { kotlinx.coroutines.runBlocking(Dispatchers.IO) { identityRepo.loadPinMetadata() } }.onSuccess { meta ->
+                if (meta != null) {
+                    lockManager.mergeFromStoredIdentity(meta.appPinHash, meta.duressPinHash, meta.pinSaltHex)
+                }
+            }
+        }
 
         _uiState.value = MainUiState(
             relayServerUrl = prefs.relayUrl,
@@ -333,6 +347,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch(Dispatchers.IO) {
             shredCameraCacheDirectory(appContext)
             shredPdfCacheDirectory(appContext)
+            com.ghostkey.app.ui.components.shredAvatarCacheDirectory(appContext)
             MediaExporter.purgeSharedExports(appContext)
             AudioRecorderManager.purgeOrphanedCacheFiles(appContext)
         }
@@ -389,14 +404,15 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             bootstrapIdentity()
         } else if (shouldLock && identityRepo.hasStoredIdentity()) {
             viewModelScope.launch {
-                runCatching { identityRepo.loadIdentity() }.onSuccess { stored ->
-                    lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
-                    migrateLegacyPinsIfNeeded(stored)
-                    _uiState.update {
-                        it.copy(
-                            appPinConfigured = lockManager.hasAppPin,
-                            duressPinConfigured = lockManager.hasDuressPin
-                        )
+                runCatching { identityRepo.loadPinMetadata() }.onSuccess { meta ->
+                    if (meta != null) {
+                        lockManager.mergeFromStoredIdentity(meta.appPinHash, meta.duressPinHash, meta.pinSaltHex)
+                        _uiState.update {
+                            it.copy(
+                                appPinConfigured = lockManager.hasAppPin,
+                                duressPinConfigured = lockManager.hasDuressPin
+                            )
+                        }
                     }
                 }
             }
@@ -444,19 +460,33 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun onStopActivity() {
         val skipLock = MainActivity.isExternalPickerActive
         MainActivity.isExternalPickerActive = false
-        _uiState.update { state ->
-            if (!skipLock && state.lockEnabled && !state.ephemeralMode && !state.isOnboarding) {
-                state.copy(isLocked = true)
-            } else {
-                state
-            }
+        val before = _uiState.value
+        val wasLocked = before.isLocked
+        val shouldLockNow = !skipLock && before.lockEnabled && !before.ephemeralMode && !before.isOnboarding
+        val lockEpoch = if (shouldLockNow) {
+            _uiState.update { it.copy(isLocked = true) }
+            ++vaultLockEpoch
+        } else {
+            vaultLockEpoch
         }
         val state = _uiState.value
         if (!state.ephemeralMode && !state.isOnboarding) {
             viewModelScope.launch(Dispatchers.IO) {
-                identityRepo.saveRelayAndAliasPrefs(state.relayServerUrl, state.userAlias, ephemeralMode = false, markOnboarded = true)
-                buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
+                try {
+                    identityRepo.saveRelayAndAliasPrefs(state.relayServerUrl, state.userAlias, ephemeralMode = false, markOnboarded = true)
+                    if (!wasLocked) {
+                        buildIdentitySnapshot()?.let { identityRepo.saveIdentity(it, ephemeralMode = false) }
+                    }
+                } finally {
+                    if (shouldLockNow && vaultLockEpoch == lockEpoch && _uiState.value.isLocked) {
+                        identityRepo.lockVaultSession()
+                        StandalonePgpEngine.clearCache()
+                    }
+                }
             }
+        } else if (shouldLockNow && vaultLockEpoch == lockEpoch && _uiState.value.isLocked) {
+            identityRepo.lockVaultSession()
+            StandalonePgpEngine.clearCache()
         }
     }
 
@@ -469,6 +499,19 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun onAppUnlocked(method: LastUnlockMethod = LastUnlockMethod.PIN) {
+        if (method == LastUnlockMethod.BIOMETRIC && _uiState.value.lockEnabled) {
+            val unlocked = identityRepo.unlockVaultWithDeviceAuth()
+            if (!unlocked) {
+                val msg = if (lockManager.hasAppPin) {
+                    "Enter your App PIN to unlock your encrypted identity."
+                } else {
+                    "Device authentication could not unlock your encrypted vault."
+                }
+                toast(msg, Toast.LENGTH_LONG)
+                return
+            }
+        }
+        vaultLockEpoch++
         _uiState.update { it.copy(isLocked = false, lastUnlockMethod = method) }
         identityRepo.saveLastUnlockMethod(method, _uiState.value.ephemeralMode)
         if (_uiState.value.myPgpKeys == null) bootstrapIdentity()
@@ -493,7 +536,17 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean = lockManager.verifyPin(pin, recordFailure)
+    fun verifyPin(pin: String, recordFailure: Boolean = true): Boolean {
+        val ok = lockManager.verifyPin(pin, recordFailure)
+        if (!ok) return false
+        if (!_uiState.value.ephemeralMode && identityRepo.hasStoredIdentity()) {
+            val allowDeviceAuth = _uiState.value.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+            val vaultUnlocked = identityRepo.unlockVaultWithPin(pin, enableDeviceAuth = allowDeviceAuth)
+            if (!vaultUnlocked) return false
+        }
+        vaultLockEpoch++
+        return true
+    }
     fun isDuressPin(pin: String): Boolean = lockManager.isDuressPin(pin)
 
     fun completeOnboarding(
@@ -512,6 +565,13 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             Triple(null, null, null)
         }
         val lockOn = !ephemeralMode && newAppHash != null
+        if (!ephemeralMode) {
+            identityRepo.configureVaultLock(
+                lockEnabled = lockOn,
+                appPin = appPin,
+                enableDeviceAuth = lockOn && _uiState.value.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+            )
+        }
         val existingBackup = _uiState.value.backupRelayUrl.takeIf { it != cleanRelay }.orEmpty()
         identityRepo.saveOnboardingCompletion(cleanAlias, ephemeralMode, lockOn, newAppHash, newDuressHash, newSalt)
         if (!ephemeralMode && cleanRelay.isNotBlank()) {
@@ -706,6 +766,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         viewModelScope.launch {
             try {
                 applyLoadedIdentity(identityRepo.loadIdentity())
+            } catch (_: SecurityException) {
+                _uiState.update { it.copy(isLocked = true) }
+                toast("Identity vault is locked. Please unlock to continue.", Toast.LENGTH_LONG)
             } catch (_: Exception) {
                 identityRepo.wipeStorageOnly()
                 toast("The saved identity could not be read, so a new one was created", Toast.LENGTH_LONG)
@@ -737,7 +800,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 loadedContacts.add(Contact(peer.dropId, "Peer ${peer.fingerprint.take(6)}", peer.dropId, peer.publicKeyArmored, peer.fingerprint))
             }
         }
-        lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
+        if (preferStored) {
+            lockManager.replaceFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
+        } else {
+            lockManager.mergeFromStoredIdentity(stored.appPinHash, stored.duressPinHash, stored.pinSaltHex)
+        }
         migrateLegacyPinsIfNeeded(stored)
 
         val contactsWithSelfChat = withSelfChatContact(stored.mine, loadedContacts)
@@ -775,6 +842,9 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             persistIdentityAsync()
         }
         identityRepo.scrubLegacyAvatarPrivacyDropIds()
+        messagingService.hydrateReplayCache()
+        syncBlePeerSecrets()
+        syncLanMeshAuth()
         torCoordinator.applyNetworkConfig()
         torCoordinator.ensureTorEngineRunning()
         val st = _uiState.value
@@ -782,6 +852,39 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         processPendingPairUriIfReady()
         processPendingRelayImportIfReady()
         processPendingShareIfReady()
+    }
+
+    private fun syncBlePeerSecrets() {
+        val st = _uiState.value
+        val myKeys = st.myPgpKeys ?: run {
+            transport.bleMesh.updatePeerSecrets(emptyMap())
+            return
+        }
+        val contactsSnapshot = st.contacts.filter { !it.isSelfChat && it.publicKeyArmored.isNotBlank() }
+        viewModelScope.launch(Dispatchers.Default) {
+            val secrets = HashMap<String, ByteArray>(contactsSnapshot.size)
+            for (c in contactsSnapshot) {
+                val secret = StandalonePgpEngine.derivePairwiseSecret(myKeys.privateKeyArmored, c.publicKeyArmored)
+                if (secret != null) secrets[c.dropId.lowercase()] = secret
+            }
+            transport.bleMesh.updatePeerSecrets(secrets)
+            secrets.values.forEach { it.fill(0) }
+        }
+    }
+
+    private fun syncLanMeshAuth() {
+        transport.localLanMesh.setIdentityAuth(
+            signer = { challenge ->
+                val keys = _uiState.value.myPgpKeys ?: return@setIdentityAuth null
+                runCatching { StandalonePgpEngine.signChallenge(challenge, keys.privateKeyArmored) }.getOrNull()
+            },
+            verifier = { claimedDropId, challenge, proof ->
+                val contact = _uiState.value.contacts.firstOrNull {
+                    !it.isSelfChat && it.dropId.equals(claimedDropId, ignoreCase = true)
+                } ?: return@setIdentityAuth false
+                StandalonePgpEngine.verifyChallenge(challenge, proof, contact.publicKeyArmored)
+            }
+        )
     }
 
     private fun withSelfChatContact(keys: PgpKeyPairArmored, contacts: List<Contact>): List<Contact> {
@@ -818,6 +921,8 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun persistIdentityAsync() {
+        syncBlePeerSecrets()
+        syncLanMeshAuth()
         if (_uiState.value.ephemeralMode) return
         val snapshot = buildIdentitySnapshot() ?: return
         viewModelScope.launch { identityRepo.saveIdentity(snapshot, ephemeralMode = false) }
@@ -897,18 +1002,32 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                         groups = st.groups,
                         allowUnverifiedMessages = st.allowUnverifiedMessages,
                         fromRelay = fromRelay,
+                        allowContactRequests = st.allowContactRequests,
                         onGroupInviteReceived = { newGroup ->
                             var added = false
                             _uiState.update { cur ->
-                                if (cur.groups.size < MAX_JOINED_GROUPS &&
+                                val myDrop = cur.myPgpKeys?.dropId
+                                val idCollidesWithDirect = StandalonePgpEngine.isValidHex32(newGroup.id) ||
+                                    newGroup.id.equals(myDrop, ignoreCase = true) ||
+                                    cur.contacts.any { it.dropId.equals(newGroup.id, ignoreCase = true) }
+                                if (!idCollidesWithDirect &&
+                                    cur.groups.size < MAX_JOINED_GROUPS &&
                                     cur.groups.none { it.id == newGroup.id || it.groupDropId == newGroup.groupDropId }
                                 ) {
+                                    val contactFpByDrop = cur.contacts.associate {
+                                        it.dropId.lowercase() to it.fingerprint.replace(" ", "").uppercase()
+                                    }
+                                    val validatedMembers = newGroup.members
+                                        .take(64)
+                                        .filter { m ->
+                                            val knownFp = contactFpByDrop[m.dropId.lowercase()]
+                                            knownFp == null || knownFp == m.fingerprint.replace(" ", "").uppercase()
+                                        }
                                     added = true
-                                    cur.copy(groups = cur.groups + newGroup)
+                                    cur.copy(groups = cur.groups + newGroup.copy(members = validatedMembers))
                                 } else cur
                             }
                             if (added) {
-                                torCoordinator.addSubscription(newGroup.groupDropId, newGroup.groupReadToken)
                                 persistIdentityAsync()
                                 toast("Invited to group: ${newGroup.name} 👥", Toast.LENGTH_LONG)
                             }
@@ -1202,9 +1321,11 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun selectChat(chatId: String) {
         markChatRead(chatId)
         _uiState.update { st ->
+            val matchedContact = st.contacts.find { it.dropId == chatId }
+            val matchedGroup = if (matchedContact == null) st.groups.find { it.id == chatId } else null
             st.copy(
-                activeChatContact = st.contacts.find { it.dropId == chatId },
-                activeChatGroup = st.groups.find { it.id == chatId },
+                activeChatContact = matchedContact,
+                activeChatGroup = matchedGroup,
                 activeChatIsRequest = false,
                 navScreen = AppNavScreen.CHAT_VIEW
             )
@@ -1384,7 +1505,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { st ->
             st.copy(groups = st.groups + group, activeChatGroup = group, activeChatContact = null, navScreen = AppNavScreen.CHAT_VIEW)
         }
-        torCoordinator.addSubscription(group.groupDropId, group.groupReadToken)
         persistIdentityAsync()
         val st = _uiState.value
         st.myPgpKeys?.let { keys -> viewModelScope.launch { messagingService.inviteMembersToGroup(group, keys, st.userAlias) } }
@@ -1554,15 +1674,35 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun importEncryptedBackup(backupJson: String, passphrase: String): Result<Unit> =
-        vault.importBackup(backupJson, passphrase).map { stored ->
-            messagingService.clearAllMessages()
+        vault.importBackup(backupJson, passphrase).mapCatching { stored ->
+            val mine = stored.mine
+            require(
+                StandalonePgpEngine.isValidHex32(mine.dropId) &&
+                    StandalonePgpEngine.isValidHex32(mine.readToken) &&
+                    StandalonePgpEngine.deriveDropId(mine.readToken) == mine.dropId
+            ) { "Backup contains an invalid identity Drop-ID or Read-Token" }
+            StandalonePgpEngine.parsePeerKey(mine.publicKeyArmored)
+            require(mine.privateKeyArmored.contains("-----BEGIN PGP PRIVATE KEY BLOCK-----")) {
+                "Backup contains an invalid private key"
+            }
+            messagingService.clearAllMessages(wipePersistedReplay = true)
             StandalonePgpEngine.clearCache()
             lastReadByChat.value = emptyMap()
             applyLoadedIdentity(stored, preferStored = true)
             val ephemeral = _uiState.value.ephemeralMode
             if (!ephemeral) {
-                val lockOn = !stored.appPinHash.isNullOrBlank() || _uiState.value.lockEnabled
-                _uiState.update { it.copy(lockEnabled = lockOn) }
+                val hasImportedPin = !stored.appPinHash.isNullOrBlank()
+                val allowDeviceAuth = _uiState.value.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+                // Clear stale lock slots from any previous identity so the imported identity is
+                // never encrypted under an old PIN; attach authSlot immediately if available.
+                identityRepo.configureVaultLock(lockEnabled = false, clearPinSlot = true)
+                val authSlotReady = if ((hasImportedPin || _uiState.value.lockEnabled) && allowDeviceAuth) {
+                    identityRepo.configureVaultLock(lockEnabled = true, clearPinSlot = true, enableDeviceAuth = true)
+                } else {
+                    false
+                }
+                val lockOn = hasImportedPin || authSlotReady
+                _uiState.update { it.copy(lockEnabled = lockOn, isLocked = hasImportedPin && !authSlotReady) }
                 identityRepo.saveRelayAndAliasPrefs(
                     _uiState.value.relayServerUrl,
                     _uiState.value.userAlias,
@@ -1612,6 +1752,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val st = _uiState.value
         runCatching {
             val locked = lockManager.setAppPin(pin, st.ephemeralMode)
+            if (!st.ephemeralMode) {
+                identityRepo.configureVaultLock(
+                    lockEnabled = locked,
+                    appPin = pin,
+                    clearPinSlot = pin == null,
+                    enableDeviceAuth = locked && st.biometricUnlockEnabled && lockManager.hasDeviceKeyguard()
+                )
+            }
             _uiState.update { it.copy(lockEnabled = locked, appPinConfigured = lockManager.hasAppPin) }
             persistIdentityAsync()
         }.onFailure { err ->
@@ -1672,6 +1820,22 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
             identityRepo.saveSavedMessagesEnabled(false, ephemeralMode = true)
             viewModelScope.launch { identityRepo.wipeStorageOnly() }
         } else if (!newEphemeral) {
+            if (!effectiveLock) {
+                identityRepo.configureVaultLock(lockEnabled = false)
+            } else if (!current.lockEnabled || current.ephemeralMode) {
+                val enableDeviceAuth = (current.biometricUnlockEnabled || !lockManager.hasAppPin) &&
+                    lockManager.hasDeviceKeyguard()
+                val slotConfigured = identityRepo.configureVaultLock(
+                    lockEnabled = true,
+                    enableDeviceAuth = enableDeviceAuth
+                )
+                if (!slotConfigured) {
+                    effectiveLock = false
+                    _uiState.update { it.copy(lockEnabled = false) }
+                    identityRepo.saveNetworkConfigPrefs(cleanUrl, cleanAlias, effectiveTor, newKeepAlive, newEphemeral, false)
+                    toast("Re-enter your App PIN or unlock with device credentials to re-enable vault lock.", Toast.LENGTH_LONG)
+                }
+            }
             persistCurrentStateSync()
         }
 
@@ -1886,6 +2050,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun setBiometricUnlockEnabled(enabled: Boolean) {
         _uiState.update { it.copy(biometricUnlockEnabled = enabled) }
         identityRepo.saveBiometricUnlockEnabled(enabled)
+        val st = _uiState.value
+        if (!st.ephemeralMode && st.lockEnabled) {
+            identityRepo.configureVaultLock(
+                lockEnabled = true,
+                enableDeviceAuth = enabled && lockManager.hasDeviceKeyguard()
+            )
+            persistIdentityAsync()
+        }
     }
 
     fun setAllowUnverifiedMessages(allowed: Boolean) {
@@ -2642,11 +2814,14 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun executePanicWipe() {
         shredCameraCacheDirectory(appContext)
         shredPdfCacheDirectory(appContext)
+        com.ghostkey.app.ui.components.shredAvatarCacheDirectory(appContext)
         MediaExporter.purgeSharedExports(appContext)
         PushNotificationManager.clearMessageNotifications(appContext)
-        messagingService.clearAllMessages()
+        messagingService.clearAllMessages(wipePersistedReplay = true)
         identityRepo.clearOutgoingSeqs()
         identityRepo.wipeScheduledQueue()
+        transport.localLanMesh.setIdentityAuth(null, null)
+        transport.bleMesh.updatePeerSecrets(emptyMap())
         transport.wipeAll()
         audioCoordinator.wipe()
         lockManager.clearClipboardAndSecrets()

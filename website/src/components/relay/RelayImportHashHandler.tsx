@@ -46,6 +46,9 @@ export function RelayImportHashHandler() {
       if (parsed) {
         setRelayConfig(parsed);
         setOwlyMood("CURIOUS");
+        try {
+          window.history.replaceState(null, "", window.location.pathname);
+        } catch { /* ignore */ }
       }
     };
 

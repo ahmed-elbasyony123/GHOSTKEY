@@ -3,11 +3,14 @@ package com.ghostkey.app.crypto
 import com.ghostkey.app.util.GhostKeyUtils
 import org.bouncycastle.bcpg.ArmoredOutputStream
 import org.bouncycastle.bcpg.CompressionAlgorithmTags
+import org.bouncycastle.bcpg.ECDHPublicBCPGKey
+import org.bouncycastle.bcpg.ECSecretBCPGKey
 import org.bouncycastle.bcpg.HashAlgorithmTags
 import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags
 import org.bouncycastle.bcpg.sig.KeyFlags
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.jce.spec.ECNamedCurveGenParameterSpec
+import org.bouncycastle.math.ec.rfc7748.X25519
 import org.bouncycastle.openpgp.*
 import org.bouncycastle.openpgp.operator.jcajce.*
 import java.io.ByteArrayInputStream
@@ -18,6 +21,7 @@ import java.security.MessageDigest
 import java.security.Provider
 import java.security.SecureRandom
 import java.security.Security
+import java.util.Base64
 import java.util.Collections
 import java.util.Date
 import java.util.LinkedHashMap
@@ -684,6 +688,112 @@ object StandalonePgpEngine {
             if (sig.verifyCertification(uid, masterKey)) return true
         }
         return false
+    }
+
+    /**
+     * Derives a symmetric 32-byte pairwise secret from our X25519 encryption subkey and a peer's
+     * X25519 encryption subkey, domain-separated for rotating BLE recipient tags.
+     */
+    fun derivePairwiseSecret(myPrivateKeyArmored: String, peerPublicKeyArmored: String): ByteArray? {
+        return runCatching {
+            val privRingCollection = secretRingCollectionCache.getOrPut(myPrivateKeyArmored) {
+                val privStream = PGPUtil.getDecoderStream(ByteArrayInputStream(myPrivateKeyArmored.toByteArray(Charsets.UTF_8)))
+                PGPSecretKeyRingCollection(privStream, fingerprintCalc())
+            }
+            val decryptor = JcePBESecretKeyDecryptorBuilder().setProvider(bcProvider).build("".toCharArray())
+            var myPrivKey: PGPPrivateKey? = null
+            for (ring in privRingCollection) {
+                for (secKey in ring) {
+                    if (secKey.publicKey.isEncryptionKey && secKey.publicKey.algorithm == PGPPublicKey.ECDH) {
+                        myPrivKey = secKey.extractPrivateKey(decryptor)
+                        break
+                    }
+                }
+                if (myPrivKey != null) break
+            }
+            val peerEncKey = readPublicKey(peerPublicKeyArmored)
+            if (myPrivKey == null || peerEncKey.algorithm != PGPPublicKey.ECDH) return@runCatching null
+
+            val ecPriv = myPrivKey.privateKeyDataPacket as? ECSecretBCPGKey ?: return@runCatching null
+            val ecPub = peerEncKey.publicKeyPacket.key as? ECDHPublicBCPGKey ?: return@runCatching null
+
+            // OpenPGP v4 Curve25519 public points carry a 0x40 prefix byte + 32-byte little-endian u-coordinate.
+            val rawPubEncoded = ecPub.encodedPoint.toByteArray()
+            val pubBytes = when {
+                rawPubEncoded.size == 33 && rawPubEncoded[0] == 0x40.toByte() -> rawPubEncoded.copyOfRange(1, 33)
+                rawPubEncoded.size == 32 -> rawPubEncoded
+                rawPubEncoded.size < 32 -> ByteArray(32).also {
+                    System.arraycopy(rawPubEncoded, 0, it, 32 - rawPubEncoded.size, rawPubEncoded.size)
+                }
+                else -> return@runCatching null
+            }
+
+            // OpenPGP v4 Curve25519 secret scalar MPI is big-endian; RFC 7748 X25519 expects little-endian.
+            val rawPrivMag = ecPriv.x.toByteArray()
+            val privBe = ByteArray(32)
+            val srcOffset = if (rawPrivMag.size > 32) rawPrivMag.size - 32 else 0
+            val copyLen = minOf(rawPrivMag.size, 32)
+            System.arraycopy(rawPrivMag, srcOffset, privBe, 32 - copyLen, copyLen)
+            val privLe = ByteArray(32) { i -> privBe[31 - i] }
+            rawPrivMag.fill(0)
+            privBe.fill(0)
+
+            val sharedRaw = ByteArray(32)
+            try {
+                X25519.scalarMult(privLe, 0, pubBytes, 0, sharedRaw, 0)
+                if (sharedRaw.all { it == 0.toByte() }) return@runCatching null
+                val md = MessageDigest.getInstance("SHA-256")
+                md.update("gk-ble-pairwise-v1:".toByteArray(Charsets.UTF_8))
+                md.update(sharedRaw)
+                md.digest()
+            } finally {
+                privLe.fill(0)
+                sharedRaw.fill(0)
+            }
+        }.getOrNull()
+    }
+
+    /** Signs a LAN mesh authentication challenge with our primary Ed25519 OpenPGP signing key. */
+    fun signChallenge(challenge: String, privateKeyArmored: String): String {
+        val (signingSecret, signingPrivate) = findSigningKey(privateKeyArmored)
+        val sigGen = PGPSignatureGenerator(
+            JcaPGPContentSignerBuilder(signingSecret.publicKey.algorithm, HashAlgorithmTags.SHA256)
+                .setProvider(bcProvider)
+        )
+        sigGen.init(PGPSignature.BINARY_DOCUMENT, signingPrivate)
+        val msgBytes = "ghostkey-lan-auth-v1:$challenge".toByteArray(Charsets.UTF_8)
+        sigGen.update(msgBytes)
+        val out = ByteArrayOutputStream()
+        sigGen.generate().encode(out)
+        return Base64.getEncoder().encodeToString(out.toByteArray())
+    }
+
+    /** Verifies a LAN mesh authentication challenge proof against a known contact's OpenPGP public key. */
+    fun verifyChallenge(challenge: String, proofBase64: String, peerPublicKeyArmored: String): Boolean {
+        if (challenge.isBlank() || proofBase64.isBlank() || peerPublicKeyArmored.isBlank()) return false
+        return runCatching {
+            val sigBytes = Base64.getDecoder().decode(proofBase64)
+            val fact = PGPObjectFactory(ByteArrayInputStream(sigBytes), fingerprintCalc())
+            val sigList = fact.nextObject() as? PGPSignatureList ?: return@runCatching false
+            if (sigList.isEmpty) return@runCatching false
+            val sig = sigList.get(0)
+            if (sig.signatureType != PGPSignature.BINARY_DOCUMENT || sig.hashAlgorithm !in acceptedSignatureHashes) {
+                return@runCatching false
+            }
+            val now = Date()
+            val ring = readSinglePublicRing(peerPublicKeyArmored)
+            val signingKey = ring.getPublicKey(sig.keyID) ?: return@runCatching false
+            val masterKey = ring.publicKey ?: return@runCatching false
+            if (!isUsable(masterKey, now) || !isUsable(signingKey, now) || !hasSignDataFlag(masterKey, signingKey)) {
+                return@runCatching false
+            }
+            if (signingKey.keyID != masterKey.keyID && !hasValidSubkeyBinding(masterKey, signingKey, requireBackSig = true)) {
+                return@runCatching false
+            }
+            sig.init(JcaPGPContentVerifierBuilderProvider().setProvider(bcProvider), signingKey)
+            sig.update("ghostkey-lan-auth-v1:$challenge".toByteArray(Charsets.UTF_8))
+            sig.verify()
+        }.getOrDefault(false)
     }
 
     // ---------------------------------------------------------------------------------------

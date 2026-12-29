@@ -34,6 +34,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.ghostkey.app.ui.motion.GhostSprings
@@ -470,6 +473,12 @@ fun GhostModalSheet(
             )
         }
     ) {
+        val windowView = LocalView.current
+        SideEffect {
+            val w = (windowView.parent as? DialogWindowProvider)?.window
+            w?.decorView?.filterTouchesWhenObscured = true
+            w?.decorView?.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -566,6 +575,12 @@ fun GhostDialogCard(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val windowView = LocalView.current
+        SideEffect {
+            val w = (windowView.parent as? DialogWindowProvider)?.window
+            w?.decorView?.filterTouchesWhenObscured = true
+            w?.decorView?.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

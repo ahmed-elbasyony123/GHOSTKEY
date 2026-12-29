@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ghostkey.app.crypto.BackupCrypto
 import com.ghostkey.app.net.RelayInfo
 import com.ghostkey.app.ui.AppIcons
 import com.ghostkey.app.ui.components.*
@@ -500,7 +501,7 @@ internal fun BackupExportSheet(
                         Modifier
                     },
                     onClick = {
-                        if (passphrase.length < 6) {
+                        if (passphrase.length < BackupCrypto.MIN_EXPORT_PASSPHRASE_LENGTH) {
                             haptics.reject()
                             error = strings.backupPassphraseMinError
                         } else {

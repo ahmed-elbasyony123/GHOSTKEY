@@ -38,3 +38,10 @@
 
 # ZXing Core (QR code generation & scanning — R8 strips unused 1D/2D formats)
 -dontwarn com.google.zxing.**
+
+# Strip verbose/debug/info logs in release builds to avoid leaking metadata to logcat
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

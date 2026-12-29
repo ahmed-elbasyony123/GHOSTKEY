@@ -555,6 +555,13 @@ class LoopbackRelayServer(
                 replyAuthFailure(output, auth, keepAlive = allowKeepAlive)
                 return allowKeepAlive
             }
+            if (body.has("sendTokenHash")) {
+                val rawHash = if (body.isNull("sendTokenHash")) "" else body.optStringOrNull("sendTokenHash")
+                if (rawHash == null || !store.setSendTokenHash(dropId, rawHash)) {
+                    writeJsonResponse(output, 400, JSONObject().put("error", "Invalid sendTokenHash"), keepAlive = allowKeepAlive)
+                    return allowKeepAlive
+                }
+            }
             writeJsonResponse(output, 200, JSONObject().put("success", true), keepAlive = allowKeepAlive)
             return allowKeepAlive
         }
@@ -572,7 +579,9 @@ class LoopbackRelayServer(
                 return allowKeepAlive
             }
             val ttlSeconds = body.optFiniteDoubleOrNull("ttlSeconds")
-            when (val enq = store.enqueueMessage(dropId, ciphertext, ttlSeconds, nowMs)) {
+            val sendToken = request.headers["x-send-token"]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: body.optStringOrNull("sendToken")?.trim()
+            when (val enq = store.enqueueMessage(dropId, ciphertext, ttlSeconds, nowMs, sendToken)) {
                 is EnqueueResult.Error -> {
                     writeJsonResponse(output, enq.statusCode, JSONObject().put("error", enq.error), enq.headers, keepAlive = allowKeepAlive)
                 }
@@ -1060,9 +1069,16 @@ class LoopbackRelayServer(
             output.flush()
 
             socket.soTimeout = 0
-            val wsSession = WsClientSession(socket, output, clock())
+            val wsSession = WsClientSession(
+                socket = socket,
+                output = output,
+                nowMs = clock(),
+                maxBackpressureBytes = config.wsBackpressureBytes,
+                writerThreadName = "ghost-relay-ws-writer-${wsWriterCounter.getAndIncrement()}"
+            )
             session = wsSession
             wsClients.add(wsSession)
+            wsSession.startWriter()
 
             wsSession.authTimeoutFuture = scheduler?.schedule(
                 {
@@ -1089,6 +1105,7 @@ class LoopbackRelayServer(
 
     private fun runWebSocketFrameLoop(session: WsClientSession, input: BufferedInputStream) {
         var fragmentedOpcode = -1
+        var fragmentCount = 0
         var fragmentBuffer: ByteArrayOutputStream? = null
 
         while (running.get() && !session.isClosed()) {
@@ -1096,6 +1113,17 @@ class LoopbackRelayServer(
             if (b0 == -1) break
             val b1 = input.read()
             if (b1 == -1) break
+
+            val frameNowMs = clock()
+            if ((frameNowMs - session.msgWinStartMs) >= 60_000L) {
+                session.msgWinStartMs = frameNowMs
+                session.msgWinCount = 0
+            }
+            session.msgWinCount++
+            if (session.msgWinCount > config.wsMaxMsgsPerMin * 2) {
+                session.closeGracefully(1008, "Rate limit exceeded")
+                return
+            }
 
             val fin = (b0 and 0x80) != 0
             val rsv = b0 and 0x70
@@ -1178,6 +1206,7 @@ class LoopbackRelayServer(
                             handleWsTextMessage(session, String(payload, Charsets.UTF_8))
                         } else {
                             fragmentedOpcode = opcode
+                            fragmentCount = 1
                             fragmentBuffer = ByteArrayOutputStream(payload.size.coerceAtLeast(256)).apply {
                                 write(payload)
                             }
@@ -1187,6 +1216,10 @@ class LoopbackRelayServer(
                         val activeBuf = fragmentBuffer
                         if (fragmentedOpcode == -1 || activeBuf == null) {
                             session.closeGracefully(1002, "Unexpected continuation frame")
+                            return
+                        }
+                        if (++fragmentCount > 32) {
+                            session.closeGracefully(1009, "Too many fragments")
                             return
                         }
                         if (activeBuf.size().toLong() + payload.size > effectiveMaxPayload) {
@@ -1287,7 +1320,8 @@ class LoopbackRelayServer(
                 val token = json.optStringOrNull("readToken") ?: json.optStringOrNull("token")
                 when (val auth = store.authenticate(dropId, token, nowMs)) {
                     is AuthResult.Success -> {
-                        if (session.subs.add(dropId)) {
+                        val newlySubscribed = session.subs.add(dropId)
+                        if (newlySubscribed) {
                             activeSubscriptions
                                 .computeIfAbsent(dropId) { ConcurrentHashMap.newKeySet() }
                                 .add(session)
@@ -1298,15 +1332,17 @@ class LoopbackRelayServer(
                                 .put("type", "SUBSCRIBED")
                                 .put("dropId", dropId)
                         )
-                        val backlog = store.snapshotBacklog(dropId, nowMs)
-                        for (msg in backlog) {
-                            if (session.isClosed() || !session.subs.contains(dropId)) break
-                            session.sendJson(
-                                JSONObject()
-                                    .put("type", "MESSAGE")
-                                    .put("dropId", dropId)
-                                    .put("message", wireMessageToJson(msg))
-                            )
+                        if (newlySubscribed) {
+                            val backlog = store.snapshotBacklog(dropId, nowMs)
+                            for (msg in backlog) {
+                                if (session.isClosed() || !session.subs.contains(dropId)) break
+                                session.sendJson(
+                                    JSONObject()
+                                        .put("type", "MESSAGE")
+                                        .put("dropId", dropId)
+                                        .put("message", wireMessageToJson(msg))
+                                )
+                            }
                         }
                     }
                     is AuthResult.Capacity -> {
@@ -1422,7 +1458,7 @@ class LoopbackRelayServer(
         if (wsClients.remove(session)) {
             activeWsCount.decrementAndGet()
         }
-        session.forceClose()
+        session.drainAndForceClose(150L)
     }
 
     private fun removeSubscription(dropId: String, session: WsClientSession) {
@@ -1436,9 +1472,15 @@ class LoopbackRelayServer(
     private class WsClientSession(
         private val socket: Socket,
         private val output: OutputStream,
-        nowMs: Long
+        nowMs: Long,
+        private val maxBackpressureBytes: Long,
+        private val writerThreadName: String
     ) {
-        private val writeLock = Any()
+        private val queueLock = Object()
+        private val outboundQueue = ArrayDeque<ByteArray>()
+        private var queuedBytes: Long = 0L
+        private var closeAfterDrain: Boolean = false
+        private var writerFinished: Boolean = false
         private val closed = AtomicBoolean(false)
         val subs: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -1446,6 +1488,50 @@ class LoopbackRelayServer(
         var msgWinStartMs: Long = nowMs
         var msgWinCount: Int = 0
         @Volatile var authTimeoutFuture: ScheduledFuture<*>? = null
+
+        fun startWriter() {
+            val writer = Thread({ runWriterLoop() }, writerThreadName).apply {
+                isDaemon = true
+            }
+            writer.start()
+        }
+
+        private fun runWriterLoop() {
+            try {
+                while (true) {
+                    var frame: ByteArray? = null
+                    var shouldCloseAfter = false
+                    synchronized(queueLock) {
+                        while (outboundQueue.isEmpty() && !closed.get() && !closeAfterDrain) {
+                            queueLock.wait(1000L)
+                        }
+                        if (outboundQueue.isNotEmpty()) {
+                            frame = outboundQueue.removeFirst()
+                            queuedBytes = (queuedBytes - frame!!.size).coerceAtLeast(0L)
+                            if (outboundQueue.isEmpty()) queueLock.notifyAll()
+                        } else if (closed.get() || closeAfterDrain) {
+                            shouldCloseAfter = true
+                        }
+                    }
+                    if (shouldCloseAfter) break
+                    val bytes = frame ?: continue
+                    try {
+                        output.write(bytes)
+                        output.flush()
+                    } catch (_: IOException) {
+                        break
+                    }
+                }
+            } catch (_: InterruptedException) {
+                // Exiting writer loop
+            } finally {
+                synchronized(queueLock) {
+                    writerFinished = true
+                    queueLock.notifyAll()
+                }
+                forceClose()
+            }
+        }
 
         fun isClosed(): Boolean = closed.get() || socket.isClosed
 
@@ -1459,48 +1545,59 @@ class LoopbackRelayServer(
 
         fun sendFrame(opcode: Int, payload: ByteArray): Boolean {
             if (closed.get()) return false
-            return synchronized(writeLock) {
-                if (closed.get()) return@synchronized false
-                try {
-                    val len = payload.size
-                    val header = when {
-                        len <= 125 -> byteArrayOf(
-                            (0x80 or (opcode and 0x0F)).toByte(),
-                            len.toByte()
-                        )
-                        len <= 65_535 -> byteArrayOf(
-                            (0x80 or (opcode and 0x0F)).toByte(),
-                            126.toByte(),
-                            ((len ushr 8) and 0xFF).toByte(),
-                            (len and 0xFF).toByte()
-                        )
-                        else -> {
-                            val longLen = len.toLong()
-                            byteArrayOf(
-                                (0x80 or (opcode and 0x0F)).toByte(),
-                                127.toByte(),
-                                ((longLen ushr 56) and 0xFF).toByte(),
-                                ((longLen ushr 48) and 0xFF).toByte(),
-                                ((longLen ushr 40) and 0xFF).toByte(),
-                                ((longLen ushr 32) and 0xFF).toByte(),
-                                ((longLen ushr 24) and 0xFF).toByte(),
-                                ((longLen ushr 16) and 0xFF).toByte(),
-                                ((longLen ushr 8) and 0xFF).toByte(),
-                                (longLen and 0xFF).toByte()
-                            )
-                        }
-                    }
-                    output.write(header)
-                    if (payload.isNotEmpty()) {
-                        output.write(payload)
-                    }
-                    output.flush()
-                    true
-                } catch (_: IOException) {
-                    forceClose()
-                    false
+            val frameBytes = encodeFrame(opcode, payload)
+            var overflow = false
+            synchronized(queueLock) {
+                if (closed.get() || closeAfterDrain) return false
+                if (queuedBytes + frameBytes.size > maxBackpressureBytes.toLong()) {
+                    overflow = true
+                } else {
+                    outboundQueue.addLast(frameBytes)
+                    queuedBytes += frameBytes.size
+                    queueLock.notify()
                 }
             }
+            if (overflow) {
+                forceClose()
+                return false
+            }
+            return true
+        }
+
+        private fun encodeFrame(opcode: Int, payload: ByteArray): ByteArray {
+            val len = payload.size
+            val header = when {
+                len <= 125 -> byteArrayOf(
+                    (0x80 or (opcode and 0x0F)).toByte(),
+                    len.toByte()
+                )
+                len <= 65_535 -> byteArrayOf(
+                    (0x80 or (opcode and 0x0F)).toByte(),
+                    126.toByte(),
+                    ((len ushr 8) and 0xFF).toByte(),
+                    (len and 0xFF).toByte()
+                )
+                else -> {
+                    val longLen = len.toLong()
+                    byteArrayOf(
+                        (0x80 or (opcode and 0x0F)).toByte(),
+                        127.toByte(),
+                        ((longLen ushr 56) and 0xFF).toByte(),
+                        ((longLen ushr 48) and 0xFF).toByte(),
+                        ((longLen ushr 40) and 0xFF).toByte(),
+                        ((longLen ushr 32) and 0xFF).toByte(),
+                        ((longLen ushr 24) and 0xFF).toByte(),
+                        ((longLen ushr 16) and 0xFF).toByte(),
+                        ((longLen ushr 8) and 0xFF).toByte(),
+                        (longLen and 0xFF).toByte()
+                    )
+                }
+            }
+            if (payload.isEmpty()) return header
+            val combined = ByteArray(header.size + payload.size)
+            System.arraycopy(header, 0, combined, 0, header.size)
+            System.arraycopy(payload, 0, combined, header.size, payload.size)
+            return combined
         }
 
         fun closeGracefully(code: Int, reason: String) {
@@ -1513,19 +1610,46 @@ class LoopbackRelayServer(
             if (clippedLen > 0) {
                 System.arraycopy(reasonBytes, 0, payload, 2, clippedLen)
             }
-            sendFrame(OP_CLOSE, payload)
+            val closeFrame = encodeFrame(OP_CLOSE, payload)
+            synchronized(queueLock) {
+                if (closed.get() || closeAfterDrain) return
+                closeAfterDrain = true
+                if (queuedBytes + closeFrame.size <= maxBackpressureBytes.toLong()) {
+                    outboundQueue.addLast(closeFrame)
+                    queuedBytes += closeFrame.size
+                }
+                queueLock.notify()
+            }
+        }
+
+        fun drainAndForceClose(maxWaitMs: Long) {
+            val deadline = System.nanoTime() + maxWaitMs * 1_000_000L
+            synchronized(queueLock) {
+                while (!closed.get() && closeAfterDrain && !writerFinished) {
+                    val remMs = (deadline - System.nanoTime()) / 1_000_000L
+                    if (remMs <= 0L) break
+                    runCatching { queueLock.wait(remMs) }
+                }
+            }
             forceClose()
         }
 
         fun forceClose() {
             if (closed.compareAndSet(false, true)) {
                 cancelAuthTimeout()
+                synchronized(queueLock) {
+                    outboundQueue.clear()
+                    queuedBytes = 0L
+                    closeAfterDrain = true
+                    queueLock.notifyAll()
+                }
                 runCatching { socket.close() }
             }
         }
     }
 
     companion object {
+        private val wsWriterCounter = java.util.concurrent.atomic.AtomicInteger(1)
         private const val SOCKET_BACKLOG = 64
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val MAX_PRE_AUTH_WS_FRAME_BYTES = 8L * 1024L

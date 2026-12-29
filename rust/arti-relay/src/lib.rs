@@ -79,10 +79,43 @@ impl Drop for ActiveStreamGuard {
     }
 }
 
+fn shred_dir_recursive(dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                shred_dir_recursive(&path);
+            } else if path.is_file() {
+                if let Ok(meta) = std::fs::metadata(&path) {
+                    let len = meta.len().min(1024 * 1024) as usize;
+                    if len > 0 {
+                        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&path) {
+                            use std::io::Write;
+                            let zeros = vec![0u8; len];
+                            let _ = f.write_all(&zeros);
+                            let _ = f.sync_all();
+                        }
+                    }
+                }
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn ephemeral_state_subdir(base_state_dir: &str) -> PathBuf {
+    Path::new(base_state_dir).join("ephemeral")
+}
+
 fn wipe_ephemeral_keystore(state_dir: &str) {
-    let keystore_dir = Path::new(state_dir).join("keystore");
-    if keystore_dir.exists() {
-        let _ = std::fs::remove_dir_all(keystore_dir);
+    wipe_ephemeral_dir_only(state_dir);
+}
+
+fn wipe_ephemeral_dir_only(base_state_dir: &str) {
+    let eph_dir = ephemeral_state_subdir(base_state_dir);
+    if eph_dir.exists() {
+        shred_dir_recursive(&eph_dir);
     }
 }
 
@@ -190,16 +223,22 @@ async fn run_arti_relay_daemon(
     set_last_error(String::new());
     set_onion_hostname(None);
 
-    if !persistent {
-        wipe_ephemeral_keystore(&state_dir);
-    }
+    // Always purge any leftover ephemeral state dir (even when switching to persistent mode)
+    wipe_ephemeral_dir_only(&state_dir);
+    let effective_state_dir = if persistent {
+        state_dir.clone()
+    } else {
+        let eph = ephemeral_state_subdir(&state_dir);
+        let _ = std::fs::create_dir_all(&eph);
+        eph.to_string_lossy().into_owned()
+    };
     let _keystore_guard = EphemeralKeystoreGuard {
         state_dir: state_dir.clone(),
         persistent,
     };
 
     let mut config_builder = TorClientConfigBuilder::from_directories(
-        PathBuf::from(&state_dir),
+        PathBuf::from(&effective_state_dir),
         PathBuf::from(&cache_dir),
     );
     config_builder

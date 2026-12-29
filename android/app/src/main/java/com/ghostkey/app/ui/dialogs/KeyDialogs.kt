@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ fun SafetyCodeDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptics = rememberGhostHaptics()
     val isRtl = GhostTheme.isRtl
     val digitCount = safetyNumber.count(Char::isDigit).coerceAtLeast(1)
@@ -152,8 +154,12 @@ fun SafetyCodeDialog(
             OutlinedButton(
                 onClick = {
                     haptics.confirm()
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("Safety Code", safetyNumber))
+                    com.ghostkey.app.security.SecurityLockManager.copySensitiveToClipboard(
+                        context,
+                        "Safety Code",
+                        safetyNumber,
+                        scope
+                    )
                 },
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, controlBorder),

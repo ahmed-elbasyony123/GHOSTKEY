@@ -36,7 +36,11 @@ class MeshRouterAndFragmenterTest {
         val senderRouter = MeshRouter()
         val receiverRouter = MeshRouter()
         val now = 1_700_000_000_000L
+        val senderDrop = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
         val targetDrop = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val sharedSecret = ByteArray(32) { (it + 7).toByte() }
+        senderRouter.updatePeerSecrets(mapOf(targetDrop to sharedSecret))
+        receiverRouter.updatePeerSecrets(mapOf(senderDrop to sharedSecret))
 
         val valid = senderRouter.createOutgoingPacket(
             recipientDropId = targetDrop,
@@ -44,6 +48,15 @@ class MeshRouterAndFragmenterTest {
             ttlHops = 4,
             nowMs = now
         )
+        val valid2 = senderRouter.createOutgoingPacket(
+            recipientDropId = targetDrop,
+            payloadBytes = "encrypted-envelope-2".toByteArray(),
+            ttlHops = 4,
+            nowMs = now
+        )
+        // Rotating pairwise tags must NOT match static SHA-256(dropId) and must differ per packet
+        assertFalse(valid.recipientTag.contentEquals(MeshPacket.deriveTag(targetDrop)))
+        assertFalse(valid.recipientTag.contentEquals(valid2.recipientTag))
 
         // Attacker injects forged packet carrying same packetId but bad signature
         val poisoned = valid.copy(signature = ByteArray(64) { 0x55 }).encode()
@@ -113,5 +126,32 @@ class MeshRouterAndFragmenterTest {
         // Second transfer pushing total buffered bytes over 25 is rejected cleanly
         val chunksB = fragmenter.fragment(ByteArray(30) { 2 })
         assertNull(fragmenter.onChunkReceived(chunksB[0]))
+    }
+
+    @Test
+    fun fragmenter_isolatesPerPeerActiveSetsSoOnePeerCannotExhaustGlobalSlots() {
+        val fragmenter = BleFragmenter(
+            chunkDataSize = 10,
+            maxActiveSets = 4,
+            maxActiveSetsPerPeer = 2,
+            maxFragmentsPerId = 4,
+            maxSetBytes = 64,
+            maxPeerBufferedBytes = 64L,
+            maxGlobalBufferedBytes = 1024L
+        )
+        // Attacker starts 3 incomplete transfers; 3rd is blocked by per-peer cap of 2
+        val atk1 = fragmenter.fragment(ByteArray(30) { 1 })
+        val atk2 = fragmenter.fragment(ByteArray(30) { 2 })
+        val atk3 = fragmenter.fragment(ByteArray(30) { 3 })
+        assertNull(fragmenter.onChunkReceived(atk1[0], sourceKey = "AA:BB:CC:00:00:01"))
+        assertNull(fragmenter.onChunkReceived(atk2[0], sourceKey = "AA:BB:CC:00:00:01"))
+        assertNull(fragmenter.onChunkReceived(atk3[0], sourceKey = "AA:BB:CC:00:00:01"))
+
+        // Honest peer still gets its own slots and completes reassembly cleanly
+        val honest = fragmenter.fragment(ByteArray(20) { 9 })
+        assertNull(fragmenter.onChunkReceived(honest[0], sourceKey = "11:22:33:00:00:02"))
+        val done = fragmenter.onChunkReceived(honest[1], sourceKey = "11:22:33:00:00:02")
+        assertNotNull(done)
+        assertArrayEquals(ByteArray(20) { 9 }, done)
     }
 }

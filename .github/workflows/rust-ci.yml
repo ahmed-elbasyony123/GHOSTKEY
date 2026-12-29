@@ -48,7 +48,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cargo check
-        run: cargo check --manifest-path rust/arti-relay/Cargo.toml --all-targets
+        run: cargo check --manifest-path rust/arti-relay/Cargo.toml --locked --all-targets
 
       - name: Cargo test
-        run: cargo test --manifest-path rust/arti-relay/Cargo.toml
+        run: cargo test --manifest-path rust/arti-relay/Cargo.toml --locked

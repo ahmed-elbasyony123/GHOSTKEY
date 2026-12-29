@@ -319,7 +319,7 @@ test('invalid peer keys are rejected with a message', async () => {
     await waitFor(() => /private key/i.test(bob.$('peer-error').textContent), 3000, 'private key refused');
 });
 
-test('encrypted groups: create group, E2EE invite over relay, group AES-GCM messaging', async () => {
+test('encrypted groups: create group, signed per-member fanout, rejects unsigned shared-key spoofing', async () => {
     await alice.savePeer(bob.myKey());
     await bob.savePeer(alice.myKey());
     await waitFor(() => alice.$('chat-list').children.length >= 1, 3000, 'alice chat list');
@@ -333,9 +333,34 @@ test('encrypted groups: create group, E2EE invite over relay, group AES-GCM mess
     const inviteBubble = bob.bubbles().find((b) => b.textContent.includes('Phase6 Group'));
     inviteBubble.querySelector('.special-card button').click();
     await waitFor(() => bob.app.getStateForTests().groups.length === 1, 5000, 'bob joined group');
+    assert.equal(bob.app.getStateForTests().groups[0].members.length, 1, 'invite carries verified member roster');
 
     await alice.send('secret group hello');
-    await waitFor(() => bob.bubbles().some((b) => b.textContent.includes('secret group hello')), 8000, 'bob receives group AES msg');
+    await waitFor(() => bob.bubbles().some((b) => b.textContent.includes('secret group hello')), 8000, 'bob receives signed group msg');
+
+    // Unsigned legacy shared-key ciphertext sent to groupDropId or bob's mailbox must NOT appear as a group message
+    const aliceGroup = alice.app.getStateForTests().groups[0];
+    const spoofBytes = testCore.buildText('spoofed unsigned group msg', {
+        senderAlias: 'Alice',
+        groupId: aliceGroup.id
+    });
+    const spoofCt = await testCore.encryptGroup(spoofBytes, aliceGroup.sharedKeyBase64);
+    await fetch(`http://127.0.0.1:${port}/api/v2/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dropId: aliceGroup.groupDropId, ciphertext: spoofCt })
+    });
+    await fetch(`http://127.0.0.1:${port}/api/v2/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dropId: bob.app.getStateForTests().identity.dropId, ciphertext: spoofCt })
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(
+        bob.bubbles().some((b) => b.textContent.includes('spoofed unsigned group msg')),
+        false,
+        'unsigned shared-key group message must be rejected'
+    );
 });
 
 test('clear chat for both sides wipes direct conversation on sender and peer', async () => {

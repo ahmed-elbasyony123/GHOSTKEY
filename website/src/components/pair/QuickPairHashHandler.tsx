@@ -23,6 +23,9 @@ export function QuickPairHashHandler() {
       if (code) {
         setPairCode(code);
         setOwlyMood("CURIOUS");
+        try {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        } catch { /* ignore */ }
       }
     };
 

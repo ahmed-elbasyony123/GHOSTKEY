@@ -89,19 +89,41 @@ class CryptoAndVaultLogicTest {
     }
 
     @Test
-    fun groupCrypto_encryptDecryptAndRejectsWrongKey() {
+    fun groupCrypto_generateGroupKeyProducesUnique32ByteKeys() {
         val key1 = GroupCrypto.generateGroupKey()
         val key2 = GroupCrypto.generateGroupKey()
-        val plain = "Group message".toByteArray()
+        assertNotEquals(key1, key2)
+        assertEquals(32, java.util.Base64.getDecoder().decode(key1).size)
+        assertEquals(32, java.util.Base64.getDecoder().decode(key2).size)
+    }
 
-        val ct = GroupCrypto.encrypt(plain, key1)
-        assertArrayEquals(plain, GroupCrypto.decrypt(ct, key1))
+    @Test
+    fun pgpEngine_derivePairwiseSecretIsSymmetricAndNonTrivial() {
+        val alice = StandalonePgpEngine.generateKeyPair("Alice")
+        val bob = StandalonePgpEngine.generateKeyPair("Bob")
+        val carol = StandalonePgpEngine.generateKeyPair("Carol")
 
-        try {
-            GroupCrypto.decrypt(ct, key2)
-            fail("Expected decryption with wrong key to fail")
-        } catch (_: Exception) {
-            // expected AEAD tag verification failure
-        }
+        val ab = StandalonePgpEngine.derivePairwiseSecret(alice.privateKeyArmored, bob.publicKeyArmored)
+        val ba = StandalonePgpEngine.derivePairwiseSecret(bob.privateKeyArmored, alice.publicKeyArmored)
+        val ac = StandalonePgpEngine.derivePairwiseSecret(alice.privateKeyArmored, carol.publicKeyArmored)
+
+        assertNotNull(ab)
+        assertNotNull(ba)
+        assertNotNull(ac)
+        assertEquals(32, ab!!.size)
+        assertFalse(ab.all { it == 0.toByte() })
+        assertArrayEquals("Pairwise ECDH secret must match on both sides", ab, ba)
+        assertFalse("Distinct peers must yield distinct secrets", ab.contentEquals(ac))
+    }
+
+    @Test
+    fun pgpEngine_challengeSignAndVerifyMatchesExpectedPeer() {
+        val alice = StandalonePgpEngine.generateKeyPair("Alice")
+        val bob = StandalonePgpEngine.generateKeyPair("Bob")
+
+        val proof = StandalonePgpEngine.signChallenge("lan-challenge-42", alice.privateKeyArmored)
+        assertTrue(StandalonePgpEngine.verifyChallenge("lan-challenge-42", proof, alice.publicKeyArmored))
+        assertFalse(StandalonePgpEngine.verifyChallenge("wrong-challenge", proof, alice.publicKeyArmored))
+        assertFalse(StandalonePgpEngine.verifyChallenge("lan-challenge-42", proof, bob.publicKeyArmored))
     }
 }

@@ -217,6 +217,9 @@ class RelayActivity : ComponentActivity() {
         }
     }
 
+    private val clipboardClearHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingClipboardClear: Runnable? = null
+
     private fun copyToClipboard(value: String, toastMessage: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val clip = ClipData.newPlainText("Ghost Relay", value).apply {
@@ -227,6 +230,20 @@ class RelayActivity : ComponentActivity() {
             }
         }
         cm.setPrimaryClip(clip)
+        pendingClipboardClear?.let(clipboardClearHandler::removeCallbacks)
+        val clearTask = Runnable {
+            runCatching {
+                if (cm.hasPrimaryClip() && cm.primaryClip?.getItemAt(0)?.text?.toString() == value) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        cm.clearPrimaryClip()
+                    } else {
+                        cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
+                }
+            }
+        }
+        pendingClipboardClear = clearTask
+        clipboardClearHandler.postDelayed(clearTask, 45_000L)
         Toast.makeText(this, toastMessage, Toast.LENGTH_SHORT).show()
     }
 
