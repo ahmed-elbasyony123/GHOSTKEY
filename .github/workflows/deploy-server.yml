@@ -85,7 +85,7 @@ jobs:
             --exclude 'node_modules/' \
             --exclude '*.log' \
             --exclude '*.bak' \
-            -e "ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15" \
+            -e "ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15" \
             ./server/ "${DEPLOY_USER}@${DEPLOY_HOST}:~/server/"
 
       - name: Install Prod Dependencies & Restart Relay Service
@@ -94,7 +94,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'EOF'
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<'EOF'
             set -euo pipefail
             cd "$HOME/server"
             npm ci --omit=dev

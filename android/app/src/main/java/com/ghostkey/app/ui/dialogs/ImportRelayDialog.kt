@@ -106,6 +106,7 @@ internal fun ImportRelayDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val clipboardScope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = rememberGhostHaptics()
 
     var activeTab by remember { mutableStateOf(ImportRelayTab.SCAN) }
@@ -434,8 +435,12 @@ internal fun ImportRelayDialog(
                             textColor = palette.textPrimary,
                             onCopy = {
                                 haptics.confirm()
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("Active Relay", pendingConfig.primaryUrl))
+                                com.ghostkey.app.security.SecurityLockManager.copySensitiveToClipboard(
+                                    context,
+                                    "Active Relay",
+                                    pendingConfig.primaryUrl,
+                                    clipboardScope
+                                )
                             }
                         )
 
@@ -446,8 +451,12 @@ internal fun ImportRelayDialog(
                                 textColor = palette.textSecondary,
                                 onCopy = {
                                     haptics.confirm()
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("Backup Relay", pendingConfig.backupUrl))
+                                    com.ghostkey.app.security.SecurityLockManager.copySensitiveToClipboard(
+                                        context,
+                                        "Backup Relay",
+                                        pendingConfig.backupUrl,
+                                        clipboardScope
+                                    )
                                 }
                             )
                         }
@@ -606,8 +615,12 @@ internal fun ImportRelayDialog(
                                             IconButton(
                                                 onClick = {
                                                     haptics.confirm()
-                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    cm?.setPrimaryClip(ClipData.newPlainText("Build SHA-256", probeState.buildSha256))
+                                                    com.ghostkey.app.security.SecurityLockManager.copySensitiveToClipboard(
+                                                        context,
+                                                        "Build SHA-256",
+                                                        probeState.buildSha256,
+                                                        clipboardScope
+                                                    )
                                                 },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
@@ -708,6 +721,7 @@ internal fun ShareRelayQrDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val clipboardScope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = rememberGhostHaptics()
 
     val deepLink = remember(primaryUrl, backupUrl) {

@@ -66,6 +66,35 @@ internal class SecurityLockManager(
     companion object {
         private const val MAX_SILENT_PEEK_ATTEMPTS = 4
         private const val MAX_LOCKOUT_MS = 300_000L
+
+        fun copySensitiveToClipboard(
+            context: Context?,
+            label: String,
+            value: String,
+            scope: CoroutineScope
+        ) {
+            val clipboard = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            val clip = ClipData.newPlainText(label, value).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    description.extras = PersistableBundle().apply {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    }
+                }
+            }
+            clipboard.setPrimaryClip(clip)
+            scope.launch {
+                delay(45_000L)
+                runCatching {
+                    if (clipboard.hasPrimaryClip() && clipboard.primaryClip?.getItemAt(0)?.text?.toString() == value) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            clipboard.clearPrimaryClip()
+                        } else {
+                            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     var failedPinAttempts: Int = 0
@@ -241,27 +270,7 @@ internal class SecurityLockManager(
         (context?.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isDeviceSecure == true
 
     fun copySensitiveWithAutoClear(label: String, value: String, scope: CoroutineScope) {
-        val clipboard = context?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        val clip = ClipData.newPlainText(label, value).apply {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                description.extras = PersistableBundle().apply {
-                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                }
-            }
-        }
-        clipboard.setPrimaryClip(clip)
-        scope.launch {
-            delay(45_000L)
-            runCatching {
-                if (clipboard.hasPrimaryClip() && clipboard.primaryClip?.getItemAt(0)?.text?.toString() == value) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        clipboard.clearPrimaryClip()
-                    } else {
-                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-                    }
-                }
-            }
-        }
+        copySensitiveToClipboard(context, label, value, scope)
     }
 
     fun clearClipboardAndSecrets() {

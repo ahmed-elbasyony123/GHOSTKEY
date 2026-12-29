@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,12 +61,12 @@ fun SecurityStatusDialog(
     val palette = GhostTheme.colors
     val strings = GhostTheme.strings
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptics = rememberGhostHaptics()
     val controlBorder = if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.divider
     val copyToClipboard: (String, String) -> Unit = { label, value ->
         haptics.confirm()
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText(label, value))
+        com.ghostkey.app.security.SecurityLockManager.copySensitiveToClipboard(context, label, value, scope)
     }
 
     GhostModalSheet(

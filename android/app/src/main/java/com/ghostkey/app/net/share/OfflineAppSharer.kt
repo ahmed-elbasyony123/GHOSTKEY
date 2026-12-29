@@ -109,7 +109,7 @@ class OfflineAppSharer(private val context: Context) {
         _state.value = activeState
 
         acceptJob = shareScope.launch {
-            Log.i(TAG, "Offline APK share server listening on $shareUrl (${apkFile.length()} bytes)")
+            Log.i(TAG, "Offline APK share server started (${apkFile.length()} bytes)")
             while (!socket.isClosed) {
                 try {
                     val client = socket.accept()
