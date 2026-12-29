@@ -293,6 +293,11 @@ function renderMedia(doc, payload, ctx, isOutgoing = false) {
             img.draggable = false;
             img.addEventListener('contextmenu', (e) => e.preventDefault());
         }
+        img.addEventListener('click', () => {
+            if (typeof ctx.onOpenLightbox === 'function') {
+                ctx.onOpenLightbox(img.src, filename, isProtectedRamOnly);
+            }
+        });
         wrap.appendChild(img);
         const caption = el(doc, 'div', 'media-name-row');
         caption.appendChild(el(doc, 'span', 'media-name', filename));

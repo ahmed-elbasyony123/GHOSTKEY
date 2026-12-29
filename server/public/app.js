@@ -53,8 +53,10 @@ export function startApp(env) {
         rvCountdownTimer: null,
         ttlSeconds: 0,
         theme: 'light',
+        themeMode: 'system',
         lang: 'en',
         activeNav: 'chats',
+        settingsSubpage: 'hub',
         fontSize: 'default',
         useSystemFont: false,
         quickReactions: [...QUICK_REACTIONS],
@@ -69,7 +71,7 @@ export function startApp(env) {
         dismissedVerifyBannerIds: new Set(),
         untrustedBannerDismissed: false,
         scheduledMessages: [],
-        logsCollapsed: false,
+        logsCollapsed: true,
         privacyShield: true,
         e2eeReceiptsEnabled: true,
         relayApiUrl: '',
@@ -150,9 +152,90 @@ export function startApp(env) {
         box.scrollTop = box.scrollHeight;
     }
 
+    function setBtnLabel(id, text) {
+        const node = $(id);
+        if (!node) return;
+        const label = node.querySelector?.('.btn-label');
+        if (label) label.textContent = text;
+        else node.textContent = text;
+        if (node.hasAttribute?.('aria-label')) node.setAttribute('aria-label', text);
+        node.title = text;
+    }
+
+    function resolveTheme() {
+        if (state.themeMode === 'dark' || state.themeMode === 'light') return state.themeMode;
+        try {
+            if (typeof win.matchMedia === 'function' && win.matchMedia('(prefers-color-scheme: dark)').matches) {
+                return 'dark';
+            }
+        } catch (_) {}
+        return state.theme === 'dark' ? 'dark' : 'light';
+    }
+
+    function closePopovers() {
+        $('chat-more-menu')?.classList.add('hidden');
+        $('chat-more-btn')?.setAttribute('aria-expanded', 'false');
+        $('composer-plus-menu')?.classList.add('hidden');
+        $('composer-plus-btn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    function openSettingsSubpage(page = 'hub') {
+        const next = ['hub', 'appearance', 'privacy', 'network'].includes(page) ? page : 'hub';
+        state.settingsSubpage = next;
+        $('settings-hub')?.classList.toggle('hidden', next !== 'hub');
+        doc.querySelectorAll('.settings-subpage').forEach((card) => {
+            card.classList.toggle('hidden', card.dataset.subpage !== next);
+        });
+        const s = getStrings(state.lang);
+        const header = $('settings-header-title');
+        if (header) {
+            header.textContent = next === 'appearance' ? s.appearanceGroupTitle
+                : next === 'privacy' ? s.privacyGroupTitle
+                : next === 'network' ? s.networkGroupTitle
+                : s.settingsTitle;
+        }
+    }
+
+    function openLightbox(src, caption = '', isProtected = false) {
+        const modal = $('lightbox-modal');
+        const img = $('lightbox-img');
+        const cap = $('lightbox-caption');
+        if (!modal || !img) return;
+        img.src = src;
+        img.alt = caption;
+        img.draggable = !isProtected;
+        img.oncontextmenu = isProtected ? (e) => e.preventDefault() : null;
+        if (cap) cap.textContent = caption;
+        modal.classList.remove('hidden');
+    }
+
+    function closeLightbox() {
+        const modal = $('lightbox-modal');
+        const img = $('lightbox-img');
+        if (modal) modal.classList.add('hidden');
+        if (img) img.removeAttribute('src');
+    }
+
+    function formatDateSeparator(timestamp) {
+        const s = getStrings(state.lang);
+        const d = new Date(timestamp);
+        const now = new Date();
+        const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+        if (sameDay(d, now)) return s.todayLabel || 'Today';
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+        if (sameDay(d, yesterday)) return s.yesterdayLabel || 'Yesterday';
+        try {
+            return d.toLocaleDateString(state.lang === 'ar' ? 'ar' : 'en', { year: 'numeric', month: 'short', day: 'numeric' });
+        } catch (_) {
+            return d.toISOString().slice(0, 10);
+        }
+    }
+
     function switchNav(section) {
         const next = ['chats', 'identity', 'settings', 'logs'].includes(section) ? section : 'chats';
         state.activeNav = next;
+        if (next === 'settings') openSettingsSubpage('hub');
         for (const key of ['chats', 'identity', 'settings', 'logs']) {
             const tab = $(`nav-tab-${key}`);
             if (tab) {
@@ -177,6 +260,7 @@ export function startApp(env) {
 
     function applyThemeAndLang() {
         const s = getStrings(state.lang);
+        state.theme = resolveTheme();
         const root = doc.documentElement;
         if (root) {
             root.setAttribute('data-theme', state.theme);
@@ -189,20 +273,46 @@ export function startApp(env) {
         if ($('nav-tab-identity-label')) $('nav-tab-identity-label').textContent = s.navIdentity;
         if ($('nav-tab-settings-label')) $('nav-tab-settings-label').textContent = s.navSettings;
         if ($('nav-tab-logs-label')) $('nav-tab-logs-label').textContent = s.navLogs;
-        if ($('mobile-back-btn')) $('mobile-back-btn').textContent = s.mobileBackBtn;
-        if ($('theme-btn')) $('theme-btn').textContent = state.theme === 'dark' ? s.themeLight : s.themeDark;
+        setBtnLabel('mobile-back-btn', s.mobileBackBtn);
+        setBtnLabel('theme-btn', state.theme === 'dark' ? s.themeLight : s.themeDark);
         if ($('lang-btn')) $('lang-btn').textContent = state.lang === 'ar' ? 'EN' : 'AR';
-        if ($('panic-btn')) $('panic-btn').textContent = s.wipe;
+        setBtnLabel('panic-btn', s.wipe);
         if ($('chats-section-title')) $('chats-section-title').textContent = s.chatsTitle;
-        if ($('new-group-btn')) $('new-group-btn').textContent = s.newGroupBtn;
+        setBtnLabel('new-group-btn', s.newGroupBtn);
         if ($('self-chat-btn')) {
-            $('self-chat-btn').textContent = s.savedMessages;
+            setBtnLabel('self-chat-btn', s.savedMessages);
             $('self-chat-btn').classList.toggle('hidden', !state.savedMessagesVisible);
         }
         if ($('chat-list-search')) $('chat-list-search').placeholder = s.chatSearchPlaceholder;
-        if ($('chat-search-btn')) $('chat-search-btn').textContent = s.inChatSearchBtn;
+        setBtnLabel('chat-search-btn', s.inChatSearchBtn);
         if ($('in-chat-search-input')) $('in-chat-search-input').placeholder = s.inChatSearchPlaceholder;
         if ($('in-chat-search-close')) $('in-chat-search-close').textContent = s.close;
+        if ($('welcome-title')) $('welcome-title').textContent = s.welcomeTitle || 'GhostKey Web Console';
+        if ($('welcome-desc')) $('welcome-desc').textContent = s.welcomeDesc || '';
+        if ($('welcome-quick-pair-btn')) $('welcome-quick-pair-btn').textContent = s.quickPairBtn;
+        if ($('welcome-add-contact-btn')) $('welcome-add-contact-btn').textContent = s.addContactBtn || 'Add Contact';
+        if ($('welcome-identity-btn')) $('welcome-identity-btn').textContent = s.viewIdentityBtn || 'View Identity';
+        if ($('new-chat-modal-title')) $('new-chat-modal-title').textContent = s.newChatModalTitle || 'New Chat';
+        if ($('new-chat-close')) $('new-chat-close').textContent = s.close;
+        if ($('theme-mode-label')) $('theme-mode-label').textContent = s.themeModeLabel || 'Theme';
+        const tmSelect = $('theme-mode-select');
+        if (tmSelect && tmSelect.options.length >= 3) {
+            tmSelect.options[0].textContent = s.themeSystem || 'System';
+            tmSelect.options[1].textContent = s.themeLight;
+            tmSelect.options[2].textContent = s.themeDark;
+            tmSelect.value = state.themeMode;
+        }
+        if ($('hub-appearance-title')) $('hub-appearance-title').textContent = s.appearanceGroupTitle;
+        if ($('hub-appearance-sub')) $('hub-appearance-sub').textContent = s.hubAppearanceSub || '';
+        if ($('hub-privacy-title')) $('hub-privacy-title').textContent = s.hubPrivacyTitle || s.privacyGroupTitle;
+        if ($('hub-privacy-sub')) $('hub-privacy-sub').textContent = s.hubPrivacySub || '';
+        if ($('hub-network-title')) $('hub-network-title').textContent = s.networkGroupTitle;
+        if ($('hub-network-sub')) $('hub-network-sub').textContent = s.hubNetworkSub || '';
+        if ($('hub-backup-title')) $('hub-backup-title').textContent = s.hubBackupTitle || 'Crypto & Backup';
+        if ($('hub-backup-sub')) $('hub-backup-sub').textContent = s.hubBackupSub || '';
+        if ($('hub-about-title')) $('hub-about-title').textContent = s.hubAboutTitle || s.relayTrustBtn;
+        if ($('hub-about-sub')) $('hub-about-sub').textContent = s.hubAboutSub || '';
+        if ($('attach-btn')) $('attach-btn').textContent = s.attachFileItem || 'Attach file';
         if ($('schedule-btn')) $('schedule-btn').textContent = s.scheduleBtn;
         if ($('schedule-modal-title')) $('schedule-modal-title').textContent = s.scheduleModalTitle;
         if ($('schedule-delay-label')) $('schedule-delay-label').textContent = s.scheduleDelayLabel;
@@ -275,8 +385,8 @@ export function startApp(env) {
         if ($('export-backup-btn')) $('export-backup-btn').textContent = s.exportBackup;
         if ($('import-backup-btn')) $('import-backup-btn').textContent = s.importBackup;
         if ($('message-input')) $('message-input').placeholder = s.msgPlaceholder;
-        if ($('send-btn')) $('send-btn').textContent = s.sendBtn;
-        if ($('ptt-btn')) $('ptt-btn').textContent = s.recBtn;
+        setBtnLabel('send-btn', s.sendBtn);
+        setBtnLabel('ptt-btn', s.recBtn);
         if ($('poll-btn')) $('poll-btn').textContent = s.pollBtn;
         if ($('poll-modal-title')) $('poll-modal-title').textContent = s.pollModalTitle;
         if ($('poll-question-label')) $('poll-question-label').textContent = s.pollQuestion;
@@ -293,7 +403,7 @@ export function startApp(env) {
             button.setAttribute('aria-label', s.pollOptionRemove);
             button.title = s.pollOptionRemove;
         });
-        if ($('safety-btn')) $('safety-btn').textContent = s.safetyCodeBtn;
+        setBtnLabel('safety-btn', s.safetyCodeBtn);
         if ($('introduce-btn')) $('introduce-btn').textContent = s.introduceBtn;
         if ($('group-manage-btn')) $('group-manage-btn').textContent = s.groupInfoBtn;
         if ($('clear-both-btn')) $('clear-both-btn').textContent = s.clearBothBtn;
@@ -538,6 +648,7 @@ export function startApp(env) {
         onPollVote: (pollId, optionId) => sendPollVote(pollId, optionId),
         getMessageReactions: (targetMsg) => getMessageReactions(activeMessagesList(), targetMsg),
         onReact: (targetMsg, emoji) => sendReaction(targetMsg, emoji),
+        onOpenLightbox: (src, name, isProtected) => openLightbox(src, name, isProtected),
         strings: getStrings(state.lang)
     };
 
@@ -575,6 +686,8 @@ export function startApp(env) {
             $('in-chat-search-count').textContent = query ? `${filteredMessages.length}/${visibleMessages.length}` : String(visibleMessages.length);
         }
 
+        const welcomeEl = $('chat-welcome-state');
+        if (welcomeEl) welcomeEl.classList.toggle('hidden', Boolean(state.activeChat));
         if (filteredMessages.length === 0) {
             const empty = doc.createElement('div');
             empty.className = 'empty';
@@ -584,7 +697,19 @@ export function startApp(env) {
         }
         renderCtx.strings = getStrings(state.lang);
         renderCtx.quickReactions = state.quickReactions;
-        for (const msg of filteredMessages) container.appendChild(renderBubble(doc, msg, renderCtx));
+        let lastDateKey = '';
+        for (const msg of filteredMessages) {
+            const d = new Date(msg.timestamp || Date.now());
+            const dateKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+            if (dateKey !== lastDateKey) {
+                lastDateKey = dateKey;
+                const sep = doc.createElement('div');
+                sep.className = 'date-separator';
+                sep.textContent = formatDateSeparator(msg.timestamp || Date.now());
+                container.appendChild(sep);
+            }
+            container.appendChild(renderBubble(doc, msg, renderCtx));
+        }
         if (forceScroll || atBottom) container.scrollTop = container.scrollHeight;
     }
 
@@ -594,7 +719,9 @@ export function startApp(env) {
         $('my-dropid').textContent = id ? id.dropId : '-';
         $('my-pubkey').value = id ? id.publicKeyArmored : '';
         if ($('my-alias-input')) $('my-alias-input').value = state.userAlias || '';
-        renderAvatarNode($('my-avatar-preview'), state.userAlias || 'GK', state.myAvatarBase64);
+        const label = state.userAlias || 'GK';
+        renderAvatarNode($('my-avatar-preview'), label, state.myAvatarBase64);
+        renderAvatarNode($('nav-avatar-badge'), label, state.myAvatarBase64);
     }
 
     function acceptContactRequest(dropId) {
@@ -753,6 +880,7 @@ export function startApp(env) {
         const s = getStrings(state.lang);
         const tabs = [
             { id: 'all', label: s.folderAll },
+            { id: 'unread', label: s.folderUnread || 'Unread' },
             { id: 'direct', label: s.folderDirect },
             { id: 'groups', label: s.folderGroups },
             ...state.chatFolders.map((f) => ({ id: f.id, label: f.name, custom: f }))
@@ -842,8 +970,8 @@ export function startApp(env) {
         const activeId = activeChatId();
         const searchQ = (state.chatListSearch || '').trim().toLowerCase();
         const customFolder = state.chatFolders.find((f) => f.id === state.activeFolder) || null;
-        const showContacts = state.activeFolder === 'all' || state.activeFolder === 'direct' || Boolean(customFolder);
-        const showGroups = state.activeFolder === 'all' || state.activeFolder === 'groups' || Boolean(customFolder);
+        const showContacts = state.activeFolder === 'all' || state.activeFolder === 'unread' || state.activeFolder === 'direct' || Boolean(customFolder);
+        const showGroups = state.activeFolder === 'all' || state.activeFolder === 'unread' || state.activeFolder === 'groups' || Boolean(customFolder);
 
         let totalUnread = 0;
         for (const c of state.contacts) totalUnread += (state.unreadByChat.get(c.dropId) || 0);
@@ -855,6 +983,7 @@ export function startApp(env) {
         }
 
         if (showContacts) for (const c of state.contacts) {
+            if (state.activeFolder === 'unread' && (state.unreadByChat.get(c.dropId) || 0) <= 0) continue;
             if (customFolder && !customFolder.chatIds.includes(c.dropId)) continue;
             if (searchQ && !c.alias.toLowerCase().includes(searchQ)) continue;
             const item = doc.createElement('button');
@@ -910,6 +1039,7 @@ export function startApp(env) {
         }
 
         if (showGroups) for (const g of state.groups) {
+            if (state.activeFolder === 'unread' && (state.unreadByChat.get(g.id) || 0) <= 0) continue;
             if (customFolder && !customFolder.chatIds.includes(g.id)) continue;
             if (searchQ && !g.name.toLowerCase().includes(searchQ)) continue;
             const item = doc.createElement('button');
@@ -3377,7 +3507,67 @@ export function startApp(env) {
     on('broadcast-profile-btn', 'click', broadcastProfile);
     on('my-alias-input', 'input', (e) => { state.userAlias = core.sanitizeAlias(e.target.value); });
     on('ttl-select', 'change', (e) => { state.ttlSeconds = Number(e.target.value) || 0; });
-    on('theme-btn', 'click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyThemeAndLang(); });
+    on('theme-btn', 'click', () => {
+        state.themeMode = state.theme === 'dark' ? 'light' : 'dark';
+        state.theme = state.themeMode;
+        applyThemeAndLang();
+    });
+    on('theme-mode-select', 'change', (e) => {
+        const mode = e.target.value;
+        state.themeMode = ['system', 'light', 'dark'].includes(mode) ? mode : 'system';
+        applyThemeAndLang();
+    });
+    on('new-chat-btn', 'click', () => $('new-chat-modal')?.classList.remove('hidden'));
+    on('new-chat-close', 'click', () => $('new-chat-modal')?.classList.add('hidden'));
+    on('new-chat-modal', 'click', (e) => { if (e.target?.id === 'new-chat-modal') $('new-chat-modal').classList.add('hidden'); });
+    on('welcome-add-contact-btn', 'click', () => $('new-chat-modal')?.classList.remove('hidden'));
+    on('welcome-quick-pair-btn', 'click', () => openPairModal('create'));
+    on('welcome-identity-btn', 'click', () => switchNav('identity'));
+    on('identity-back-btn', 'click', () => switchNav('chats'));
+    on('settings-back-btn', 'click', () => {
+        if (state.settingsSubpage !== 'hub') openSettingsSubpage('hub');
+        else switchNav('chats');
+    });
+    on('settings-nav-appearance', 'click', () => openSettingsSubpage('appearance'));
+    on('settings-nav-privacy', 'click', () => openSettingsSubpage('privacy'));
+    on('settings-nav-network', 'click', () => openSettingsSubpage('network'));
+    on('settings-nav-backup', 'click', () => switchNav('identity'));
+    on('settings-nav-about', 'click', openRelayTrustModal);
+    on('close-logs-btn', 'click', () => {
+        state.logsCollapsed = true;
+        $('layout')?.classList.add('logs-collapsed');
+        doc.body?.classList?.remove('mobile-logs-open');
+    });
+    on('chat-more-btn', 'click', (e) => {
+        e.stopPropagation();
+        const menu = $('chat-more-menu');
+        const opening = menu?.classList.contains('hidden');
+        closePopovers();
+        if (opening && menu) {
+            menu.classList.remove('hidden');
+            $('chat-more-btn')?.setAttribute('aria-expanded', 'true');
+        }
+    });
+    on('composer-plus-btn', 'click', (e) => {
+        e.stopPropagation();
+        const menu = $('composer-plus-menu');
+        const opening = menu?.classList.contains('hidden');
+        closePopovers();
+        if (opening && menu) {
+            menu.classList.remove('hidden');
+            $('composer-plus-btn')?.setAttribute('aria-expanded', 'true');
+        }
+    });
+    on('attach-btn', 'click', closePopovers);
+    on('poll-btn', 'click', closePopovers);
+    on('schedule-btn', 'click', closePopovers);
+    on('introduce-btn', 'click', closePopovers);
+    on('group-manage-btn', 'click', closePopovers);
+    on('clear-both-btn', 'click', closePopovers);
+    on('notif-btn', 'click', closePopovers);
+    on('lightbox-close', 'click', closeLightbox);
+    on('lightbox-modal', 'click', (e) => { if (e.target?.id === 'lightbox-modal') closeLightbox(); });
+    on('quick-pair-btn', 'click', () => $('new-chat-modal')?.classList.add('hidden'));
     on('lang-btn', 'click', () => { state.lang = state.lang === 'ar' ? 'en' : 'ar'; applyThemeAndLang(); renderPeerAndHeader(); renderMessages(false); });
     on('privacy-btn', 'click', () => {
         state.privacyShield = !state.privacyShield;
@@ -3398,9 +3588,26 @@ export function startApp(env) {
         win.addEventListener('hashchange', checkUrlPairHash, { signal: listeners.signal });
     }
     if (doc.addEventListener) {
+        doc.addEventListener('click', (e) => {
+            if (!e.target?.closest?.('.overflow-wrap')) closePopovers();
+        }, { signal: listeners.signal });
         doc.addEventListener('keydown', (e) => {
-            if (!state.privacyShield) return;
             const k = (e.key || '').toLowerCase();
+            if (e.key === 'Escape') {
+                closePopovers();
+                closeLightbox();
+                ['new-chat-modal', 'folder-modal', 'schedule-modal', 'poll-modal', 'safety-modal', 'group-modal', 'group-manage-modal', 'introduce-modal', 'pair-modal', 'backup-modal', 'relay-trust-modal'].forEach((id) => {
+                    $(id)?.classList.add('hidden');
+                });
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && k === 'k') {
+                e.preventDefault();
+                switchNav('chats');
+                $('chat-list-search')?.focus();
+                return;
+            }
+            if (!state.privacyShield) return;
             if (((e.ctrlKey || e.metaKey) && (k === 'p' || k === 's')) || e.key === 'PrintScreen') {
                 e.preventDefault();
                 setPrivacyVeil(true);
