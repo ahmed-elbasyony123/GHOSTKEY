@@ -15,7 +15,8 @@ class MailboxStore {
         this.rendezvous = new Map();
         this.registerWin = { start: Date.now(), count: 0 };
         this.rendezvousWin = { start: Date.now(), count: 0 };
-        this.sendWin = { start: Date.now(), count: 0 };
+        this.claimedSendWin = { start: Date.now(), count: 0 };
+        this.unclaimedSendWin = { start: Date.now(), count: 0 };
         this.gcTimer = setInterval(() => this.runGc(), cfg.GC_INTERVAL_MS);
     }
 
@@ -36,8 +37,14 @@ class MailboxStore {
         return this._consumeGlobalLimit(this.registerWin, cfg.MAX_REGISTER_PER_MIN);
     }
 
-    checkSendRateLimit() {
-        return this._consumeGlobalLimit(this.sendWin, cfg.MAX_SENDS_PER_MIN);
+    checkSendRateLimit(claimed = false) {
+        if (claimed) {
+            return this._consumeGlobalLimit(this.claimedSendWin, cfg.MAX_SENDS_PER_MIN);
+        }
+        return this._consumeGlobalLimit(
+            this.unclaimedSendWin,
+            Math.min(cfg.MAX_SENDS_PER_MIN, cfg.MAX_UNCLAIMED_SENDS_PER_MIN)
+        );
     }
 
     setSendTokenHash(drop, sendTokenHash) {
@@ -201,13 +208,20 @@ class MailboxStore {
         if (bytes > cfg.MAX_BODY_BYTES) return { ok: false, status: 413, error: 'Payload too large' };
 
         const now = Date.now();
-        const globalRetry = this.checkSendRateLimit();
+        let drop = this.drops.get(dropId);
+        const isClaimed = Boolean(drop && drop.claimed);
+        if (drop && drop.sendTokenHash && !this._verifySendToken(drop, sendToken)) {
+            // Charge invalid send-token attempts to the unclaimed quota so attackers cannot
+            // exhaust claimedSendWin or the victim's per-drop hourly cap.
+            const failRetry = this.checkSendRateLimit(false);
+            if (failRetry > 0) {
+                return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(failRetry) } };
+            }
+            return { ok: false, status: 403, error: 'Send token required' };
+        }
+        const globalRetry = this.checkSendRateLimit(isClaimed);
         if (globalRetry > 0) {
             return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(globalRetry) } };
-        }
-        let drop = this.drops.get(dropId);
-        if (drop && drop.sendTokenHash && !this._verifySendToken(drop, sendToken)) {
-            return { ok: false, status: 403, error: 'Send token required' };
         }
         if (!drop) {
             if (this.drops.size >= cfg.MAX_ACTIVE_DROPS || this.unclaimedCount >= cfg.MAX_UNCLAIMED_DROPS) {

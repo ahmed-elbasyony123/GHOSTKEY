@@ -280,11 +280,24 @@ class RamMailboxStoreTest {
         val hourly = store.enqueueMessage(drop, "f", nowMs = now) as EnqueueResult.Error
         assertEquals(429, hourly.statusCode)
 
-        // Global send cap
-        val globalStore = RamMailboxStore(config = RelayConfig(maxSendsPerMinute = 2), clock = { now })
+        // Global send cap split: unclaimed exhaustion must not starve claimed mailboxes
+        val globalStore = RamMailboxStore(
+            config = RelayConfig(maxSendsPerMinute = 50, maxUnclaimedSendsPerMinute = 2),
+            clock = { now }
+        )
+        val claimedTok = tokenHex('f')
+        val claimedDrop = globalStore.deriveDropId(claimedTok)!!
+        assertTrue(globalStore.authenticate(claimedDrop, claimedTok, now) is AuthResult.Success)
         assertTrue(globalStore.enqueueMessage(tokenHex('a'), "1", nowMs = now) is EnqueueResult.Success)
         assertTrue(globalStore.enqueueMessage(tokenHex('b'), "2", nowMs = now) is EnqueueResult.Success)
-        val globalLimited = globalStore.enqueueMessage(tokenHex('c'), "3", nowMs = now) as EnqueueResult.Error
-        assertEquals(429, globalLimited.statusCode)
+        val unclaimedLimited = globalStore.enqueueMessage(tokenHex('c'), "3", nowMs = now) as EnqueueResult.Error
+        assertEquals(429, unclaimedLimited.statusCode)
+        assertTrue(globalStore.enqueueMessage(claimedDrop, "claimed-ok", nowMs = now) is EnqueueResult.Success)
+
+        // Invalid sendToken charges unclaimed quota instead of claimed quota
+        assertTrue(globalStore.setSendTokenHash(claimedDrop, sha256Hex("good-tok")))
+        val badTokLimited = globalStore.enqueueMessage(claimedDrop, "bad", nowMs = now, sendToken = "wrong") as EnqueueResult.Error
+        assertEquals(429, badTokLimited.statusCode)
+        assertTrue(globalStore.enqueueMessage(claimedDrop, "good", nowMs = now, sendToken = "good-tok") is EnqueueResult.Success)
     }
 }

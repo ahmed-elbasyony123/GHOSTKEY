@@ -587,25 +587,6 @@ export function createCore(openpgp, options = {}) {
         return bytesToBase64(randomBytes(32));
     }
 
-    async function encryptGroup(plaintextBytes, sharedKeyStr) {
-        const keyBytes = normalizeAes256KeyBytes(sharedKeyStr);
-        const iv = randomBytes(12);
-        const ctPlusTag = await aes256GcmEncryptRaw(keyBytes, iv, plaintextBytes, null);
-        const combined = new Uint8Array(12 + ctPlusTag.length);
-        combined.set(iv, 0);
-        combined.set(ctPlusTag, 12);
-        return bytesToBase64(combined);
-    }
-
-    async function decryptGroup(base64Ciphertext, sharedKeyStr) {
-        const keyBytes = normalizeAes256KeyBytes(sharedKeyStr);
-        const combined = base64ToBytes(base64Ciphertext);
-        if (combined.length < 28) throw new Error('Invalid group ciphertext');
-        const iv = combined.subarray(0, 12);
-        const body = combined.subarray(12);
-        return aes256GcmDecryptRaw(keyBytes, iv, body, null);
-    }
-
     // ---------------------------------------------------------------- identity & contact cards
 
     function insertArmorComment(armored, comment) {
@@ -1477,8 +1458,6 @@ export function createCore(openpgp, options = {}) {
         aes256GcmEncryptFallback,
         aes256GcmDecryptFallback,
         generateGroupKey,
-        encryptGroup,
-        decryptGroup,
         generateIdentity,
         parsePeerKey,
         parsePeerInput,

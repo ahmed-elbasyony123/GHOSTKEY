@@ -344,7 +344,17 @@ test('encrypted groups: create group, signed per-member fanout, rejects unsigned
         senderAlias: 'Alice',
         groupId: aliceGroup.id
     });
-    const spoofCt = await testCore.encryptGroup(spoofBytes, aliceGroup.sharedKeyBase64);
+    const spoofIv = new Uint8Array(12);
+    const spoofRaw = testCore.aes256GcmEncryptFallback(
+        testCore.base64ToBytes(aliceGroup.sharedKeyBase64),
+        spoofIv,
+        spoofBytes,
+        null
+    );
+    const spoofCombined = new Uint8Array(spoofIv.length + spoofRaw.length);
+    spoofCombined.set(spoofIv, 0);
+    spoofCombined.set(spoofRaw, spoofIv.length);
+    const spoofCt = testCore.bytesToBase64(spoofCombined);
     await fetch(`http://127.0.0.1:${port}/api/v2/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

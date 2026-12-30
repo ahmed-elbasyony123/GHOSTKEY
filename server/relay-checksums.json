@@ -1,11 +1,11 @@
 {
   "protocol": 2,
-  "buildSha256": "bd6276627f1986741e06bc446d9c42d5b26a84ff48766cb3161b46019d43e53a",
+  "buildSha256": "39e0866e2f048f538e95a2c08bb43f79976b750242d13b5940cfd970b10b8394",
   "serverFiles": {
     "lib/buildInfo.js": "64e55b28fe7e7b271168d6c4b4b09599d908ec9cc90f6d84de27651b1142fe35",
-    "lib/config.js": "8898b21a83a2a9b2cdf93dab96ed5ea64fa6bb98a3a2311816b1dde4f1be4e53",
-    "lib/httpRoutes.js": "f155006edadc4f1d8ec3c8855ce9d88b606e39e0c084b4f7aa5311eb9d5f24fc",
-    "lib/mailboxStore.js": "9f3c183326593d2cf2345f689639e1e879cfc79c7f04438dfb19a595fc289215",
+    "lib/config.js": "a36139fbc8039a2550cabd7f264a4700edfad016c9e8cf9d542d68a89cba9bfd",
+    "lib/httpRoutes.js": "4e19d7b74c22c18c92ca2883e211243387014f5ed990ed9c426914a142b58635",
+    "lib/mailboxStore.js": "3aa067051e0c920f179161236a0955f8a7d3256be246dc15569dadbcb970ff46",
     "lib/terminalQr.js": "646bc1488fdd57e1b91f1550d8bd84d4ca62aee6558c4677ef551385787d3472",
     "lib/wsHub.js": "4cd7802401929b218b21ae3df46829ff32fedf63c655d276a559afe0bc7bed46",
     "package.json": "5d82ae20030599b2401bcf54624036ce25854f0cad5c72f73cad8365571d13b8",
@@ -14,7 +14,7 @@
   "webFiles": {
     "app.css": "b2c42fbc2c0e9a10732b425a1f24b3f47ea78841407ca8ec462ace22e73aaa50",
     "app.js": "2692519a48cfbaa0dc21d42546cbf5e18afc35d04c396aac66b4a4384ecc012e",
-    "ghostkey-core.mjs": "7170e55864a1968fec5b8420dc7134fe238f513d42510deae14afdb0f99a270d",
+    "ghostkey-core.mjs": "46820da6382818b1c073554c544de0c936d8109f0da2146936c7a08cb1a16c9c",
     "ghostkey-i18n.mjs": "d8bd61c554ad8dc4cc57cc0b854b1e0399cfaad536e56d1a526c8942f215d572",
     "ghostkey-ui.mjs": "d11ac9836648450e022a796d3f5552a6db396e36e38733c5214b61c01516c6a5",
     "index.html": "56d7233c4aa1179f4ae4c71c77549f346ac73999d3900fc04e0ae0034617654d",

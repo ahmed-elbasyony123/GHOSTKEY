@@ -156,7 +156,8 @@ class RamMailboxStore(
     private val authFailures = LinkedHashMap<String, AuthFailureRecord>()
     private val registerWindow = RateWindow(startMs = startedAtMs)
     private val rendezvousWindow = RateWindow(startMs = startedAtMs)
-    private val sendWindow = RateWindow(startMs = startedAtMs)
+    private val claimedSendWindow = RateWindow(startMs = startedAtMs)
+    private val unclaimedSendWindow = RateWindow(startMs = startedAtMs)
 
     private var totalBytes: Long = 0L
     private var rendezvousBytes: Long = 0L
@@ -267,7 +268,26 @@ class RamMailboxStore(
         }
 
         synchronized(lock) {
-            val globalRetry = consumeGlobalLimitLocked(sendWindow, config.maxSendsPerMinute, nowMs)
+            var drop = drops[normDrop]
+            val isClaimed = drop != null && drop.claimed
+            val unclaimedCap = minOf(config.maxSendsPerMinute, config.maxUnclaimedSendsPerMinute)
+            if (drop != null && drop.sendTokenHash != null && !verifySendTokenLocked(drop, sendToken)) {
+                Arrays.fill(payloadBytes, 0.toByte())
+                val failRetry = consumeGlobalLimitLocked(unclaimedSendWindow, unclaimedCap, nowMs)
+                if (failRetry > 0) {
+                    return EnqueueResult.Error(
+                        statusCode = 429,
+                        error = "Rate limit exceeded",
+                        headers = mapOf("Retry-After" to failRetry.toString())
+                    )
+                }
+                return EnqueueResult.Error(403, "Send token required")
+            }
+            val globalRetry = if (isClaimed) {
+                consumeGlobalLimitLocked(claimedSendWindow, config.maxSendsPerMinute, nowMs)
+            } else {
+                consumeGlobalLimitLocked(unclaimedSendWindow, unclaimedCap, nowMs)
+            }
             if (globalRetry > 0) {
                 Arrays.fill(payloadBytes, 0.toByte())
                 return EnqueueResult.Error(
@@ -275,11 +295,6 @@ class RamMailboxStore(
                     error = "Rate limit exceeded",
                     headers = mapOf("Retry-After" to globalRetry.toString())
                 )
-            }
-            var drop = drops[normDrop]
-            if (drop != null && drop.sendTokenHash != null && !verifySendTokenLocked(drop, sendToken)) {
-                Arrays.fill(payloadBytes, 0.toByte())
-                return EnqueueResult.Error(403, "Send token required")
             }
             if (drop == null) {
                 if (drops.size >= config.maxActiveDrops ||

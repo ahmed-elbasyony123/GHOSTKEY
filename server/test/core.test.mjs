@@ -305,12 +305,15 @@ test('group AES-256-GCM messages, invites, Contact Card JSON, replyTo & intro ro
     assert.equal(await core.parseWireAsync(badInvite), null, 'mismatched groupDropId vs readToken rejected');
 
     const msgBytes = core.buildText('hi group', { senderAlias: 'Alice', groupId: 'grp-1', replyTo: 'm0', ttlSeconds: 60 });
-    const ct = await core.encryptGroup(msgBytes, grpKey);
-    const pt = await core.decryptGroup(ct, grpKey);
-    const parsedMsg = core.parseWire(pt);
+    const ct = await core.encryptSigned(msgBytes, bob.publicKeyArmored, alice.privateKeyArmored);
+    const dec = await core.decryptVerified(ct, bob.privateKeyArmored, [alice.publicKeyArmored]);
+    assert.equal(dec.signatureStatus, 'VERIFIED');
+    const parsedMsg = core.parseWire(dec.bytes);
     assert.equal(parsedMsg.text, 'hi group');
     assert.equal(parsedMsg.replyTo, 'm0');
     assert.equal(parsedMsg.ttl, 60);
+    assert.equal('encryptGroup' in core, false);
+    assert.equal('decryptGroup' in core, false);
 
     const clrBytes = core.buildClearChat({ senderAlias: 'Alice' });
     const parsedClr = core.parseWire(clrBytes);

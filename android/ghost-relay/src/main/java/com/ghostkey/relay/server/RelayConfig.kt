@@ -25,6 +25,7 @@ data class RelayConfig(
     val maxBytesPerMinute: Long = 24L * 1024L * 1024L,
     val maxMessagesPerHour: Int = 300,
     val maxSendsPerMinute: Int = 240,
+    val maxUnclaimedSendsPerMinute: Int = 60,
     val maxRegisterPerMinute: Int = 60,
     val maxRendezvousPerMinute: Int = 60,
     val maxRendezvousSlots: Int = 500,

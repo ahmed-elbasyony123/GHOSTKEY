@@ -549,3 +549,39 @@ test('mailbox flood protection: per-drop byte cap, unclaimed queue cap, global s
         assert.equal((await send(s, drop, 'm6')).status, 429);
     } finally { await s.stop(); }
 });
+
+test('N1/N2: unclaimed send flood cannot starve claimed mailboxes or bypass sendToken quota', async () => {
+    const s = await start({
+        GK_MAX_SENDS_PER_MIN: '50',
+        GK_MAX_UNCLAIMED_SENDS_PER_MIN: '3'
+    });
+    try {
+        // Claim a mailbox first
+        const tok = hex32();
+        const drop = deriveDrop(tok);
+        assert.equal((await s.req('POST', '/api/v2/register', { token: tok, body: { dropId: drop } })).status, 200);
+
+        // Exhaust the unclaimed global send quota with random unclaimed dropIds
+        assert.equal((await send(s, hex32(), 'u1')).status, 200);
+        assert.equal((await send(s, hex32(), 'u2')).status, 200);
+        assert.equal((await send(s, hex32(), 'u3')).status, 200);
+        assert.equal((await send(s, hex32(), 'u4')).status, 429);
+
+        // Claimed mailbox MUST still succeed despite unclaimed quota being exhausted
+        assert.equal((await send(s, drop, 'claimed-still-works')).status, 200);
+
+        // Invalid sendToken charges unclaimed quota (429 when exhausted) rather than claimed quota
+        const sendToken = 'valid-send-token-123';
+        const sendTokenHash = crypto.createHash('sha256').update(sendToken, 'utf8').digest('hex');
+        assert.equal((await s.req('POST', '/api/v2/register', {
+            token: tok,
+            body: { dropId: drop, sendTokenHash }
+        })).status, 200);
+        assert.equal((await s.req('POST', '/api/v2/send', {
+            body: { dropId: drop, ciphertext: 'bad-tok', sendToken: 'wrong' }
+        })).status, 429);
+        assert.equal((await s.req('POST', '/api/v2/send', {
+            body: { dropId: drop, ciphertext: 'good-tok', sendToken }
+        })).status, 200);
+    } finally { await s.stop(); }
+});

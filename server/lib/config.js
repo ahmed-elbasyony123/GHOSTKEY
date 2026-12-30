@@ -35,6 +35,7 @@ module.exports = {
     MAX_QUEUE_PER_DROP: envInt('GK_MAX_QUEUE', 100),
     MAX_QUEUE_UNCLAIMED_DROP: envInt('GK_MAX_QUEUE_UNCLAIMED', 20),
     MAX_SENDS_PER_MIN: envInt('GK_MAX_SENDS_PER_MIN', 600),
+    MAX_UNCLAIMED_SENDS_PER_MIN: envInt('GK_MAX_UNCLAIMED_SENDS_PER_MIN', 120),
     MAX_ACTIVE_DROPS,
     // Cap unclaimed drops & bytes so unauthenticated spam cannot starve claimed mailboxes
     MAX_UNCLAIMED_DROPS: envInt('GK_MAX_UNCLAIMED_DROPS', Math.min(MAX_ACTIVE_DROPS, 5000)),
