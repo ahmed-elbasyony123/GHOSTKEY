@@ -15,7 +15,6 @@ class MailboxStore {
         this.rendezvous = new Map();
         this.registerWin = { start: Date.now(), count: 0 };
         this.rendezvousWin = { start: Date.now(), count: 0 };
-        this.claimedSendWin = { start: Date.now(), count: 0 };
         this.unclaimedSendWin = { start: Date.now(), count: 0 };
         this.gcTimer = setInterval(() => this.runGc(), cfg.GC_INTERVAL_MS);
     }
@@ -38,9 +37,7 @@ class MailboxStore {
     }
 
     checkSendRateLimit(claimed = false) {
-        if (claimed) {
-            return this._consumeGlobalLimit(this.claimedSendWin, cfg.MAX_SENDS_PER_MIN);
-        }
+        if (claimed) return 0;
         return this._consumeGlobalLimit(
             this.unclaimedSendWin,
             Math.min(cfg.MAX_SENDS_PER_MIN, cfg.MAX_UNCLAIMED_SENDS_PER_MIN)
@@ -219,9 +216,11 @@ class MailboxStore {
             }
             return { ok: false, status: 403, error: 'Send token required' };
         }
-        const globalRetry = this.checkSendRateLimit(isClaimed);
-        if (globalRetry > 0) {
-            return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(globalRetry) } };
+        if (!isClaimed) {
+            const globalRetry = this.checkSendRateLimit(false);
+            if (globalRetry > 0) {
+                return { ok: false, status: 429, error: 'Rate limit exceeded', headers: { 'Retry-After': String(globalRetry) } };
+            }
         }
         if (!drop) {
             if (this.drops.size >= cfg.MAX_ACTIVE_DROPS || this.unclaimedCount >= cfg.MAX_UNCLAIMED_DROPS) {

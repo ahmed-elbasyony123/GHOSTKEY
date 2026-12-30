@@ -156,7 +156,6 @@ class RamMailboxStore(
     private val authFailures = LinkedHashMap<String, AuthFailureRecord>()
     private val registerWindow = RateWindow(startMs = startedAtMs)
     private val rendezvousWindow = RateWindow(startMs = startedAtMs)
-    private val claimedSendWindow = RateWindow(startMs = startedAtMs)
     private val unclaimedSendWindow = RateWindow(startMs = startedAtMs)
 
     private var totalBytes: Long = 0L
@@ -283,18 +282,16 @@ class RamMailboxStore(
                 }
                 return EnqueueResult.Error(403, "Send token required")
             }
-            val globalRetry = if (isClaimed) {
-                consumeGlobalLimitLocked(claimedSendWindow, config.maxSendsPerMinute, nowMs)
-            } else {
-                consumeGlobalLimitLocked(unclaimedSendWindow, unclaimedCap, nowMs)
-            }
-            if (globalRetry > 0) {
-                Arrays.fill(payloadBytes, 0.toByte())
-                return EnqueueResult.Error(
-                    statusCode = 429,
-                    error = "Rate limit exceeded",
-                    headers = mapOf("Retry-After" to globalRetry.toString())
-                )
+            if (!isClaimed) {
+                val globalRetry = consumeGlobalLimitLocked(unclaimedSendWindow, unclaimedCap, nowMs)
+                if (globalRetry > 0) {
+                    Arrays.fill(payloadBytes, 0.toByte())
+                    return EnqueueResult.Error(
+                        statusCode = 429,
+                        error = "Rate limit exceeded",
+                        headers = mapOf("Retry-After" to globalRetry.toString())
+                    )
+                }
             }
             if (drop == null) {
                 if (drops.size >= config.maxActiveDrops ||

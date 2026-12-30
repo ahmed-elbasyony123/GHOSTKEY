@@ -585,3 +585,34 @@ test('N1/N2: unclaimed send flood cannot starve claimed mailboxes or bypass send
         })).status, 200);
     } finally { await s.stop(); }
 });
+
+test('N1 regression: attacker registering 20 claimed drops cannot starve victim claimed drop', async () => {
+    const s = await start({
+        GK_MAX_SENDS_PER_MIN: '600',
+        GK_MAX_UNCLAIMED_SENDS_PER_MIN: '120',
+        GK_MAX_REGISTER_PER_MIN: '60',
+        GK_MAX_MSG_PER_MIN: '30'
+    });
+    try {
+        const victimTok = hex32();
+        const victimDrop = deriveDrop(victimTok);
+        assert.equal((await s.req('POST', '/api/v2/register', { token: victimTok, body: { dropId: victimDrop } })).status, 200);
+
+        // Attacker registers 20 drops and sends 600 messages (30 per drop)
+        const attackerDrops = [];
+        for (let i = 0; i < 20; i++) {
+            const t = hex32();
+            const d = deriveDrop(t);
+            assert.equal((await s.req('POST', '/api/v2/register', { token: t, body: { dropId: d } })).status, 200);
+            attackerDrops.push(d);
+        }
+        for (const d of attackerDrops) {
+            for (let j = 0; j < 30; j++) {
+                assert.equal((await send(s, d, `spam-${j}`)).status, 200);
+            }
+        }
+
+        // Honest send to victim's claimed drop MUST still succeed (200, not 429)
+        assert.equal((await send(s, victimDrop, 'honest-victim-msg')).status, 200);
+    } finally { await s.stop(); }
+});

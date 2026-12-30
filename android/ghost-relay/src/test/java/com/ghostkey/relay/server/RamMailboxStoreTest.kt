@@ -299,5 +299,24 @@ class RamMailboxStoreTest {
         val badTokLimited = globalStore.enqueueMessage(claimedDrop, "bad", nowMs = now, sendToken = "wrong") as EnqueueResult.Error
         assertEquals(429, badTokLimited.statusCode)
         assertTrue(globalStore.enqueueMessage(claimedDrop, "good", nowMs = now, sendToken = "good-tok") is EnqueueResult.Success)
+
+        // N1 regression: 10 attacker-claimed drops sending 300 messages (> default maxSendsPerMinute=240)
+        // must NOT starve an honest victim's claimed drop
+        val isolatedStore = RamMailboxStore(
+            config = RelayConfig(maxSendsPerMinute = 240, maxUnclaimedSendsPerMinute = 60, maxMessagesPerMinute = 30),
+            clock = { now }
+        )
+        val victimTok = tokenHex('9')
+        val victimDrop = isolatedStore.deriveDropId(victimTok)!!
+        assertTrue(isolatedStore.authenticate(victimDrop, victimTok, now) is AuthResult.Success)
+        for (i in 0 until 10) {
+            val atkTok = (i + 1).toString(16).padStart(64, '0')
+            val atkDrop = isolatedStore.deriveDropId(atkTok)!!
+            assertTrue(isolatedStore.authenticate(atkDrop, atkTok, now) is AuthResult.Success)
+            repeat(30) { j ->
+                assertTrue(isolatedStore.enqueueMessage(atkDrop, "atk-$i-$j", nowMs = now) is EnqueueResult.Success)
+            }
+        }
+        assertTrue(isolatedStore.enqueueMessage(victimDrop, "honest-msg", nowMs = now) is EnqueueResult.Success)
     }
 }

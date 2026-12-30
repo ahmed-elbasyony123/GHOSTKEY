@@ -39,15 +39,65 @@ function sendJson(res, statusCode, data, extraHeaders, onDone) {
 }
 
 function rejectTooLarge(req, res) {
+    if (res.headersSent || res.writableEnded) return;
+    const sock = req.socket;
     req.removeAllListeners('data');
+    if (!sock || sock.destroyed) {
+        sendJson(res, 413, { error: 'Payload too large' }, { Connection: 'close' });
+        return;
+    }
+
+    // RFC 9112 §9.6 lingering half-close: send 413 + Connection: close + TCP FIN
+    // while continuing to drain/discard incoming client bytes briefly so the client
+    // reads the 413 cleanly instead of receiving a premature TCP RST (EPIPE/ECONNRESET).
+    const body = JSON.stringify({ error: 'Payload too large' });
+    const headers = Object.assign({
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Connection': 'close'
+    }, BASE_HEADERS);
+    let raw = 'HTTP/1.1 413 Payload Too Large\r\n';
+    for (const [k, v] of Object.entries(headers)) {
+        raw += `${k}: ${v}\r\n`;
+    }
+    raw += '\r\n' + body;
+
     let drained = 0;
+    const maxLingerBytes = cfg.MAX_BODY_BYTES * 2;
+    let settled = false;
+    const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(killer);
+    };
+    const killer = setTimeout(() => {
+        cleanup();
+        try { sock.destroy(); } catch (_) {}
+    }, 2000);
+    if (typeof killer.unref === 'function') killer.unref();
+
     req.on('data', (chunk) => {
         drained += chunk.length;
-        if (drained > cfg.MAX_BODY_BYTES) req.destroy();
+        if (drained > maxLingerBytes) {
+            cleanup();
+            try { sock.destroy(); } catch (_) {}
+        }
     });
-    const killer = setTimeout(() => req.destroy(), 10000);
-    req.once('close', () => clearTimeout(killer));
-    sendJson(res, 413, { error: 'Payload too large' }, { Connection: 'close' });
+    sock.once('end', () => {
+        cleanup();
+        try { sock.destroy(); } catch (_) {}
+    });
+    sock.once('close', cleanup);
+    sock.once('error', cleanup);
+
+    try {
+        sock.write(raw, () => {
+            try { sock.end(); } catch (_) {}
+        });
+    } catch (_) {
+        cleanup();
+        try { sock.destroy(); } catch (_) {}
+    }
 }
 
 function mailboxToken(req) {
